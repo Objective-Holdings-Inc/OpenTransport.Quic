@@ -100,7 +100,7 @@ These need the owner or the orchestrator; each document repeats the context.
 Reversible; each can be reopened by the owner.
 
 1. Datagram receive: pull with a bounded queue.
-2. Windows msquic: the copy that ships with the .NET shared framework.
+2. Windows msquic: REVERSED 2026-12-01 after the Windows run (a Native AOT or self-contained app has no shared framework, so AotSmoke failed with 'msquic could not be loaded'): we repackage Microsoft's signed MIT `Microsoft.Native.Quic.MsQuic.Schannel` 2.6.4 binaries unmodified as `runtimes/win-*/native` of `OpenTransport.Quic.Native`; the loader probes the application directory first, then the framework directory.
 3. Linux msquic: the system package, as `System.Net.Quic` does.
 4. AppContext switches: our own `OpenTransport.Quic.*` names.
 5. Tests: keep xunit for the ported upstream functional suite (a separate project, so a
