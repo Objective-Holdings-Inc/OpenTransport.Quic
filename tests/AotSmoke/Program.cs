@@ -1,14 +1,15 @@
 using System;
 using System.Net;
 using System.Net.Security;
+using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
-using System.Threading.Channels;
 using System.Threading.Tasks;
 using OpenTransport.Quic;
 using OpenTransport.Quic.Tests;
 
-// Publishes with Native AOT and runs the datagram round trip over loopback; exit code 0 means it worked.
+// Publishes with Native AOT and echoes a stream over loopback; exit code 0 means it worked.
+// The datagram step returns in slice D1.
 internal static class Program
 {
     private static readonly SslApplicationProtocol s_alpn = new("ot-quic-aot-smoke");
@@ -36,7 +37,6 @@ internal static class Program
                         {
                             DefaultStreamErrorCode = 0,
                             DefaultCloseErrorCode = 0,
-                            DatagramReceiveEnabled = true,
                             ServerAuthenticationOptions = new SslServerAuthenticationOptions
                             {
                                 ApplicationProtocols = [s_alpn],
@@ -54,7 +54,6 @@ internal static class Program
             {
                 DefaultStreamErrorCode = 0,
                 DefaultCloseErrorCode = 0,
-                DatagramReceiveEnabled = true,
                 RemoteEndPoint = listener.LocalEndPoint,
                 ClientAuthenticationOptions = new SslClientAuthenticationOptions
                 {
@@ -69,47 +68,81 @@ internal static class Program
         );
         await using QuicConnection server = await accept;
 
-        // Attach both handlers, then prove it with a stream round trip before any datagram is sent.
-        Channel<byte[]> atServer = Channel.CreateUnbounded<byte[]>();
-        Channel<byte[]> atClient = Channel.CreateUnbounded<byte[]>();
-        server.DatagramReceived += (_, datagram) => atServer.Writer.TryWrite(datagram.ToArray());
-        client.DatagramReceived += (_, datagram) => atClient.Writer.TryWrite(datagram.ToArray());
-        await using (
-            QuicStream clientStream = await client.OpenOutboundStreamAsync(
-                QuicStreamType.Bidirectional,
-                cancellationToken
-            )
-        )
+        byte[] request = [10, 20, 30, 40, 50];
+        await using QuicStream clientStream = await client.OpenOutboundStreamAsync(
+            QuicStreamType.Bidirectional,
+            cancellationToken
+        );
+        await clientStream.WriteAsync(request, completeWrites: true, cancellationToken);
+
+        await using QuicStream serverStream = await server.AcceptInboundStreamAsync(
+            cancellationToken
+        );
+        byte[] received = new byte[request.Length];
+        await serverStream.ReadExactlyAsync(received, cancellationToken);
+        await serverStream.WriteAsync(received, completeWrites: true, cancellationToken);
+
+        byte[] response = new byte[request.Length];
+        await clientStream.ReadExactlyAsync(response, cancellationToken);
+
+        if (!response.AsSpan().SequenceEqual(request))
         {
-            await clientStream.WriteAsync(
-                new byte[] { 1 },
-                completeWrites: true,
-                cancellationToken
-            );
-            await using QuicStream serverStream = await server.AcceptInboundStreamAsync(
-                cancellationToken
-            );
-            byte[] one = new byte[1];
-            await serverStream.ReadExactlyAsync(one, cancellationToken);
-            await serverStream.WriteAsync(
-                new byte[] { 2 },
-                completeWrites: true,
-                cancellationToken
-            );
-            await clientStream.ReadExactlyAsync(one, cancellationToken);
+            await Console.Error.WriteLineAsync("FAIL: echoed payload mismatch");
+            return 1;
         }
 
-        client.SendDatagram(new byte[] { 10, 20, 30 });
-        byte[] request = await atServer.Reader.ReadAsync(cancellationToken);
-        server.SendDatagram(new byte[] { 40, 50 });
-        byte[] response = await atClient.Reader.ReadAsync(cancellationToken);
+        await Console.Out.WriteLineAsync("OK: stream echo over loopback");
 
-        bool ok =
-            request.AsSpan().SequenceEqual(new byte[] { 10, 20, 30 })
-            && response.AsSpan().SequenceEqual(new byte[] { 40, 50 });
-        await Console.Out.WriteLineAsync(
-            ok ? "OK: datagram round trip over loopback" : "FAIL: datagram payload mismatch"
-        );
-        return ok ? 0 : 1;
+        // A pin that does not match is refused, and the refusal carries its message from the embedded resources.
+        ValueTask<QuicConnection> refused = listener.AcceptConnectionAsync(cancellationToken);
+        string? message = null;
+        try
+        {
+            await using QuicConnection unexpected = await QuicConnection.ConnectAsync(
+                ClientOptions(listener, LoopbackCertificate.PinnedTo(new byte[32])),
+                cancellationToken
+            );
+        }
+        catch (AuthenticationException ex)
+        {
+            message = ex.Message;
+        }
+
+        try
+        {
+            await using QuicConnection acceptedAfterRefusal = await refused;
+        }
+        catch (Exception ex) when (ex is QuicException or AuthenticationException)
+        {
+            // The server sees the client's TLS alert instead of a connection.
+        }
+
+        if (
+            string.IsNullOrEmpty(message) || message.Contains("net_quic_", StringComparison.Ordinal)
+        )
+        {
+            await Console.Error.WriteLineAsync($"FAIL: refusal message was '{message}'");
+            return 3;
+        }
+
+        await Console.Out.WriteLineAsync("OK: wrong pin refused with a resource message");
+        return 0;
     }
+
+    private static QuicClientConnectionOptions ClientOptions(
+        QuicListener listener,
+        RemoteCertificateValidationCallback validation
+    ) =>
+        new()
+        {
+            DefaultStreamErrorCode = 0,
+            DefaultCloseErrorCode = 0,
+            RemoteEndPoint = listener.LocalEndPoint,
+            ClientAuthenticationOptions = new SslClientAuthenticationOptions
+            {
+                ApplicationProtocols = [s_alpn],
+                TargetHost = "localhost",
+                RemoteCertificateValidationCallback = validation,
+            },
+        };
 }
