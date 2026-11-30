@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Net.Sockets;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -32,11 +31,6 @@ internal sealed unsafe partial class MsQuicApi
 
     public QUIC_API_TABLE* ApiTable { get; }
 
-    // This is workaround for a bug in ILTrimmer.
-    // Without these DynamicDependency attributes, .ctor() will be removed from the safe handles.
-    // Remove once fixed: https://github.com/mono/linker/issues/1660
-    [DynamicDependency(DynamicallyAccessedMemberTypes.PublicConstructors, typeof(MsQuicSafeHandle))]
-    [DynamicDependency(DynamicallyAccessedMemberTypes.PublicConstructors, typeof(MsQuicContextSafeHandle))]
     private MsQuicApi(QUIC_API_TABLE* apiTable)
     {
         ApiTable = apiTable;
