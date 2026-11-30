@@ -1,5 +1,5 @@
 ---
-lockVersion: 2
+lockVersion: 3
 date: 2026-11-30
 owner: James Hancock
 built: false
@@ -86,6 +86,15 @@ exactly that name.
 - Guard: `tests/AotSmoke::PublishAotAndRun`
 - Status: LOCKED
 
+### D9. Internals are replaceable; the public surface and behaviour are the contract
+
+- Decision: the lifted managed layer comes first (correctness before speed). If it proves too slow, its internals may be rewritten or replaced freely, including the non-AOT constructs it inherits, provided the public surface stays identical to `System.Net.Quic` (except datagrams) and the conformance behaviour (the ported functional suite and the differential baseline) stays the same. An early open-loop benchmark of our layer against raw msquic decides; the trigger for the rewrite slice is more than 1.5 times raw msquic CPU per request or stream at the benchmark scenarios. Removing the non-AOT constructs is the first lever.
+- Owner words: "If this becomes a problem, we'll rewrite and make it faster." and "Likely by getting rid of the non-aot stuff." (relayed by the Orchestrator, 2026-11-30)
+- Date: 2026-11-30
+- Ports: none
+- Guard: `tests/OpenTransport.Quic.Tests/SurfaceParityTests.cs::PublicSurfaceMatchesSystemNetQuicExceptDatagrams`; `benchmarks/Quic.Benchmarks::LiftedLayerVersusRawMsQuic`
+- Status: LOCKED
+
 ## Change records
 
 ### C1. Initial lock
@@ -98,4 +107,10 @@ exactly that name.
 
 - Date: 2026-11-30
 - Owner instruction: "every Open* library must be FULLY NATIVE-AOT compatible ... and must be usable as a LIBRARY built into other projects, just like YARP" (relayed by the Orchestrator, 2026-11-30)
+- Evidence: none (pre-build)
+
+### C3. Internals replaceable
+
+- Date: 2026-11-30
+- Owner instruction: "If this becomes a problem, we'll rewrite and make it faster." and "Likely by getting rid of the non-aot stuff." (relayed by the Orchestrator, 2026-11-30)
 - Evidence: none (pre-build)
