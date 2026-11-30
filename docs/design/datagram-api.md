@@ -208,8 +208,36 @@ prefix as in both upstream proposals and in msquic, `Async` + `ValueTask<int>` +
 ### 3.3 State
 
 - `DatagramSendEnabled` and `DatagramMaxSendLength` are fields written by the
-  `DATAGRAM_STATE_CHANGED` handler (event 10) and read with `Volatile.Read`. Before the
-  handshake completes they are `false` / `0`.
+  `DATAGRAM_STATE_CHANGED` handler (event 10) and by the CONNECTED handler, and read with
+  `Volatile.Read`. Before the handshake completes they are `false` / `0`.
+- **Guarantee: when `ConnectAsync` or `AcceptConnectionAsync` completes, both properties already
+  hold the peer's answer, on the client and on the server.** The event alone does not give that on
+  a server. Evidence [verified: msquic v2.6.4 source and a trace of the event order]:
+  `QuicCryptoProcessData` (`crypto.c`) processes the client's transport parameters while it handles
+  the ClientHello, and calls `QuicBindingAcceptConnection` (which sets `ExternalOwner` in
+  `QuicListenerClaimConnection`) only afterwards; `QuicDatagramOnSendStateChanged` (`datagram.c`)
+  raises the event only for an externally owned connection, and is called again only when a path MTU
+  change follows (`loss_detection.c`). So the server's first event arrives after the CONNECTED
+  event (as the trace shows, 0.1 to 0.4 ms later on loopback, and on some connections before it,
+  depending on when the first ACK arrives). A client is unaffected: it learns the parameters from the
+  server's EncryptedExtensions, which it handles after the connection is owned, so the event precedes CONNECTED.
+  Before the fix the server was not ready after accept in 1570 of 1600 connections (unloaded) and 924 of 1600
+  (32 busy loops on 32 cores); after it, 0 in every run (`DatagramCapabilityTests`).
+- The CONNECTED handler therefore reads `QUIC_PARAM_CONN_DATAGRAM_SEND_ENABLED` when no event has
+  arrived yet. msquic has **no parameter for the maximum length**, so an enabled connection starts at
+  1156 bytes (RFC 9000 section 14: every path carries a 1200 byte UDP payload; minus 25 bytes of 1-RTT
+  header, 3 of frame header, 16 of AEAD tag) and the next event, which follows the path MTU change, sets
+  what the path allows. A datagram of 1156 bytes is accepted by msquic 2.6.4 on every server connection
+  (it holds up to 1168 until it reports), unless the peer advertised less than 1156. A client always
+  has the exact value. Options considered: waiting for the first event before completing the accept
+  (not deterministic: a path whose MTU does not change never raises it); parsing the client's
+  `max_datagram_frame_size` out of the ClientHello (exact for the peer's limit only, and needs the
+  path MTU and connection id length as well); probing with real sends (side effects).
+- The first datagram a client sends right after `ConnectAsync` was not delivered in about 1 of 500
+  loopback connections while the second was (observed in the stress test; the cause, probably that
+  it reaches the server before the server has finished its handshake, is not proven [unverified]). This is unrelated to the capability and within
+  RFC 9221, which does not retransmit datagrams; an application that needs the first message
+  delivered sends it on a stream.
 - No change notification. A consumer reads the property before each send; the WebTransport
   layer does so already because it must fit its own header. (Upstream also avoids properties that
   change without user action, comment 852513160; the RFC makes this one unavoidable.)
