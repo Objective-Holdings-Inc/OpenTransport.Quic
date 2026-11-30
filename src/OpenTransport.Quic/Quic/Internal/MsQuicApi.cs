@@ -214,7 +214,11 @@ internal sealed unsafe partial class MsQuicApi
 
         if (OperatingSystem.IsMacOS())
         {
-            // Only the library packaged with the app, never a copy a package manager installed or DYLD_* points to.
+            // The library packaged with the app, requested by absolute path: no search by file name and nothing relative to the
+            // current directory. That is all it guarantees. dlopen of a path that contains a slash still consults DYLD_LIBRARY_PATH
+            // (and DYLD_FALLBACK_LIBRARY_PATH) with the file name unless the process is protected by the hardened runtime, so a
+            // process whose environment is untrusted is not protected by this, as it is not from DYLD_INSERT_LIBRARIES.
+            // [unverified: from dlopen(3) and dyld(1), not run on macOS]; see docs/macos-signing.md.
             return TryLoadFromDirectory(AppContext.BaseDirectory, MacOSLibraryName, out handle);
         }
 
