@@ -1,0 +1,37 @@
+name: ci
+on:
+  push:
+    branches: [main, beta, production]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Restore tools
+        run: dotnet tool restore
+      - name: Format check
+        run: dotnet csharpier check .
+      - name: Banned terms
+        if: ${{ matrix.os == 'ubuntu-latest' && vars.BANNED_TERMS != '' }}
+        env:
+          OT_BANNED_TERMS: ${{ vars.BANNED_TERMS }}
+        run: dotnet Scripts/BannedTerms.cs
+      - name: Build
+        if: ${{ hashFiles('*.slnx', '*.sln') != '' }}
+        run: dotnet build --configuration Release
+      - name: Test
+        if: ${{ hashFiles('*.slnx', '*.sln') != '' }}
+        run: dotnet test --configuration Release --no-build

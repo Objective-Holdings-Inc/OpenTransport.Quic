@@ -1,0 +1,45 @@
+name: release-beta
+# Runs on every push to the beta branch. Publishes X.Y.Z-beta.N where X.Y.Z is the VERSION file and N is
+# the next number after the highest existing vX.Y.Z-beta.* tag, then tags the commit. Publishing happens
+# only when the registry secret exists; without it the job packs, attaches artifacts and succeeds.
+on:
+  push:
+    branches: [beta]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      HAS_NUGET: ${{ secrets.NUGET_API_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Compute version
+        id: version
+        run: |
+          base="$(tr -d '[:space:]' < VERSION)"
+          last="$(git tag --list "v${base}-beta.*" | sed 's/.*-beta\.//' | sort -n | tail -1)"
+          next=$(( ${last:-0} + 1 ))
+          echo "version=${base}-beta.${next}" >> "$GITHUB_OUTPUT"
+      - name: Pack
+        if: ${{ hashFiles('*.slnx', '*.sln') != '' }}
+        run: dotnet pack --configuration Release -p:Version=${{ steps.version.outputs.version }} --output artifacts
+      - name: Publish to NuGet
+        if: ${{ env.HAS_NUGET == 'true' && hashFiles('*.slnx', '*.sln') != '' }}
+        run: dotnet nuget push "artifacts/*.nupkg" --api-key "${{ secrets.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+      - name: Publish skipped
+        if: ${{ env.HAS_NUGET != 'true' }}
+        run: echo "publish skipped: NUGET_API_KEY is not set"
+      - name: Tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v${{ steps.version.outputs.version }}"
+          git tag "$tag"
+          git push origin "$tag"
+          gh release create "$tag" --prerelease --generate-notes artifacts/* 2>/dev/null || gh release create "$tag" --prerelease --generate-notes

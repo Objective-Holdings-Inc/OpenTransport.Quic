@@ -1,0 +1,86 @@
+---
+lockVersion: 1
+date: 2026-11-30
+owner: James Hancock
+built: false
+---
+
+# OpenTransport.Quic design lock
+
+Decisions here change only with the owner's say-so. A change needs `lockVersion + 1`, a new
+change record with the owner's quoted instruction, and the guard tests kept. `built: false`
+means no guard exists yet; each decision's guard is the test the implementation must create with
+exactly that name.
+
+## Locked decisions
+
+### D1. One library, identical to System.Net.Quic except datagrams
+
+- Decision: a single library presents `System.Net.Quic`'s surface (same type names, shape and semantics where legal, namespace `OpenTransport.Quic`) plus datagrams.
+- Owner words: "Lift as much of the current System.Net.Quic surface/work as needed so OUR surface area is IDENTICAL to System.Net.Quic for everything except datagrams." (relayed by the Orchestrator, 2026-11-30)
+- Date: 2026-11-30
+- Ports: dotnet/runtime `src/libraries/System.Net.Quic` (MIT)
+- Guard: `tests/OpenTransport.Quic.Tests/SurfaceParityTests.cs::PublicSurfaceMatchesSystemNetQuicExceptDatagrams`
+- Status: LOCKED
+
+### D2. Our own msquic binding on every OS
+
+- Decision: the managed layer sits on our own msquic binding; no reflection or `UnsafeAccessor` into `System.Net.Quic` internals.
+- Owner words: "a direct port (our own msquic binding + built native lib) wrapped on macOS ... all presented as ONE library" (relayed, 2026-11-30)
+- Date: 2026-11-30
+- Ports: none
+- Guard: `tests/OpenTransport.Quic.Tests/ArchitectureTests.cs::NoReflectionIntoSystemNetQuic`
+- Status: LOCKED
+
+### D3. macOS ships its own msquic build
+
+- Decision: macOS uses msquic built from source with OpenSSL and linked into the package as a native asset; no Homebrew requirement.
+- Owner words: "build the raw library as an ingest-and-link artifact (vendored/built from source, linked into our package) so macOS needs no Homebrew install." (relayed, 2026-11-30)
+- Date: 2026-11-30
+- Ports: none
+- Guard: `tests/OpenTransport.Quic.Tests/NativeAssetTests.cs::MacOsAssetIsSelfContained`
+- Status: LOCKED
+
+### D4. Datagrams are the only addition, and are convertible
+
+- Decision: datagrams are added as a small, documented surface shaped like the dotnet/runtime proposals so a move to the native .NET API is a rename.
+- Owner words: "when Microsoft finishes the native System.Net.Quic datagram work (dotnet/runtime#53533, milestone .NET 12) we can convert quickly to the native version." (relayed, 2026-11-30)
+- Date: 2026-11-30
+- Ports: dotnet/runtime#53533, #123418
+- Guard: `tests/OpenTransport.Quic.Tests/DatagramTests.cs::DatagramRoundTrip`
+- Status: LOCKED
+
+### D5. Follow .NET's standards; monitor upstream; do not expect adoption
+
+- Decision: follow dotnet/runtime API shapes, naming, analyzers, docs and test style; a scheduled monitor reports upstream changes in our own repository; we never assume the .NET team adopts our design.
+- Owner words: "FOLLOW THEIR STANDARDS and code practices as closely as possible (without the noise of the .NET repo) ... MONITOR their work" (relayed, 2026-11-30)
+- Date: 2026-11-30
+- Ports: none
+- Guard: `.github/workflows/upstream-monitor.yml::exists`
+- Status: LOCKED
+
+### D6. A different QUIC engine only if msquic falls short, behind the same surface
+
+- Decision: another engine (quinn, ngtcp2, quiche) is considered only if msquic falls short on macOS; the surface that WebTransport consumes stays identical, with no special cases above it.
+- Owner words: "in that case the output surface area that our WebTransport ingests must stay identical and it must just work with NO special hacks at the WebTransport level." (relayed, 2026-11-30)
+- Date: 2026-11-30
+- Ports: none
+- Guard: `tests/OpenTransport.Quic.Tests/ArchitectureTests.cs::PublicSurfaceNamesNoEngine`
+- Status: LOCKED
+
+### D7. MIT, with attribution for lifted code
+
+- Decision: MIT licence; every lifted file keeps its upstream header and has an entry in `THIRD-PARTY-NOTICES.md`.
+- Owner words: "MIT licence" (relayed, 2026-11-30)
+- Date: 2026-11-30
+- Ports: none
+- Guard: `tests/OpenTransport.Quic.Tests/LicenseTests.cs::LiftedFilesAreListedInThirdPartyNotices`
+- Status: LOCKED
+
+## Change records
+
+### C1. Initial lock
+
+- Date: 2026-11-30
+- Owner instruction: "STEP 1 (the main QUIC deliverable): a wrapper library ... all presented as ONE library." (relayed by the Orchestrator, 2026-11-30)
+- Evidence: none (pre-build)
