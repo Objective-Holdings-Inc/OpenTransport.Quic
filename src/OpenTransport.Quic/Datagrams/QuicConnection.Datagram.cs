@@ -54,10 +54,20 @@ public sealed partial class QuicConnection
     // QuicConnectionOptions.DatagramMaxReceiveLength; a longer received datagram is dropped and counted.
     private int _datagramMaxReceiveLength = ushort.MaxValue;
 
-    // Set from DATAGRAM_STATE_CHANGED. Both are 0 until msquic reports the peer's transport parameters, which happens before the
-    // connection is handed out.
+    // The length that is accepted whatever the path and the peer's own limit (RFC 9000 § 14: every path carries a 1200 byte UDP payload, which
+    // leaves 1200 - (1 flags + 20 longest connection id + 4 packet number) - (1 frame type + 2 length) - 16 AEAD tag = 1156 bytes of datagram).
+    // Read from msquic 2.6.4 datagram.c: before it reports a server's state, msquic accepts what the peer allows up to 1168 bytes, so
+    // this length is accepted from a peer that allows it. DatagramCapabilityTests pins it: it sends a datagram of exactly the reported length right after accept.
+    internal const int DatagramMinimumSendLength = 1156;
+
+    // Set from DATAGRAM_STATE_CHANGED, and by InitializeDatagramState when the connection is established. Both are 0 before that.
     private int _datagramSendEnabled;
     private int _datagramMaxSendLength;
+
+    // True once msquic has raised DATAGRAM_STATE_CHANGED. It does so for a client before CONNECTED, but for a server only when a path MTU
+    // change follows the handshake (msquic processes the client's transport parameters before the listener claims the connection, and
+    // an event is only raised for a claimed connection), which can be after the accept returns. Touched on the msquic thread of the connection only.
+    private bool _datagramStateReported;
 
     // Guards _datagramReceiveQueue and _datagramReceiveClosed. Written by the msquic thread, read by ReceiveDatagramAsync.
     private readonly Queue<(byte[] Buffer, int Length)> _datagramReceiveQueue =
@@ -83,6 +93,8 @@ public sealed partial class QuicConnection
     /// </summary>
     /// <remarks>
     /// RFC 9221 leaves it to the application what to do when the peer does not accept datagrams: <see cref="QuicConnection"/> never fails the handshake over it.
+    /// The value is known when <see cref="ConnectAsync(QuicClientConnectionOptions, CancellationToken)"/> or <see cref="QuicListener.AcceptConnectionAsync"/> completes,
+    /// on the client and on the server: a datagram can be sent right away.
     /// </remarks>
     public bool DatagramSendEnabled => Volatile.Read(ref _datagramSendEnabled) != 0;
 
@@ -91,6 +103,9 @@ public sealed partial class QuicConnection
     /// </summary>
     /// <remarks>
     /// The value can change while the connection is open, for example when path MTU discovery finds a larger path MTU or the path changes. Read it right before sending.
+    /// When the connect or accept completes the value is at least 1156 bytes whenever <see cref="DatagramSendEnabled"/> is <c>true</c>: on a client it is what the path allows,
+    /// on a server it is 1156 bytes (the length every QUIC path carries, RFC 9000 section 14) until msquic reports the path MTU, which is usually within a round trip.
+    /// A peer that advertises a smaller <c>max_datagram_frame_size</c> than that makes <see cref="SendDatagram"/> throw <see cref="ArgumentOutOfRangeException"/> for a longer datagram.
     /// </remarks>
     public int DatagramMaxSendLength => Volatile.Read(ref _datagramMaxSendLength);
 
@@ -330,6 +345,8 @@ public sealed partial class QuicConnection
     /// </summary>
     internal int HandleEventDatagramStateChanged(bool sendEnabled, ushort maxSendLength)
     {
+        _datagramStateReported = true;
+
         // Disabled means 0, whatever length msquic reports. The length is written first: a reader checks the flag, then the length.
         Volatile.Write(ref _datagramMaxSendLength, sendEnabled ? maxSendLength : 0);
         Volatile.Write(ref _datagramSendEnabled, sendEnabled ? 1 : 0);
@@ -343,6 +360,34 @@ public sealed partial class QuicConnection
         }
 
         return QUIC_STATUS_SUCCESS;
+    }
+
+    /// <summary>
+    /// CONNECTED, on the msquic thread, before the connect or accept completes: fixes the capability for a connection msquic has not reported
+    /// it for. msquic exposes the peer's answer as <c>QUIC_PARAM_CONN_DATAGRAM_SEND_ENABLED</c> only (there is no parameter for the length), so
+    /// an enabled connection starts at <see cref="DatagramMinimumSendLength"/>, which the next DATAGRAM_STATE_CHANGED raises to what the path allows.
+    /// A connection msquic already reported keeps what it reported.
+    /// </summary>
+    internal void InitializeDatagramState()
+    {
+        if (_datagramStateReported || !IsDatagramSupportedBy(MsQuicApi.Version))
+        {
+            return;
+        }
+
+        bool sendEnabled =
+            MsQuicHelpers.GetMsQuicParameter<byte>(_handle, QUIC_PARAM_CONN_DATAGRAM_SEND_ENABLED)
+            != 0;
+        Volatile.Write(ref _datagramMaxSendLength, sendEnabled ? DatagramMinimumSendLength : 0);
+        Volatile.Write(ref _datagramSendEnabled, sendEnabled ? 1 : 0);
+
+        if (NetEventSource.Log.IsEnabled())
+        {
+            NetEventSource.Info(
+                this,
+                $"{this} Datagram send enabled = {sendEnabled} (queried), max send length = {DatagramMaxSendLength}."
+            );
+        }
     }
 
     /// <summary>
