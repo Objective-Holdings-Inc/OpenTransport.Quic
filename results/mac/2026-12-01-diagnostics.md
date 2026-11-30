@@ -10,6 +10,8 @@ Follow-up to `results/mac/2026-11-30.md`. Host: Apple M4 Max, macOS 27.2.1 (26B1
 - The PKCS#12 that .NET does produce on macOS parses fine (3DES/SHA1 PBE, no RC2-40): hypothesis A as stated (unsupported PBE/MAC) is **not** what fails in this test.
 - The msquic trace shows the server side creating a configuration for the new connection and destroying it again with no credential load and no TLS handshake data, then shutting the connection down from the application (`App Shutdown: 0`), then sending `CONN_CLOSE`; the client sees it as the TLS alert `UserCanceled`. This fits the managed server path failing before msquic ever has a credential. The trace alone does not show the managed exception; the link to the export failure is an inference.
 
+- Re-run after the owner's fix (section 3): TUnit host total 13, 8 passed, 0 failed, 5 skipped; AotSmoke prints both `OK:` lines and exits 0; same with Homebrew folders denied.
+
 ## 1. PKCS#12 check
 
 Throwaway console project (net11.0) outside the repo, certificate built as `tests/Common/LoopbackCertificate.cs` (ECDSA P-256, `CN=localhost`, SAN `localhost` and `127.0.0.1`, basic constraints, key usage, server-auth EKU, self-signed, valid -1 h to +1 day). Program:
@@ -187,3 +189,22 @@ Handshake-related lines in the whole trace (`grep -n -i "tls\|handshake"`):
 ## Started and stopped
 
 Started: one `dotnet run` of the throwaway project, one msquic trace build (`pwsh`, `-j2`, `nice`), one test-host run. All finished. Deleted afterwards: the trace build folder, the throwaway project, the test-host rebuild artifacts, `dotnet build-server shutdown` run.
+
+## 3. Re-run after the fix (repo `main` at `6a7fea1`, which contains `848a086` "test: load the loopback certificate with an exportable key")
+
+Same laptop and the same ad hoc signed library as the first run (`~/build/msquic-v2.6.4/out/osx-arm64/libmsquic.dylib`, not the trace build; sha256 `83bf6bcf259ee9972459b62fe6f1f6f60f662a6cba325f84e81c73ebcbc78b6b`, 3,520,944 bytes). The trace build was deleted and not used (the owner skipped it). No `DYLD_*` variable was set (`env | grep -c "^DYLD_"` printed 0).
+
+| Step | Command | Exit | Result |
+| --- | --- | --- | --- |
+| Build | `dotnet build OpenTransport.Quic.slnx -c Release -m:1` (nice) | 0 | 0 Warning(s), 0 Error(s) |
+| TUnit host | `./OpenTransport.Quic.Tests` with the dylib beside it | 0 | `Passed!` total 13, failed 0, succeeded 8, skipped 5 (slice D1), 3.9 s |
+| AOT publish | `dotnet publish tests/AotSmoke -c Release -r osx-arm64 -p:TrimmerSingleWarn=false -m:1` | 0 | published |
+| AOT run | `./AotSmoke` with the dylib beside it | 0 | `OK: stream echo over loopback` and `OK: wrong pin refused with a resource message` |
+| TUnit, Homebrew denied | the same host under `sandbox-exec` denying reads of `/opt/homebrew` and `/usr/local/lib` | 0 | `Passed!` total 13, failed 0, succeeded 8, skipped 5 |
+| AOT, Homebrew denied | the same under that sandbox | 0 | the same two `OK:` lines |
+
+Before the fix (`results/mac/2026-11-30.md`) the same library gave 2 failed tests and an AOT exit 134; the two earlier failures are gone and the 5 skipped tests are the slice D1 datagram tests, unchanged. Homebrew's `libmsquic` 2.6.4 exists on this host and was not involved (the loader looks in the application directory only; the earlier no-dylib runs failed to load msquic although Homebrew's library was installed).
+
+Rosetta / x64: **not done.** Rosetta is installed (`arch -x86_64 /usr/bin/true` runs), but it needs a separate x64 build of the library and an x64 test host, which is not trivial here.
+
+Started and stopped (this re-run): one `dotnet build`, one `dotnet publish`, the test host and the AOT executable (plain and under `sandbox-exec`); all finished. Cleanup repeated: `dotnet build-server shutdown`, the clone's `bin`/`obj` deleted, scratch logs deleted.
