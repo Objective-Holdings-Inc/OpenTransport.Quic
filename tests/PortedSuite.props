@@ -1,0 +1,60 @@
+<Project>
+  <!--
+    The ported dotnet/runtime System.Net.Quic functional suite (tag v11.0.0). Two test projects compile the same
+    test sources against two libraries (docs/design/test-strategy.md section 2):
+
+      OpenTransport.Quic.FunctionalTests    our library
+      OpenTransport.Quic.DifferentialTests  the framework's System.Net.Quic (the baseline)
+
+    The upstream files live under ThirdParty/ at their upstream paths, are linked and never copied, and keep their
+    headers (THIRD-PARTY-NOTICES.md). Each project adds QuicLibrary.cs (the one place that names the library) and the
+    sources that carry the library's own namespace (QuicDefaults) and messages (Strings.resx).
+
+    Not ported: MsQuicRemoteExecutorTests.cs (1 theory) needs Microsoft.DotNet.RemoteExecutor, the Arcade out-of-process
+    executor, which is not published on nuget.org; slice T1 reports it, it is re-derived as an out-of-process test later.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- The upstream tests are written without nullable annotations. -->
+    <Nullable>annotations</Nullable>
+    <RootNamespace>System.Net.Quic.Tests</RootNamespace>
+    <EnablePreviewFeatures>true</EnablePreviewFeatures>
+    <!-- Run on Microsoft.Testing.Platform (global.json sets it as the dotnet test runner). -->
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The upstream sources assume dotnet/runtime's implicit usings (the product project adds the same two). -->
+    <Using Include="System" />
+    <Using Include="System.Net" />
+    <PackageReference Include="xunit.v3.mtp-v2" Version="4.0.3" />
+  </ItemGroup>
+  <PropertyGroup>
+    <PortedTests>$(MSBuildThisFileDirectory)ThirdParty/System.Net.Quic/tests/FunctionalTests/</PortedTests>
+    <CommonTests>$(MSBuildThisFileDirectory)ThirdParty/Common/tests/</CommonTests>
+    <CommonSrc>$(MSBuildThisFileDirectory)ThirdParty/Common/src/</CommonSrc>
+    <OurSrc>$(MSBuildThisFileDirectory)../src/OpenTransport.Quic/</OurSrc>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(PortedTests)*.cs" LinkBase="System.Net.Quic/tests/FunctionalTests" />
+    <Compile Include="$(CommonTests)System/IO/ConnectedStreams.cs" LinkBase="Common/tests/System/IO" />
+    <Compile Include="$(CommonTests)System/IO/CallTrackingStream.cs" LinkBase="Common/tests/System/IO" />
+    <Compile Include="$(CommonTests)StreamConformanceTests/System/IO/StreamConformanceTests.cs" LinkBase="Common/tests/StreamConformanceTests/System/IO" />
+    <Compile Include="$(CommonTests)System/Net/*.cs" LinkBase="Common/tests/System/Net" />
+    <Compile Include="$(CommonTests)System/Security/Cryptography/X509Certificates/*.cs" LinkBase="Common/tests/System/Security/Cryptography/X509Certificates" />
+    <Compile Include="$(CommonTests)System/Threading/Tasks/TaskTimeoutExtensions.cs" LinkBase="Common/tests/System/Threading/Tasks" />
+    <Compile Include="$(CommonTests)TestUtilities/System/*.cs" LinkBase="Common/tests/TestUtilities/System" />
+    <Compile Include="$(CommonSrc)System/IO/DelegatingStream.cs" LinkBase="Common/src/System/IO" />
+    <Compile Include="$(CommonSrc)System/Net/StreamBuffer.cs" LinkBase="Common/src/System/Net" />
+    <!-- Production sources the upstream project also compiles into its test assembly (it has no InternalsVisibleTo). -->
+    <Compile Include="$(OurSrc)Common/System/Net/ArrayBuffer.cs" LinkBase="ProductionCode" />
+    <Compile Include="$(OurSrc)Common/System/Net/MultiArrayBuffer.cs" LinkBase="ProductionCode" />
+    <Compile Include="$(OurSrc)Common/System/Net/Security/TlsAlertMessage.cs" LinkBase="ProductionCode" />
+    <Compile Include="$(OurSrc)Quic/Interop/*.cs" LinkBase="ProductionCode/Interop" />
+    <Compile Include="$(MSBuildThisFileDirectory)TestSupport/*.cs" LinkBase="TestSupport" />
+    <None Include="$(MSBuildThisFileDirectory)ThirdParty/runtime-assets/System.Net.TestData/TestDataCertificates/*.pfx"
+          Link="TestDataCertificates/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
