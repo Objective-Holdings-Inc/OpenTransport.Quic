@@ -801,7 +801,7 @@ public sealed partial class QuicConnection : IAsyncDisposable
         // Frees the native copy of a sent datagram. It needs only the send context, so it must run even when the managed connection is already gone.
         if (connectionEvent->Type == QUIC_CONNECTION_EVENT_TYPE.DATAGRAM_SEND_STATE_CHANGED)
         {
-            return HandleEventDatagramSendStateChanged(ref connectionEvent->DATAGRAM_SEND_STATE_CHANGED);
+            return HandleEventDatagramSendStateChanged(connectionEvent->DATAGRAM_SEND_STATE_CHANGED.ClientContext, connectionEvent->DATAGRAM_SEND_STATE_CHANGED.State);
         }
 
         GCHandle stateHandle = GCHandle.FromIntPtr((IntPtr)context);
