@@ -149,6 +149,16 @@ public abstract class QuicConnectionOptions
     public Action<QuicConnection, QuicStreamCapacityChangedArgs>? StreamCapacityCallback { get; set; }
 
     /// <summary>
+    /// Gets or sets whether the connection accepts QUIC datagrams from the peer, see <see href="https://www.rfc-editor.org/rfc/rfc9221.html">RFC 9221</see>.
+    /// When <c>true</c>, the connection advertises the <c>max_datagram_frame_size</c> transport parameter to the peer and received datagrams
+    /// are returned by <see cref="QuicConnection.ReceiveDatagramAsync(Memory{byte}, CancellationToken)"/>. The default is <c>false</c>.
+    /// </summary>
+    /// <remarks>
+    /// This setting only controls the receiving side. Whether datagrams can be sent depends on the peer's setting, see <see cref="QuicConnection.DatagramSendEnabled"/>.
+    /// </remarks>
+    public bool DatagramReceiveEnabled { get; set; }
+
+    /// <summary>
     /// Validates the options and potentially sets platform specific defaults.
     /// </summary>
     /// <param name="argumentName">Name of the from the caller.</param>
