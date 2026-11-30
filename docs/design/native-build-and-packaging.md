@@ -239,9 +239,11 @@ Notes:
 
 - Loader (LIFT+ of `MsQuicApi.cs`): keep upstream's order (`libmsquic.2`, then `libmsquic`), but
   on macOS load only our packaged asset, by full path
-  (`Path.Combine(AppContext.BaseDirectory, "libmsquic.dylib")`), so a Homebrew `libmsquic` in
-  `/usr/local/lib` or a `DYLD_*` variable cannot substitute a different build. Linux as upstream.
-  All public API; no `DYLD_FALLBACK_LIBRARY_PATH` needed. A RID-less framework-dependent macOS
+  (`Path.Combine(AppContext.BaseDirectory, "libmsquic.dylib")`), so no search by file name and
+  nothing relative to the current directory picks a different build. It does not stop
+  `DYLD_LIBRARY_PATH`, which `dlopen` still consults for a path with a slash unless the process
+  is protected by the hardened runtime ([macos-signing.md](../macos-signing.md), security review
+  D1 finding m4). Linux as upstream. All public API; no `DYLD_FALLBACK_LIBRARY_PATH` needed. A RID-less framework-dependent macOS
   consumer, whose file sits under `runtimes/osx-arm64/native`, would need the by-name lookup that
   Windows now uses; not changed here (open question for the owner thread).
 - Windows: `NativeLibrary.TryLoad("msquic", typeof(MsQuicApi).Assembly,
