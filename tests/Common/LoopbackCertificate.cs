@@ -30,7 +30,15 @@ internal static class LoopbackCertificate
             DateTimeOffset.UtcNow.AddHours(-1),
             DateTimeOffset.UtcNow.AddDays(1)
         );
-        return X509CertificateLoader.LoadPkcs12(created.Export(X509ContentType.Pkcs12), null);
+
+        // The library hands the server credential to msquic as a PKCS#12 blob it exports from this certificate on
+        // every platform except Windows. On macOS a key loaded without Exportable is a non-exportable keychain item,
+        // so the export (and therefore the whole server handshake) fails.
+        return X509CertificateLoader.LoadPkcs12(
+            created.Export(X509ContentType.Pkcs12),
+            null,
+            X509KeyStorageFlags.Exportable
+        );
     }
 
     /// <summary>The SHA-256 thumbprint of the certificate's DER encoding.</summary>
