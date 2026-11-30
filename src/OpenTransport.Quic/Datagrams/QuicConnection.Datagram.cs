@@ -24,6 +24,11 @@ public sealed partial class QuicConnection
         "opentransport.quic.datagram.receive_dropped";
     internal const string DatagramSendBlocksName = "opentransport.quic.datagram.send_blocks";
 
+    // The lowest msquic that has both behaviours the datagram surface relies on: it reports the final state of a datagram that was in flight
+    // when the connection ended (the native copy is freed then; 2.4.1 and later, earlier versions leak it), and it honours
+    // QUIC_SEND_FLAG_CANCEL_ON_BLOCKED (2.5.0 and later, earlier versions queue the datagram without bound). See docs/design/accepted-differences.md.
+    private static readonly Version s_minDatagramMsQuicVersion = new Version(2, 5, 0, 0);
+
     private static readonly Meter s_datagramMeter = new Meter(DatagramMeterName);
 
     private static readonly Counter<long> s_datagramReceiveDropped =
@@ -86,6 +91,25 @@ public sealed partial class QuicConnection
     /// </remarks>
     public int DatagramMaxSendLength => Volatile.Read(ref _datagramMaxSendLength);
 
+    /// <summary>Whether an msquic of this version can carry datagrams, see <see cref="s_minDatagramMsQuicVersion"/>.</summary>
+    internal static bool IsDatagramSupportedBy(Version? msQuicVersion) =>
+        msQuicVersion is not null && msQuicVersion >= s_minDatagramMsQuicVersion;
+
+    /// <summary>Throws <see cref="PlatformNotSupportedException"/> when the loaded msquic is older than the datagram minimum.</summary>
+    internal static void ThrowIfDatagramsNotSupported()
+    {
+        if (!IsDatagramSupportedBy(MsQuicApi.Version))
+        {
+            throw new PlatformNotSupportedException(
+                SR.Format(
+                    SR.net_quic_datagram_msquic_version,
+                    MsQuicApi.Version,
+                    s_minDatagramMsQuicVersion
+                )
+            );
+        }
+    }
+
     /// <summary>
     /// Native copies of datagrams handed to msquic whose final send state has not been reported yet, in this process.
     /// </summary>
@@ -101,6 +125,7 @@ public sealed partial class QuicConnection
     /// <param name="datagram">The payload, at most <see cref="DatagramMaxSendLength"/> bytes. It can be empty.</param>
     /// <param name="options">How to send the datagram.</param>
     /// <exception cref="ObjectDisposedException">The connection is disposed.</exception>
+    /// <exception cref="PlatformNotSupportedException">The loaded msquic is older than 2.5.0.</exception>
     /// <exception cref="QuicException">The connection is closed or aborted. It is the exception that <see cref="OpenOutboundStreamAsync(QuicStreamType, CancellationToken)"/> throws.</exception>
     /// <exception cref="InvalidOperationException">The peer does not accept datagrams, see <see cref="DatagramSendEnabled"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="datagram"/> is longer than <see cref="DatagramMaxSendLength"/>, or <paramref name="options"/> contains a value that is not defined.</exception>
@@ -110,6 +135,7 @@ public sealed partial class QuicConnection
     )
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ThrowIfDatagramsNotSupported();
 
         QUIC_SEND_FLAGS flags = ToDatagramSendFlags(options);
 

@@ -155,6 +155,8 @@ public abstract class QuicConnectionOptions
     /// </summary>
     /// <remarks>
     /// This setting only controls the receiving side. Whether datagrams can be sent depends on the peer's setting, see <see cref="QuicConnection.DatagramSendEnabled"/>.
+    /// Datagrams need msquic 2.5.0 or later: with an older msquic, <see cref="QuicConnection.ConnectAsync(QuicClientConnectionOptions, CancellationToken)"/> and the accept of a connection
+    /// with this set to <c>true</c> throw <see cref="PlatformNotSupportedException"/>.
     /// </remarks>
     public bool DatagramReceiveEnabled { get; set; }
 
@@ -171,6 +173,11 @@ public abstract class QuicConnectionOptions
         ValidateErrorCode(argumentName, DefaultCloseErrorCode);
         ValidateErrorCode(argumentName, DefaultStreamErrorCode);
         ValidateTimeSpan(argumentName, HandshakeTimeout);
+
+        if (DatagramReceiveEnabled)
+        {
+            QuicConnection.ThrowIfDatagramsNotSupported();
+        }
 
         _initialReceiveWindowSizes?.Validate(argumentName);
     }

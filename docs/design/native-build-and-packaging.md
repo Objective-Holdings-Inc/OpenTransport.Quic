@@ -182,6 +182,12 @@ Notes:
   `msquic.dll` and the NuGet package signature on restore (`dotnet nuget verify`).
 - Linux: the runtime check that the loaded library is at least the pinned minimum is upstream's
   own version gate; we log the loaded version through the lifted `MsQuicLibraryVersion`.
+- Datagram floor: the library loads msquic 2.2.2 or later, but datagrams need **2.5.0** (older
+  versions leak in-flight datagram memory at shutdown and ignore `DropIfBlocked`). Below 2.5.0 the
+  datagram surface throws `PlatformNotSupportedException` and streams are unaffected, see
+  [datagram-api.md § 3.4](datagram-api.md#34-msquic-version-floor). The Windows framework copy
+  (2.5.10 at `runtime@v11.0.0`) and the macOS build meet it; a Linux host with an older
+  `libmsquic.so.2` does not, and the package must say so.
 - Updates: the upstream monitor ([upstream-monitor.md](upstream-monitor.md)) watches msquic
   releases; a bump is a PR that changes the pin file and re-runs the macOS build.
 

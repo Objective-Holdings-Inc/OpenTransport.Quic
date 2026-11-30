@@ -157,6 +157,8 @@ prefix as in both upstream proposals and in msquic, `Async` + `ValueTask<int>` +
   reported. Outcome tracking is a deliberate non-goal for v1 (§ 5, alternative S2).
 - Errors, checked in this order:
   - disposed connection: `ObjectDisposedException`;
+  - loaded msquic older than 2.5.0: `PlatformNotSupportedException` (see
+    [msquic version floor](#34-msquic-version-floor));
   - connection closed or aborted: the same `QuicException` that `OpenOutboundStreamAsync` throws
     (through `ThrowHelper`);
   - `DatagramSendEnabled == false`: `InvalidOperationException` (the peer did not advertise
@@ -199,6 +201,30 @@ prefix as in both upstream proposals and in msquic, `Async` + `ValueTask<int>` +
 - No change notification. A consumer reads the property before each send; the WebTransport
   layer does so already because it must fit its own header. (Upstream also avoids properties that
   change without user action, comment 852513160; the RFC makes this one unavoidable.)
+
+### 3.4 msquic version floor
+
+Datagrams need msquic 2.5.0 or later (security review D1, finding M2). Two behaviours the design
+relies on are missing from older versions [plausible: read from msquic sources at v2.2.2, v2.3.8,
+v2.4.1, v2.4.8 and v2.5.0, not run on those versions]:
+
+- Before 2.4.1, msquic clears its connection callback before it uninitializes loss detection, so
+  the final state (`LOST_DISCARDED`) of a datagram that was framed into a packet but neither
+  acknowledged nor lost when the connection ended is never delivered. The native block of
+  § 3.1 is then never freed, and a server that sends datagrams leaks up to one congestion window
+  per connection.
+- Before 2.5.0, `QUIC_SEND_FLAG_CANCEL_ON_BLOCKED` does not exist and msquic does not validate
+  send flags, so `DropIfBlocked` silently queues without bound.
+
+Below 2.5.0 the datagram surface is therefore unavailable rather than leaky: `SendDatagram` throws
+`PlatformNotSupportedException`, and `ConnectAsync` or the accept of a connection whose options set
+`DatagramReceiveEnabled = true` throws it too (from the options validation, so a server sees it
+from `AcceptConnectionAsync`). `DatagramSendEnabled` and `ReceiveDatagramAsync` keep their
+semantics; no member is added. The floor is `QuicConnection.IsDatagramSupportedBy(Version?)`, a
+pure function pinned by `DatagramsNeedMsQuic250OrLater`. The library-wide minimum stays 2.2.2 so
+that streams work as in `System.Net.Quic`. The regression test for the leak is
+`OutstandingNativeBlockGaugeReturnsToZeroAfterDispose`; it needs a CI leg with an old msquic to
+exercise anything beyond the gate.
 
 ## 4. Receive model: alternatives
 

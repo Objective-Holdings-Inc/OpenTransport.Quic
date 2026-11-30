@@ -25,6 +25,15 @@ namespace change, and anything built on top (such as WebTransport) is correct on
 | `docs/design/` | design notes and the upstream-monitor design |
 | `DESIGN-LOCK.md` | decisions that change only with the owner's say-so |
 
+## Requirements
+
+Streams work with msquic 2.2.2 or later, as in `System.Net.Quic`. **Datagrams need msquic 2.5.0 or
+later**: older versions leak the native memory of datagrams still in flight when a connection ends
+(before 2.4.1) and ignore `QuicDatagramSendOptions.DropIfBlocked` (before 2.5.0). With an older
+msquic, `SendDatagram` and a connection with `DatagramReceiveEnabled = true` throw
+`PlatformNotSupportedException`; streams are not affected. The macOS and Windows packages ship an
+msquic that meets the minimum; on Linux it is whatever `libmsquic.so.2` the system provides.
+
 ## Build
 
 ```text

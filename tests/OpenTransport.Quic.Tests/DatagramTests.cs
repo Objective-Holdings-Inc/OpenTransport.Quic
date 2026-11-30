@@ -676,6 +676,40 @@ public sealed class DatagramTests
             .Throws<ArgumentOutOfRangeException>();
     }
 
+    // The version gate (security review D1, M2): msquic before 2.4.1 leaks the native copy of a datagram in flight when the connection ends,
+    // and before 2.5.0 it ignores QUIC_SEND_FLAG_CANCEL_ON_BLOCKED. The versions are the ones msquic reports, four components.
+    [Test]
+    [Arguments("0.0.0.0", false)]
+    [Arguments("2.2.2.0", false)]
+    [Arguments("2.3.8.0", false)]
+    [Arguments("2.4.1.0", false)]
+    [Arguments("2.4.8.0", false)]
+    [Arguments("2.4.99.99", false)]
+    [Arguments("2.5.0.0", true)]
+    [Arguments("2.5.10.0", true)]
+    [Arguments("2.6.4.0", true)]
+    [Arguments("3.0.0.0", true)]
+    public async Task DatagramsNeedMsQuic250OrLater(string version, bool supported)
+    {
+        await Assert
+            .That(QuicConnection.IsDatagramSupportedBy(new Version(version)))
+            .IsEqualTo(supported);
+    }
+
+    [Test]
+    public async Task DatagramsAreNotSupportedWithoutALoadedMsQuic()
+    {
+        await Assert.That(QuicConnection.IsDatagramSupportedBy(null)).IsFalse();
+    }
+
+    [Test]
+    public async Task TheMsQuicOfThisHostCarriesDatagrams()
+    {
+        // The other datagram tests need it; this one names the reason when a host with an older msquic runs them.
+        await Assert.That(QuicConnection.IsDatagramSupportedBy(MsQuicApi.Version)).IsTrue();
+        QuicConnection.ThrowIfDatagramsNotSupported();
+    }
+
     [Test]
     public async Task SendOptionsMapToTheMsQuicFlags()
     {
