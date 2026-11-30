@@ -128,7 +128,7 @@ Setup (dev/test only, for this project and nothing else): `DYLD_FALLBACK_LIBRARY
 
 Note: my first probe used a `--filter` expression in the wrong syntax and the host answered `Zero tests ran` (exit 8) with and without the variable; that says nothing about loading msquic. I did not separately measure whether the framework loads msquic without the variable.
 
-### Result
+### Baseline result
 
 **total 483, failed 3, succeeded 472, skipped 8**, duration 2 m 24 s, host exit 2.
 
