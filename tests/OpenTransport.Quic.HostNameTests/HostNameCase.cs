@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 namespace OpenTransport.Quic.HostNameTests;
 
@@ -9,14 +10,23 @@ namespace OpenTransport.Quic.HostNameTests;
 /// <param name="DnsNames">The dNSName entries of the subject alternative name extension (A-labels).</param>
 /// <param name="IpAddresses">The iPAddress entries of the subject alternative name extension.</param>
 /// <param name="TargetHost">The <c>TargetHost</c> the client sets; the name the certificate is checked against.</param>
+/// <param name="StricterOn">
+/// The platform on which OpenTransport.Quic intentionally rejects a name the framework's System.Net.Quic accepts, or
+/// <see langword="null"/> when both agree everywhere. See docs/design/accepted-differences.md.
+/// </param>
 public sealed record HostNameCase(
     string Name,
     string SubjectCommonName,
     IReadOnlyList<string> DnsNames,
     IReadOnlyList<string> IpAddresses,
-    string TargetHost
+    string TargetHost,
+    OSPlatform? StricterOn = null
 )
 {
+    /// <summary>True when this run is on the platform where the case is an intentional difference.</summary>
+    public bool IsIntentionallyStricterHere =>
+        StricterOn is { } platform && RuntimeInformation.IsOSPlatform(platform);
+
     public override string ToString() => Name;
 }
 
@@ -50,7 +60,17 @@ public static class HostNameCases
         yield return () =>
             Dns("wildcard, not the left-most label", "host.*.test", "host.example.test");
         yield return () => Dns("wildcard, two wildcards", "*.*.test", "host.example.test");
-        yield return () => Dns("wildcard, top-level domain", "*.test", "example.test");
+        // OpenSSL (Linux) takes a wildcard only in front of two labels; ours does the same. The framework on macOS has no
+        // such rule (CertificateValidation.OSX.cs), so there ours is stricter.
+        yield return () =>
+            new HostNameCase(
+                "wildcard, top-level domain (macOS: intentionally stricter)",
+                "unrelated.example.invalid",
+                ["*.test"],
+                [],
+                "example.test",
+                OSPlatform.OSX
+            );
         yield return () => Dns("wildcard alone", "*", "host");
         yield return () => Dns("wildcard against an IP address", "*.0.0.1", "127.0.0.1");
         yield return () => Dns("wildcard, empty label", "*.example.test", ".example.test");
@@ -66,7 +86,14 @@ public static class HostNameCases
                 "other.example.test"
             );
         yield return () =>
-            new HostNameCase("CN only, wildcard", "*.example.test", [], [], "host.example.test");
+            new HostNameCase(
+                "CN only, wildcard (Linux: intentionally stricter)",
+                "*.example.test",
+                [],
+                [],
+                "host.example.test",
+                OSPlatform.Linux
+            );
         yield return () =>
             new HostNameCase(
                 "CN matches, SAN does not",

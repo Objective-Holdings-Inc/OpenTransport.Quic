@@ -28,6 +28,8 @@ OpenTransport.Quic.QuicConnection.SendDatagram(System.ReadOnlySpan<byte> datagra
 OpenTransport.Quic.QuicConnection.SslProtocol.get -> System.Security.Authentication.SslProtocols
 OpenTransport.Quic.QuicConnection.TargetHostName.get -> string!
 OpenTransport.Quic.QuicConnectionOptions
+OpenTransport.Quic.QuicConnectionOptions.DatagramMaxReceiveLength.get -> int
+OpenTransport.Quic.QuicConnectionOptions.DatagramMaxReceiveLength.set -> void
 OpenTransport.Quic.QuicConnectionOptions.DatagramReceiveEnabled.get -> bool
 OpenTransport.Quic.QuicConnectionOptions.DatagramReceiveEnabled.set -> void
 OpenTransport.Quic.QuicConnectionOptions.DefaultCloseErrorCode.get -> long

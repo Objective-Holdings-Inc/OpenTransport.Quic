@@ -50,6 +50,16 @@ carries a signature, and nothing else.
   codesign --force --sign "<their identity>" --timestamp runtimes/osx-arm64/native/libmsquic.dylib
   ```
 
+- **The loader and `DYLD_*` variables.** The library is requested by absolute path
+  (`AppContext.BaseDirectory` plus `libmsquic.dylib`), so nothing is searched by file name and
+  nothing is relative to the current directory. An absolute path does not make the load immune to
+  the environment: `dlopen` of a path that contains a slash still looks in `DYLD_LIBRARY_PATH`
+  (and `DYLD_FALLBACK_LIBRARY_PATH`) for the file name, and `dyld` ignores those variables only
+  for a process under the hardened runtime or otherwise restricted [unverified: from `dlopen(3)`
+  and `dyld(1)`, not run on a Mac]. This is not a privilege boundary: whoever controls the
+  environment of the process can already use `DYLD_INSERT_LIBRARIES`. Do not rely on the loader to
+  keep a different `libmsquic.dylib` out of a process that runs with an untrusted environment; run
+  such a process under the hardened runtime.
 - **Sandboxed (App Store) apps** must contain only code signed by the app's own team. They re-sign
   as above.
 - **Development and CI** (the case that matters today: tests, benchmarks, local apps) are

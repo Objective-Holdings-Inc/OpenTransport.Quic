@@ -245,6 +245,9 @@
   <data name="net_quic_datagram_send_disabled" xml:space="preserve">
     <value>The peer did not enable QUIC datagrams, so no datagram can be sent on this connection.</value>
   </data>
+  <data name="net_quic_datagram_msquic_version" xml:space="preserve">
+    <value>QUIC datagrams need msquic {1} or later, and the loaded msquic is {0}. Older versions leak the native memory of datagrams still in flight when the connection ends, and ignore QuicDatagramSendOptions.DropIfBlocked.</value>
+  </data>
   <data name="net_quic_datagram_receive_disabled" xml:space="preserve">
     <value>QuicConnection is configured to not receive datagrams.</value>
   </data>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.Metrics;
+using System.Net;
 using System.Net.Security;
 using System.Security.Authentication;
 using System.Security.Cryptography;
@@ -521,6 +522,74 @@ public sealed class DatagramTests
             .IsEquivalentTo(datagram);
     }
 
+    // Security review D1, m3: the peer picks the length of its datagrams, so one datagram longer than the buffer of an application that sizes it
+    // for its own protocol would otherwise stay at the head of the queue and fail every ReceiveDatagramAsync.
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task DatagramLongerThanTheMaximumIsDroppedAndCountedAndTheNextOneIsReceived(
+        CancellationToken cancellationToken
+    )
+    {
+        const int Maximum = 100;
+        using X509Certificate2 certificate = LoopbackCertificate.Create();
+        await using QuicListener listener = await LoopbackPair.ListenAsync(
+            certificate,
+            true,
+            cancellationToken,
+            Maximum
+        );
+        ValueTask<QuicConnection> accept = listener.AcceptConnectionAsync(cancellationToken);
+        await using QuicConnection client = await QuicConnection.ConnectAsync(
+            LoopbackPair.ClientOptions(
+                listener.LocalEndPoint,
+                LoopbackCertificate.PinnedTo(LoopbackCertificate.Thumbprint(certificate)),
+                true
+            ),
+            cancellationToken
+        );
+        await using QuicConnection server = await accept;
+
+        using DropCounter drops = new(2);
+        client.SendDatagram(new byte[Maximum + 1]);
+        client.SendDatagram(new byte[1000]); // near the path limit (1187 on loopback)
+        byte[] kept = RandomNumberGenerator.GetBytes(Maximum);
+        client.SendDatagram(kept);
+        client.SendDatagram([]);
+
+        // A buffer of exactly the maximum is never too short: the longer datagrams were dropped on arrival and counted.
+        byte[] buffer = new byte[Maximum];
+        await Assert
+            .That(await server.ReceiveDatagramAsync(buffer, cancellationToken))
+            .IsEqualTo(Maximum);
+        await Assert.That(buffer).IsEquivalentTo(kept);
+        await Assert
+            .That(await server.ReceiveDatagramAsync(buffer, cancellationToken))
+            .IsEqualTo(0);
+
+        await drops.Reached.WaitAsync(cancellationToken);
+        await Assert.That(drops.Total).IsEqualTo(2);
+    }
+
+    [Test]
+    [Arguments(-1)]
+    [Arguments(ushort.MaxValue + 1)]
+    public async Task DatagramMaxReceiveLengthOutsideItsRangeIsRefused(int length)
+    {
+        QuicClientConnectionOptions options = LoopbackPair.ClientOptions(
+            new IPEndPoint(IPAddress.Loopback, 1),
+            null!,
+            true
+        );
+        options.DatagramMaxReceiveLength = length;
+
+        await Assert
+            .That(async () =>
+            {
+                await using QuicConnection connection = await QuicConnection.ConnectAsync(options);
+            })
+            .Throws<ArgumentOutOfRangeException>();
+    }
+
     [Test]
     [Timeout(TimeoutMs)]
     public async Task ConcurrentReceiveThrows(CancellationToken cancellationToken)
@@ -674,6 +743,40 @@ public sealed class DatagramTests
         await Assert
             .That(() => QuicConnection.ToDatagramSendFlags((QuicDatagramSendOptions)(-1)))
             .Throws<ArgumentOutOfRangeException>();
+    }
+
+    // The version gate (security review D1, M2): msquic before 2.4.1 leaks the native copy of a datagram in flight when the connection ends,
+    // and before 2.5.0 it ignores QUIC_SEND_FLAG_CANCEL_ON_BLOCKED. The versions are the ones msquic reports, four components.
+    [Test]
+    [Arguments("0.0.0.0", false)]
+    [Arguments("2.2.2.0", false)]
+    [Arguments("2.3.8.0", false)]
+    [Arguments("2.4.1.0", false)]
+    [Arguments("2.4.8.0", false)]
+    [Arguments("2.4.99.99", false)]
+    [Arguments("2.5.0.0", true)]
+    [Arguments("2.5.10.0", true)]
+    [Arguments("2.6.4.0", true)]
+    [Arguments("3.0.0.0", true)]
+    public async Task DatagramsNeedMsQuic250OrLater(string version, bool supported)
+    {
+        await Assert
+            .That(QuicConnection.IsDatagramSupportedBy(new Version(version)))
+            .IsEqualTo(supported);
+    }
+
+    [Test]
+    public async Task DatagramsAreNotSupportedWithoutALoadedMsQuic()
+    {
+        await Assert.That(QuicConnection.IsDatagramSupportedBy(null)).IsFalse();
+    }
+
+    [Test]
+    public async Task TheMsQuicOfThisHostCarriesDatagrams()
+    {
+        // The other datagram tests need it; this one names the reason when a host with an older msquic runs them.
+        await Assert.That(QuicConnection.IsDatagramSupportedBy(MsQuicApi.Version)).IsTrue();
+        QuicConnection.ThrowIfDatagramsNotSupported();
     }
 
     [Test]

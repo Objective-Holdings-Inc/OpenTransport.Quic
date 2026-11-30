@@ -40,12 +40,42 @@ namespace System.Net.Security
             else
             {
                 string matchName = s_idnMapping.GetAscii(hostName);
-                match = remoteCertificate.MatchesHostname(matchName);
+                match = MatchesDnsName(remoteCertificate, matchName);
             }
 
             return match ?
                 errors :
                 errors | SslPolicyErrors.RemoteCertificateNameMismatch;
+        }
+
+        // LIFT+: upstream's Linux check (OpenSSL X509_check_host with X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS) accepts a
+        // wildcard only in front of at least two labels, so "*.com" matches nothing. X509Certificate2.MatchesHostname
+        // accepts "*." in front of any name. A wildcard "*.R" matches a host exactly when R is the host without its first
+        // label, so the match is refused when the wildcard (and not an exact name) produced it and that remainder has
+        // fewer than two labels. This applies to the SAN dNSName entries and to the common name alike, because both go
+        // through MatchesHostname. See docs/design/accepted-differences.md.
+        private static bool MatchesDnsName(X509Certificate2 certificate, string name)
+        {
+            if (certificate.MatchesHostname(name, allowWildcards: false))
+            {
+                return true;
+            }
+
+            if (!certificate.MatchesHostname(name))
+            {
+                return false;
+            }
+
+            ReadOnlySpan<char> labels = name;
+            int firstDot = labels.IndexOf('.');
+            if (firstDot < 0)
+            {
+                return false;
+            }
+
+            ReadOnlySpan<char> remainder = labels.Slice(firstDot + 1);
+            int remainderDot = remainder.IndexOf('.');
+            return remainderDot >= 0 && remainderDot < remainder.Length - 1;
         }
     }
 }

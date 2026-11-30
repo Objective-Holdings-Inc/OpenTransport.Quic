@@ -108,6 +108,9 @@ A renamed copy of `System.Net.Quic` (.NET 7/8 era) plus datagrams [verified: tre
      {
 +        // Advertise RFC 9221 support (max_datagram_frame_size) to the peer. Default false.
 +        public bool DatagramReceiveEnabled { get { throw null; } set { } }
++        // Longest received datagram kept for ReceiveDatagramAsync; longer ones are dropped and counted.
++        // 0 to 65535, default 65535 (keep every datagram).
++        public int DatagramMaxReceiveLength { get { throw null; } set { } }
      }
 
      public sealed partial class QuicConnection : System.IAsyncDisposable
@@ -157,6 +160,8 @@ prefix as in both upstream proposals and in msquic, `Async` + `ValueTask<int>` +
   reported. Outcome tracking is a deliberate non-goal for v1 (§ 5, alternative S2).
 - Errors, checked in this order:
   - disposed connection: `ObjectDisposedException`;
+  - loaded msquic older than 2.5.0: `PlatformNotSupportedException` (see
+    [msquic version floor](#34-msquic-version-floor));
   - connection closed or aborted: the same `QuicException` that `OpenOutboundStreamAsync` throws
     (through `ThrowHelper`);
   - `DatagramSendEnabled == false`: `InvalidOperationException` (the peer did not advertise
@@ -182,7 +187,16 @@ prefix as in both upstream proposals and in msquic, `Async` + `ValueTask<int>` +
 - `ReceiveDatagramAsync` completes with the payload length when a datagram is available.
   - `buffer` shorter than the next datagram: `ArgumentException`, and the datagram stays at the
     head of the queue. A buffer of `ushort.MaxValue` bytes always suffices (our advertised
-    `max_datagram_frame_size`).
+    `max_datagram_frame_size`). The peer chooses the length and msquic has no receive limit, so an
+    application whose buffer is sized for its own protocol sets `DatagramMaxReceiveLength` to the
+    length of that buffer (security review D1, finding m3): a longer datagram is then dropped on
+    arrival and counted on `receive_dropped`, like one that finds the queue full, and can never
+    stop the datagrams behind it. Without the option, one oversized datagram makes every call
+    with the short buffer throw until a larger buffer is passed. We kept the keep-at-head
+    semantics for the default and added the option rather than making the length machine-readable
+    on the exception, because only a limit makes the stall impossible; the property is a surface
+    addition beyond the two upstream proposals and would be dropped when a native API replaces
+    this one (§ 7).
   - `DatagramReceiveEnabled == false`: `InvalidOperationException`.
   - A second concurrent call: `InvalidOperationException`, as concurrent `QuicStream.ReadAsync`.
   - Connection closed: pending and later calls throw the connection's close `QuicException`;
@@ -199,6 +213,30 @@ prefix as in both upstream proposals and in msquic, `Async` + `ValueTask<int>` +
 - No change notification. A consumer reads the property before each send; the WebTransport
   layer does so already because it must fit its own header. (Upstream also avoids properties that
   change without user action, comment 852513160; the RFC makes this one unavoidable.)
+
+### 3.4 msquic version floor
+
+Datagrams need msquic 2.5.0 or later (security review D1, finding M2). Two behaviours the design
+relies on are missing from older versions [plausible: read from msquic sources at v2.2.2, v2.3.8,
+v2.4.1, v2.4.8 and v2.5.0, not run on those versions]:
+
+- Before 2.4.1, msquic clears its connection callback before it uninitializes loss detection, so
+  the final state (`LOST_DISCARDED`) of a datagram that was framed into a packet but neither
+  acknowledged nor lost when the connection ended is never delivered. The native block of
+  § 3.1 is then never freed, and a server that sends datagrams leaks up to one congestion window
+  per connection.
+- Before 2.5.0, `QUIC_SEND_FLAG_CANCEL_ON_BLOCKED` does not exist and msquic does not validate
+  send flags, so `DropIfBlocked` silently queues without bound.
+
+Below 2.5.0 the datagram surface is therefore unavailable rather than leaky: `SendDatagram` throws
+`PlatformNotSupportedException`, and `ConnectAsync` or the accept of a connection whose options set
+`DatagramReceiveEnabled = true` throws it too (from the options validation, so a server sees it
+from `AcceptConnectionAsync`). `DatagramSendEnabled` and `ReceiveDatagramAsync` keep their
+semantics; no member is added. The floor is `QuicConnection.IsDatagramSupportedBy(Version?)`, a
+pure function pinned by `DatagramsNeedMsQuic250OrLater`. The library-wide minimum stays 2.2.2 so
+that streams work as in `System.Net.Quic`. The regression test for the leak is
+`OutstandingNativeBlockGaugeReturnsToZeroAfterDispose`; it needs a CI leg with an old msquic to
+exercise anything beyond the gate.
 
 ## 4. Receive model: alternatives
 

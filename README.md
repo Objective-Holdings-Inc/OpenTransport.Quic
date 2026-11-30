@@ -25,7 +25,17 @@ namespace change, and anything built on top (such as WebTransport) is correct on
 | `src/OpenTransport.Quic.Native` | the msquic libraries shipped as `runtimes/<rid>/native` (pins: `eng/msquic.json`; staged by `Scripts/FetchNative.cs`) |
 | `tests/` | TUnit tests, ported from and compared with the `System.Net.Quic` functional tests |
 | `docs/design/` | design notes and the upstream-monitor design |
+| `docs/design/accepted-differences.md` | where this library knowingly differs from `System.Net.Quic`, and why |
 | `DESIGN-LOCK.md` | decisions that change only with the owner's say-so |
+
+## Requirements
+
+Streams work with msquic 2.2.2 or later, as in `System.Net.Quic`. **Datagrams need msquic 2.5.0 or
+later**: older versions leak the native memory of datagrams still in flight when a connection ends
+(before 2.4.1) and ignore `QuicDatagramSendOptions.DropIfBlocked` (before 2.5.0). With an older
+msquic, `SendDatagram` and a connection with `DatagramReceiveEnabled = true` throw
+`PlatformNotSupportedException`; streams are not affected. The macOS and Windows packages ship an
+msquic that meets the minimum; on Linux it is whatever `libmsquic.so.2` the system provides.
 
 ## Build
 

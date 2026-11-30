@@ -30,6 +30,15 @@ public sealed class ConnectionTests
         await Assert.That(QuicListener.IsSupported).IsTrue();
     }
 
+    // Security review D1, m1: upstream turns key logging on by default in a Debug build, so SSLKEYLOGFILE alone made the
+    // library write the traffic secrets of every connection. The tests run in the configuration the developer builds.
+    [Test]
+    public async Task TlsSecretLoggingIsOffByDefaultInEveryConfiguration()
+    {
+        await Assert.That(LocalAppContextSwitches.EnableSslKeyLogging).IsFalse();
+        await Assert.That(SslKeyLogger.IsEnabled).IsFalse();
+    }
+
     [Test]
     [Timeout(TIMEOUT_MS)]
     [SuppressMessage(

@@ -239,9 +239,11 @@ Notes:
 
 - Loader (LIFT+ of `MsQuicApi.cs`): keep upstream's order (`libmsquic.2`, then `libmsquic`), but
   on macOS load only our packaged asset, by full path
-  (`Path.Combine(AppContext.BaseDirectory, "libmsquic.dylib")`), so a Homebrew `libmsquic` in
-  `/usr/local/lib` or a `DYLD_*` variable cannot substitute a different build. Linux as upstream.
-  All public API; no `DYLD_FALLBACK_LIBRARY_PATH` needed. A RID-less framework-dependent macOS
+  (`Path.Combine(AppContext.BaseDirectory, "libmsquic.dylib")`), so no search by file name and
+  nothing relative to the current directory picks a different build. It does not stop
+  `DYLD_LIBRARY_PATH`, which `dlopen` still consults for a path with a slash unless the process
+  is protected by the hardened runtime ([macos-signing.md](../macos-signing.md), security review
+  D1 finding m4). Linux as upstream. All public API; no `DYLD_FALLBACK_LIBRARY_PATH` needed. A RID-less framework-dependent macOS
   consumer, whose file sits under `runtimes/osx-arm64/native`, would need the by-name lookup that
   Windows now uses; not changed here (open question for the owner thread).
 - Windows: `NativeLibrary.TryLoad("msquic", typeof(MsQuicApi).Assembly,
@@ -301,6 +303,12 @@ Notes:
   pin file on a release build.
 - Linux: the runtime check that the loaded library is at least the pinned minimum is upstream's
   own version gate; we log the loaded version through the lifted `MsQuicLibraryVersion`.
+- Datagram floor: the library loads msquic 2.2.2 or later, but datagrams need **2.5.0** (older
+  versions leak in-flight datagram memory at shutdown and ignore `DropIfBlocked`). Below 2.5.0 the
+  datagram surface throws `PlatformNotSupportedException` and streams are unaffected, see
+  [datagram-api.md § 3.4](datagram-api.md#34-msquic-version-floor). The Windows framework copy
+  (2.5.10 at `runtime@v11.0.0`) and the macOS build meet it; a Linux host with an older
+  `libmsquic.so.2` does not, and the package must say so.
 - Updates: the upstream monitor ([upstream-monitor.md](upstream-monitor.md)) watches msquic
   releases; a bump is a PR that changes the pin file and re-runs the macOS build.
 
