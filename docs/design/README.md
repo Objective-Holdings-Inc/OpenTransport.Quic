@@ -105,5 +105,5 @@ Reversible; each can be reopened by the owner.
 5. Tests: keep xunit for the ported upstream functional suite (a separate project, so a
    contribution stays easy) and TUnit for our own tests.
 6. `.editorconfig`: copy dotnet/runtime's whole file with attribution.
-7. macOS signing: ad-hoc signed for now; the Apple Developer ID question goes to James before
-   the first beta.
+7. macOS signing: ad-hoc for now (owner ruling: `codesign -s -`); the signing step is a
+   parameter so a Developer ID plus notarisation switches in later. See `../macos-signing.md`.
