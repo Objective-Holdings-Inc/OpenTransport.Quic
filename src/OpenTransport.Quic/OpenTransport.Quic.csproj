@@ -6,6 +6,8 @@
     <Description>QUIC for .NET with the System.Net.Quic surface plus RFC 9221 datagrams, on an own msquic binding.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Verbatim upstream copy for review: compiled from the next commit on. -->
+    <Compile Remove="Quic/**;Common/**" />
     <InternalsVisibleTo Include="OpenTransport.Quic.Tests" />
   </ItemGroup>
 </Project>
