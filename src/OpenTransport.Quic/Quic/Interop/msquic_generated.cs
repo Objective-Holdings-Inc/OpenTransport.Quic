@@ -3113,13 +3113,6 @@ namespace Microsoft.Quic
 
     internal static unsafe partial class MsQuic
     {
-        [DllImport("msquic", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-        [return: NativeTypeName("HRESULT")]
-        internal static extern int MsQuicOpenVersion([NativeTypeName("uint32_t")] uint Version, [NativeTypeName("const void **")] void** QuicApi);
-
-        [DllImport("msquic", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-        internal static extern void MsQuicClose([NativeTypeName("const void *")] void* QuicApi);
-
         [NativeTypeName("#define QUIC_MAX_ALPN_LENGTH 255")]
         internal const uint QUIC_MAX_ALPN_LENGTH = 255;
 
@@ -3133,7 +3126,7 @@ namespace Microsoft.Quic
         internal const uint QUIC_STATELESS_RESET_KEY_LENGTH = 32;
 
         [NativeTypeName("#define QUIC_EXECUTION_CONFIG_MIN_SIZE (uint32_t)FIELD_OFFSET(QUIC_EXECUTION_CONFIG, ProcessorList)")]
-        internal static readonly uint QUIC_EXECUTION_CONFIG_MIN_SIZE = unchecked((uint)((int)(Marshal.OffsetOf<QUIC_EXECUTION_CONFIG>("ProcessorList"))));
+        internal static readonly uint QUIC_EXECUTION_CONFIG_MIN_SIZE = unchecked((uint)(nuint)(&((QUIC_EXECUTION_CONFIG*)null)->ProcessorList));
 
         [NativeTypeName("#define QUIC_MAX_TICKET_KEY_COUNT 16")]
         internal const uint QUIC_MAX_TICKET_KEY_COUNT = 16;
