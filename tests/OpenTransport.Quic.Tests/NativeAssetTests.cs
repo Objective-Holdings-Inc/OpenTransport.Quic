@@ -255,7 +255,10 @@ public sealed partial class NativeAssetTests
         await Assert.That(SelfContainmentProblems(MachOFile.Parse(fat)).Count).IsGreaterThan(0);
     }
 
-    /// <summary>On a host that loads the packaged library (Windows, macOS) the library that loaded is the pinned msquic.</summary>
+    /// <summary>
+    /// On a host that loads the packaged library (Windows, macOS) the library that loaded is the pinned msquic, and it is the file beside the
+    /// test binaries: a framework-dependent test host must not take the shared framework's copy (Windows run of 2026-12-01 loaded 2.5.12).
+    /// </summary>
     [Test]
     public async Task PackagedMsQuicIsLoaded()
     {
@@ -268,7 +271,7 @@ public sealed partial class NativeAssetTests
             Skip.Test("Linux uses the system libmsquic; nothing is packaged for it.");
         }
 
-        string packaged = Path.Combine(AppContext.BaseDirectory, name!);
+        string packaged = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, name!));
         if (!File.Exists(packaged))
         {
             Skip.Test(
@@ -277,6 +280,20 @@ public sealed partial class NativeAssetTests
         }
 
         await Assert.That(MsQuicApi.IsQuicSupported).IsTrue();
+
+        // The loaded file is the packaged one, by full path (a different file with the right version would still be wrong).
+        await Assert.That(MsQuicApi.LoadedLibraryPath).IsNotNull();
+        await Assert
+            .That(
+                string.Equals(
+                    MsQuicApi.LoadedLibraryPath,
+                    packaged,
+                    OperatingSystem.IsWindows()
+                        ? StringComparison.OrdinalIgnoreCase
+                        : StringComparison.Ordinal
+                )
+            )
+            .IsTrue();
         await Assert
             .That(MsQuicApi.Version!.ToString(3))
             .IsEqualTo(NativePins.Root.GetProperty("msquic").GetProperty("version").GetString());
@@ -303,6 +320,90 @@ public sealed partial class NativeAssetTests
                     )
                 )
                 .IsTrue();
+        }
+    }
+
+    /// <summary>
+    /// The loader's candidate order, with no native library involved (so it runs on every OS): the application directory, the directory of the
+    /// assembly, then <c>runtimes/&lt;rid&gt;/native</c> below the application directory; nothing else, and a file under another RID is not a candidate.
+    /// </summary>
+    [Test]
+    public async Task LoaderProbesTheApplicationDirectoryThenTheAssemblyDirectoryThenRuntimesNative()
+    {
+        const string LibraryFile = "msquic.dll";
+        string root = Path.Combine(
+            AppContext.BaseDirectory,
+            "loader-order-" + Guid.NewGuid().ToString("N")
+        );
+        string app = Path.Combine(root, "app");
+        string assembly = Path.Combine(root, "plugin");
+        string inApp = Path.Combine(app, LibraryFile);
+        string inAssembly = Path.Combine(assembly, LibraryFile);
+        string inRuntimes = Path.Combine(app, "runtimes", "win-x64", "native", LibraryFile);
+        string inOtherRid = Path.Combine(app, "runtimes", "win-arm64", "native", LibraryFile);
+
+        static void Create(string path)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, []);
+        }
+
+        try
+        {
+            Directory.CreateDirectory(app);
+            Directory.CreateDirectory(assembly);
+            await Assert
+                .That(MsQuicApi.FindPackagedLibrary(app, assembly, "win-x64", LibraryFile))
+                .IsNull();
+
+            // A file of another RID is not a candidate.
+            Create(inOtherRid);
+            await Assert
+                .That(MsQuicApi.FindPackagedLibrary(app, assembly, "win-x64", LibraryFile))
+                .IsNull();
+
+            // Only the portable layout: runtimes/<rid>/native.
+            Create(inRuntimes);
+            await Assert
+                .That(MsQuicApi.FindPackagedLibrary(app, assembly, "win-x64", LibraryFile))
+                .IsEqualTo(inRuntimes);
+            await Assert
+                .That(MsQuicApi.FindPackagedLibrary(app, assembly, "win-arm64", LibraryFile))
+                .IsEqualTo(inOtherRid);
+
+            // The assembly directory comes before runtimes/<rid>/native, and a missing assembly directory is skipped.
+            Create(inAssembly);
+            await Assert
+                .That(MsQuicApi.FindPackagedLibrary(app, assembly, "win-x64", LibraryFile))
+                .IsEqualTo(inAssembly);
+            await Assert
+                .That(MsQuicApi.FindPackagedLibrary(app, null, "win-x64", LibraryFile))
+                .IsEqualTo(inRuntimes);
+
+            // The application directory comes first.
+            Create(inApp);
+            await Assert
+                .That(MsQuicApi.FindPackagedLibrary(app, assembly, "win-x64", LibraryFile))
+                .IsEqualTo(inApp);
+            await Assert
+                .That(MsQuicApi.FindPackagedLibrary(app, null, "win-x64", LibraryFile))
+                .IsEqualTo(inApp);
+
+            // The result is a full path even when the directory is given relative to the current directory.
+            await Assert
+                .That(
+                    MsQuicApi.FindPackagedLibrary(
+                        Path.GetRelativePath(Environment.CurrentDirectory, app),
+                        null,
+                        "win-x64",
+                        LibraryFile
+                    )
+                )
+                .IsEqualTo(inApp);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
         }
     }
 
