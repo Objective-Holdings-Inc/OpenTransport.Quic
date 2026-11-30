@@ -51,6 +51,13 @@ we convert by changing a namespace, and a contribution to dotnet/runtime stays e
 10. **No secrets** in the repository, ever. Registry keys live in repository secrets that the
     owner adds; agents never create registry accounts or keys.
 
+## Git identity (before the first commit in any new clone)
+
+Run `git config user.email noreply@objective.holdings` in every clone and worktree you use
+before your first commit. Keep the configured name. Every commit's author and committer email
+must be that address; CI fails otherwise, and no personal email address belongs in any file.
+Commits with this address are not attributed to a GitHub profile; that is intended.
+
 ## Commands
 
 ```text

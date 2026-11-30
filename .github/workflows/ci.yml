@@ -17,6 +17,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -24,6 +27,15 @@ jobs:
         run: dotnet tool restore
       - name: Format check
         run: dotnet csharpier check .
+      - name: Commit email
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        run: |
+          bad="$(git log --format='%ae%n%ce' | sort -u | grep -vx 'noreply@objective.holdings' || true)"
+          if [ -n "$bad" ]; then
+            echo "commits must use noreply@objective.holdings as author and committer email; found:" >&2
+            echo "$bad" >&2
+            exit 1
+          fi
       - name: Banned terms
         if: ${{ matrix.os == 'ubuntu-latest' && vars.BANNED_TERMS != '' }}
         env:
