@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>OpenTransport.Quic.Tests</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="TUnit" Version="1.90.0" />
+    <ProjectReference Include="../../src/OpenTransport.Quic/OpenTransport.Quic.csproj" />
+    <Compile Include="../Common/LoopbackCertificate.cs" Link="Common/LoopbackCertificate.cs" />
+  </ItemGroup>
+</Project>
