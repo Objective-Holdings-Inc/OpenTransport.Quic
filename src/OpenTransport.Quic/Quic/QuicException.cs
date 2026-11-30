@@ -8,6 +8,7 @@ namespace OpenTransport.Quic;
 /// <summary>
 /// The exception that is thrown when a QUIC error occurs.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1032:Implement standard exception constructors", Justification = "Parity with System.Net.Quic: the type has exactly one public constructor (design lock D1).")]
 public sealed class QuicException : IOException
 {
     /// <summary>

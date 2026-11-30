@@ -67,6 +67,7 @@ internal sealed class ResettableValueTaskSource : IValueTaskSource
     /// <param name="keepAlive">An object to hold during a P/Invoke call. It'll get release with setting the result/exception.</param>
     /// <param name="cancellationToken">A cancellation token which might cancel the value task.</param>
     /// <returns><c>true</c> if this is not an overlapping call (task source transitioned or was already set); otherwise, <c>false</c>.</returns>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2002:Do not lock on objects with weak identity", Justification = "Locks a private synchronization point of an internal sealed type; the instance is never exposed to callers that could lock on it.")]
     public bool TryGetValueTask(out ValueTask valueTask, object? keepAlive = null, CancellationToken cancellationToken = default)
     {
         lock (this)
@@ -123,6 +124,7 @@ internal sealed class ResettableValueTaskSource : IValueTaskSource
     /// Gets a <see cref="Task"/> that will transition to a completed state with the last transition of this source, i.e. into <see cref="State.Completed"/>.
     /// </summary>
     /// <returns>The <see cref="Task"/> that will transition to a completed state with the last transition of this source.</returns>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2002:Do not lock on objects with weak identity", Justification = "Locks a private synchronization point of an internal sealed type; the instance is never exposed to callers that could lock on it.")]
     public Task GetFinalTask(object? keepAlive)
     {
         lock (this)
@@ -131,6 +133,7 @@ internal sealed class ResettableValueTaskSource : IValueTaskSource
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2002:Do not lock on objects with weak identity", Justification = "Locks a private synchronization point of an internal sealed type; the instance is never exposed to callers that could lock on it.")]
     private bool TryComplete(Exception? exception, bool final)
     {
         // Dispose the cancellation registration before completing the task, so that it cannot run after the awaiting method returned.
@@ -243,6 +246,7 @@ internal sealed class ResettableValueTaskSource : IValueTaskSource
     void IValueTaskSource.OnCompleted(Action<object?> continuation, object? state, short token, ValueTaskSourceOnCompletedFlags flags)
         => _valueTaskSource.OnCompleted(continuation, state, token, flags);
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2002:Do not lock on objects with weak identity", Justification = "Locks a private synchronization point of an internal sealed type; the instance is never exposed to callers that could lock on it.")]
     void IValueTaskSource.GetResult(short token)
     {
         try

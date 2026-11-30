@@ -322,6 +322,7 @@ namespace System.Net
 
         public int Length => (int)_length;
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2201:Do not raise reserved exception types", Justification = "Exceeding Array.MaxLength is reported as OutOfMemoryException, as the framework's own buffers do.")]
         public ref byte this[int index]
         {
             get
@@ -339,6 +340,7 @@ namespace System.Net
 
         public int BlockCount => (int)(GetBlockIndex(_start + _length + (BlockSize - 1)) - GetBlockIndex(_start));
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2201:Do not raise reserved exception types", Justification = "Exceeding Array.MaxLength is reported as OutOfMemoryException, as the framework's own buffers do.")]
         public Memory<byte> GetBlock(int blockIndex)
         {
             if ((uint)blockIndex >= BlockCount)
@@ -359,6 +361,7 @@ namespace System.Net
             return new Memory<byte>(_blocks[GetBlockIndex(_start) + blockIndex], (int)startInBlock, (int)(endInBlock - startInBlock));
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2201:Do not raise reserved exception types", Justification = "Exceeding Array.MaxLength is reported as OutOfMemoryException, as the framework's own buffers do.")]
         public MultiMemory Slice(int start)
         {
             uint ustart = (uint)start;
@@ -370,6 +373,7 @@ namespace System.Net
             return new MultiMemory(_blocks, _start + ustart, _length - ustart);
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2201:Do not raise reserved exception types", Justification = "Exceeding Array.MaxLength is reported as OutOfMemoryException, as the framework's own buffers do.")]
         public MultiMemory Slice(int start, int length)
         {
             uint ustart = (uint)start;

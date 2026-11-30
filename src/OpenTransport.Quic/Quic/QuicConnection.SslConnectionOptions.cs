@@ -66,6 +66,7 @@ public partial class QuicConnection
             _certificateChainPolicy = certificateChainPolicy;
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A validation failure is stored on the connection's connect task and answered with a TLS alert; it cannot propagate on the msquic thread.")]
         internal async Task<bool> StartAsyncCertificateValidation(IntPtr certificatePtr, IntPtr chainPtr)
         {
             //
@@ -173,6 +174,7 @@ public partial class QuicConnection
             return result == QUIC_TLS_ALERT_CODES.SUCCESS;
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The chain is disposed in the finally block of ValidateCertificate.")]
         private QUIC_TLS_ALERT_CODES ValidateCertificate(X509Certificate2? certificate, Span<byte> certData, ReadOnlySpan<byte> chainData)
         {
             SslPolicyErrors sslPolicyErrors = SslPolicyErrors.None;

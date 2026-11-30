@@ -53,6 +53,7 @@ public sealed class QuicReceiveWindowSizes
 /// <summary>
 /// Arguments for <see cref="QuicConnectionOptions.StreamCapacityCallback"/>.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1815:Override equals and operator equals on value types", Justification = "Parity with System.Net.Quic: the struct has no Equals or operators in its public surface (design lock D1).")]
 public readonly struct QuicStreamCapacityChangedArgs
 {
     /// <summary>

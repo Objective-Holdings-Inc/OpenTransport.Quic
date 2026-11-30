@@ -12,6 +12,7 @@ internal static class SslKeyLogger
     private static readonly FileStream? s_fileStream;
 
 #pragma warning disable CA1810 // Initialize all static fields when declared and remove cctor
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Opening the optional key-log file must not fail the process; the failure is traced.")]
     static SslKeyLogger()
     {
         s_fileStream = null;
@@ -37,6 +38,8 @@ internal static class SslKeyLogger
 
     public static bool IsEnabled => s_fileStream != null;
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1508:Avoid dead conditional code", Justification = "The Debug.Assert states the invariant; the run-time check keeps release builds safe when key logging is off.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2002:Do not lock on objects with weak identity", Justification = "Locks the private FileStream that only this class writes to; it is never exposed.")]
     public static void WriteLineRaw(ReadOnlySpan<byte> data)
     {
         Debug.Assert(s_fileStream != null);
@@ -56,6 +59,8 @@ internal static class SslKeyLogger
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1508:Avoid dead conditional code", Justification = "The Debug.Assert states the invariant; the run-time check keeps release builds safe when key logging is off.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2002:Do not lock on objects with weak identity", Justification = "Locks the private FileStream that only this class writes to; it is never exposed.")]
     public static unsafe void WriteSecrets(
         ReadOnlySpan<byte> clientRandom,
         ReadOnlySpan<byte> clientHandshakeTrafficSecret,

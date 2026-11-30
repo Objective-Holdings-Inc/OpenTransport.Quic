@@ -14,6 +14,7 @@ internal sealed class MsQuicTlsSecret : IDisposable
 {
     private unsafe QUIC_TLS_SECRETS* _tlsSecrets;
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Setting up the optional TLS secret log must not fail the connection; the failure is traced and the memory released.")]
     public static unsafe MsQuicTlsSecret? Create(MsQuicContextSafeHandle handle)
     {
         if (!SslKeyLogger.IsEnabled)
@@ -116,6 +117,7 @@ internal sealed class MsQuicTlsSecret : IDisposable
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2002:Do not lock on objects with weak identity", Justification = "Locks a private synchronization point of an internal sealed type; the instance is never exposed to callers that could lock on it.")]
     public unsafe void Dispose()
     {
         if (_tlsSecrets is null)

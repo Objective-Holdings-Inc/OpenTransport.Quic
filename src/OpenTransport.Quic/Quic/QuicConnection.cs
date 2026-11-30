@@ -59,6 +59,8 @@ public sealed partial class QuicConnection : IAsyncDisposable
     /// <param name="options">Options for the connection.</param>
     /// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous operation.</param>
     /// <returns>An asynchronous task that completes with the connected connection.</returns>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1062:Validate arguments of public methods", Justification = "options is declared non-nullable; passing null is a caller contract violation, as in System.Net.Quic.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The connection is disposed on every failure path of StartConnectAsync and otherwise returned to the caller.")]
     public static ValueTask<QuicConnection> ConnectAsync(QuicClientConnectionOptions options, CancellationToken cancellationToken = default)
     {
         if (!IsSupported)
@@ -228,6 +230,7 @@ public sealed partial class QuicConnection : IAsyncDisposable
     /// Will contain TLS secret after CONNECTED event is received and store it into SSLKEYLOGFILE.
     /// MsQuic holds the underlying pointer so this object can be disposed only after connection native handle gets closed.
     /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "The TLS secret is released by the connection's safe handle (handle.Disposable) after the native connection is closed.")]
     private readonly MsQuicTlsSecret? _tlsSecret;
 
     /// <summary>
@@ -239,6 +242,7 @@ public sealed partial class QuicConnection : IAsyncDisposable
     /// </summary>
     public IPEndPoint LocalEndPoint => _localEndPoint;
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A user callback runs on a thread-pool thread with no caller to report to; the failure is traced.")]
     private async void OnStreamCapacityIncreased(int bidirectionalIncrement, int unidirectionalIncrement)
     {
         // Bail out early to avoid queueing work on the thread pool as well as event args instantiation.
@@ -623,6 +627,7 @@ public sealed partial class QuicConnection : IAsyncDisposable
         return valueTask;
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5398:Avoid hardcoded SslProtocols values", Justification = "QUIC requires TLS 1.3, the only protocol version msquic reports.")]
     private unsafe int HandleEventConnected(ref CONNECTED_DATA data)
     {
         _negotiatedApplicationProtocol = new SslApplicationProtocol(new Span<byte>(data.NegotiatedAlpn, data.NegotiatedAlpnLength).ToArray());
@@ -702,6 +707,7 @@ public sealed partial class QuicConnection : IAsyncDisposable
         _remoteEndPoint = MsQuicHelpers.QuicAddrToIPEndPoint(data.Address);
         return QUIC_STATUS_SUCCESS;
     }
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The stream is handed to the accept queue (its consumer or the connection disposes it) and disposed here when the queue refuses it.")]
     private unsafe int HandleEventPeerStreamStarted(ref PEER_STREAM_STARTED_DATA data)
     {
         QuicStream stream = new QuicStream(_handle, data.Stream, data.Flags, _defaultStreamErrorCode);
@@ -780,6 +786,7 @@ public sealed partial class QuicConnection : IAsyncDisposable
         };
 
 #pragma warning disable CS3016
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "An exception must not cross the native boundary; it is traced and answered with an internal-error status.")]
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
 #pragma warning restore CS3016
     private static unsafe int NativeCallback(QUIC_HANDLE* connection, void* context, QUIC_CONNECTION_EVENT* connectionEvent)

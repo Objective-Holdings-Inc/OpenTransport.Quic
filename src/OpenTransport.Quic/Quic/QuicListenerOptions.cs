@@ -24,6 +24,8 @@ public sealed class QuicListenerOptions
     /// List of application protocols which the listener will accept. At least one must be specified.
     /// This property is mandatory and not setting it will result in validation error when starting the listener.
     /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1002:Do not expose generic lists", Justification = "Parity with System.Net.Quic: the property is a settable List<SslApplicationProtocol> (design lock D1).")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Parity with System.Net.Quic: the property is a settable List<SslApplicationProtocol> (design lock D1).")]
     public List<SslApplicationProtocol> ApplicationProtocols { get; set; } = null!;
 
     /// <summary>

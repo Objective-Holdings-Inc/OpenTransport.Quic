@@ -128,6 +128,7 @@ namespace System.Net
             }
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2201:Do not raise reserved exception types", Justification = "Exceeding Array.MaxLength is reported as OutOfMemoryException, as the framework's own buffers do.")]
         private void EnsureAvailableSpaceCore(int byteCount)
         {
             Debug.Assert(AvailableLength < byteCount);

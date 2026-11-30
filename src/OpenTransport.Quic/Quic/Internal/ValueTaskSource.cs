@@ -51,6 +51,7 @@ internal sealed class ValueTaskSource : IValueTaskSource
     /// <param name="keepAlive">An object to hold during a P/Invoke call. It'll get release with setting the result/exception.</param>
     /// <param name="cancellationToken">A cancellation token which might cancel the value task.</param>
     /// <returns><c>true</c> if this is the first call; otherwise, <c>false</c>.</returns>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2002:Do not lock on objects with weak identity", Justification = "Locks a private synchronization point of an internal sealed type; the instance is never exposed to callers that could lock on it.")]
     public bool TryInitialize(out ValueTask valueTask, object? keepAlive = null, CancellationToken cancellationToken = default)
     {
         lock (this)
@@ -93,6 +94,7 @@ internal sealed class ValueTaskSource : IValueTaskSource
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2002:Do not lock on objects with weak identity", Justification = "Locks a private synchronization point of an internal sealed type; the instance is never exposed to callers that could lock on it.")]
     private bool TryComplete(Exception? exception)
     {
         CancellationTokenRegistration cancellationRegistration = default;

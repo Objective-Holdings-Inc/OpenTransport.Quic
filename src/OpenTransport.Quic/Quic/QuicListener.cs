@@ -50,6 +50,8 @@ public sealed partial class QuicListener : IAsyncDisposable
     /// <param name="options">Options for the listener.</param>
     /// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous operation.</param>
     /// <returns>An asynchronous task that completes with the started listener.</returns>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1062:Validate arguments of public methods", Justification = "options is declared non-nullable; passing null is a caller contract violation, as in System.Net.Quic.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The listener is returned to the caller, who disposes it; a constructor that fails produces no instance.")]
     public static ValueTask<QuicListener> ListenAsync(QuicListenerOptions options, CancellationToken cancellationToken = default)
     {
         if (!IsSupported)
@@ -88,6 +90,7 @@ public sealed partial class QuicListener : IAsyncDisposable
     /// <summary>
     /// Used to stop pending connections when <see cref="DisposeAsync"/> is requested.
     /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "A CancellationTokenSource without timer or linked tokens holds no unmanaged resource; it is only cancelled.")]
     private readonly CancellationTokenSource _disposeCts = new CancellationTokenSource();
 
     /// <summary>
@@ -213,6 +216,7 @@ public sealed partial class QuicListener : IAsyncDisposable
     /// </remarks>
     /// <param name="connection">The new connection.</param>
     /// <param name="clientHello">The TLS ClientHello data.</param>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failed handshake is passed to the accept queue as the exception; it must not escape the background task.")]
     private async void StartConnectionHandshake(QuicConnection connection, SslClientHelloInfo clientHello)
     {
         // Yield to the threadpool immediately. This makes sure the connection options callback
@@ -322,6 +326,8 @@ public sealed partial class QuicListener : IAsyncDisposable
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The connection is owned by StartConnectionHandshake, which disposes it on failure and queues it on success.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5398:Avoid hardcoded SslProtocols values", Justification = "QUIC requires TLS 1.3, the only protocol version msquic reports.")]
     private unsafe int HandleEventNewConnection(ref NEW_CONNECTION_DATA data)
     {
         // Check if there's capacity to have another connection waiting to be accepted.
@@ -366,6 +372,7 @@ public sealed partial class QuicListener : IAsyncDisposable
         };
 
 #pragma warning disable CS3016
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "An exception must not cross the native boundary; it is traced and answered with an internal-error status.")]
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
 #pragma warning restore CS3016
     private static unsafe int NativeCallback(QUIC_HANDLE* listener, void* context, QUIC_LISTENER_EVENT* listenerEvent)

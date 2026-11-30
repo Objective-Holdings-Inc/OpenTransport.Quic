@@ -19,6 +19,7 @@ namespace Microsoft.Win32.SafeHandles
         /// or it should override <see cref="SafeHandle.Dispose(bool)"/> to prevent disposal when the
         /// instance represents an invalid handle: <see cref="System.Runtime.InteropServices.SafeHandle.IsInvalid"/> returns <see language="true"/>.
         /// </summary>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA1816:Call GC.SuppressFinalize correctly", Justification = "The cached invalid handle lives for the whole process and is never finalized, so finalization is suppressed on purpose.")]
         internal static T GetInvalidHandle(Func<T> invalidHandleFactory)
         {
             return s_invalidHandle ?? CreateInvalidHandle(invalidHandleFactory);

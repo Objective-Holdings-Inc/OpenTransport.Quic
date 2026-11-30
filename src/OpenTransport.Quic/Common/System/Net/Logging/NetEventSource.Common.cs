@@ -161,6 +161,7 @@ namespace System.Net
             return value.ToString();
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1305:Specify IFormatProvider", Justification = "Format builds trace text only; the current culture is acceptable there.")]
         [NonEvent]
         private static string Format(FormattableString s)
         {
