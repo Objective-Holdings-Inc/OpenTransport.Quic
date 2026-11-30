@@ -44,6 +44,15 @@ jobs:
       - name: Build
         if: ${{ hashFiles('*.slnx', '*.sln') != '' }}
         run: dotnet build --configuration Release
+      - name: Native AOT toolchain (Linux)
+        if: ${{ matrix.os == 'ubuntu-latest' && hashFiles('tests/AotSmoke/*.csproj') != '' }}
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+      - name: Native AOT publish and run
+        if: ${{ hashFiles('tests/AotSmoke/*.csproj') != '' }}
+        shell: bash
+        run: |
+          dotnet publish tests/AotSmoke --configuration Release --output artifacts/aot
+          ./artifacts/aot/AotSmoke
       - name: Test
         if: ${{ hashFiles('*.slnx', '*.sln') != '' }}
         run: dotnet test --configuration Release --no-build

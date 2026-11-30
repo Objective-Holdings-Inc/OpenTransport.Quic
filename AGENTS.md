@@ -50,6 +50,7 @@ we convert by changing a namespace, and a contribution to dotnet/runtime stays e
    (`dotnet Scripts/BannedTerms.cs`; the pattern comes from `OT_BANNED_TERMS`).
 10. **No secrets** in the repository, ever. Registry keys live in repository secrets that the
     owner adds; agents never create registry accounts or keys.
+11. **Native AOT.** Every library project is AOT and trim compatible (`IsAotCompatible` is on for `src/`, warnings are errors). No reflection-only path: use source generators; native calls use source-generated `LibraryImport` or function pointers; generics used across the public API are AOT-safe. `tests/AotSmoke` is published with `PublishAot` and run in CI. Libraries expose extension-method setup so they can be built into other projects.
 
 ## Git identity (before the first commit in any new clone)
 

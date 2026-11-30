@@ -1,5 +1,5 @@
 ---
-lockVersion: 1
+lockVersion: 2
 date: 2026-11-30
 owner: James Hancock
 built: false
@@ -77,10 +77,25 @@ exactly that name.
 - Guard: `tests/OpenTransport.Quic.Tests/LicenseTests.cs::LiftedFilesAreListedInThirdPartyNotices`
 - Status: LOCKED
 
+### D8. Fully Native AOT compatible, usable as a library
+
+- Decision: every library is fully Native AOT and trimming compatible (AOT and trim analyzers on, an AOT publish test in CI, no reflection-only paths: source generators instead; native calls use source-generated `LibraryImport` or function pointers) and is usable as a library built into other projects with extension-method setup, like YARP.
+- Owner words: "every Open* library must be FULLY NATIVE-AOT compatible (trimming/AOT analyzers on, AOT publish test in CI, no reflection-only paths: source generators instead) and must be usable as a LIBRARY built into other projects" (relayed by the Orchestrator, 2026-11-30)
+- Date: 2026-11-30
+- Ports: none
+- Guard: `tests/AotSmoke::PublishAotAndRun`
+- Status: LOCKED
+
 ## Change records
 
 ### C1. Initial lock
 
 - Date: 2026-11-30
 - Owner instruction: "STEP 1 (the main QUIC deliverable): a wrapper library ... all presented as ONE library." (relayed by the Orchestrator, 2026-11-30)
+- Evidence: none (pre-build)
+
+### C2. Native AOT
+
+- Date: 2026-11-30
+- Owner instruction: "every Open* library must be FULLY NATIVE-AOT compatible ... and must be usable as a LIBRARY built into other projects, just like YARP" (relayed by the Orchestrator, 2026-11-30)
 - Evidence: none (pre-build)
