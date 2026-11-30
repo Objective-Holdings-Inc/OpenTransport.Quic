@@ -59,7 +59,8 @@ internal sealed class LoopbackPair : IAsyncDisposable
     internal static async ValueTask<QuicListener> ListenAsync(
         X509Certificate2 certificate,
         bool datagramReceive,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        int datagramMaxReceiveLength = ushort.MaxValue
     ) =>
         await QuicListener.ListenAsync(
             new QuicListenerOptions
@@ -73,6 +74,7 @@ internal sealed class LoopbackPair : IAsyncDisposable
                             DefaultStreamErrorCode = 0,
                             DefaultCloseErrorCode = 0,
                             DatagramReceiveEnabled = datagramReceive,
+                            DatagramMaxReceiveLength = datagramMaxReceiveLength,
                             ServerAuthenticationOptions = new SslServerAuthenticationOptions
                             {
                                 ApplicationProtocols = [s_alpn],

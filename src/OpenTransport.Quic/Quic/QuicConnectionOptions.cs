@@ -161,6 +161,19 @@ public abstract class QuicConnectionOptions
     public bool DatagramReceiveEnabled { get; set; }
 
     /// <summary>
+    /// Gets or sets the length in bytes of the longest datagram the connection keeps for <see cref="QuicConnection.ReceiveDatagramAsync(Memory{byte}, CancellationToken)"/>.
+    /// A longer datagram from the peer is dropped, which RFC 9221 permits, and counted by the <c>opentransport.quic.datagram.receive_dropped</c> counter.
+    /// The value is between <c>0</c> and <see cref="ushort.MaxValue"/>. The default is <see cref="ushort.MaxValue"/>, which keeps every datagram.
+    /// </summary>
+    /// <remarks>
+    /// The peer chooses how long its datagrams are, and the connection advertises that it accepts up to <see cref="ushort.MaxValue"/> bytes whatever this value is.
+    /// An application that sizes the buffer it passes to <see cref="QuicConnection.ReceiveDatagramAsync(Memory{byte}, CancellationToken)"/> for its own protocol
+    /// sets this to the length of that buffer: without it, one datagram longer than the buffer stays at the head of the queue and every call throws
+    /// <see cref="ArgumentException"/> until a larger buffer is passed.
+    /// </remarks>
+    public int DatagramMaxReceiveLength { get; set; } = ushort.MaxValue;
+
+    /// <summary>
     /// Validates the options and potentially sets platform specific defaults.
     /// </summary>
     /// <param name="argumentName">Name of the from the caller.</param>
@@ -173,6 +186,8 @@ public abstract class QuicConnectionOptions
         ValidateErrorCode(argumentName, DefaultCloseErrorCode);
         ValidateErrorCode(argumentName, DefaultStreamErrorCode);
         ValidateTimeSpan(argumentName, HandshakeTimeout);
+
+        ValidateInRange(argumentName, DatagramMaxReceiveLength, ushort.MaxValue);
 
         if (DatagramReceiveEnabled)
         {

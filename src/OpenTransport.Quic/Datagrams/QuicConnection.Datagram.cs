@@ -35,7 +35,7 @@ public sealed partial class QuicConnection
         s_datagramMeter.CreateCounter<long>(
             DatagramReceiveDroppedName,
             unit: "{datagram}",
-            description: "Received datagrams dropped because the receive queue of the connection was full"
+            description: "Received datagrams dropped because the receive queue of the connection was full or the datagram was longer than DatagramMaxReceiveLength"
         );
 
     // Native copies of datagrams that msquic has not reported a final state for. Must be zero when no connection sends.
@@ -50,6 +50,9 @@ public sealed partial class QuicConnection
         );
 
     private bool _datagramReceiveEnabled;
+
+    // QuicConnectionOptions.DatagramMaxReceiveLength; a longer received datagram is dropped and counted.
+    private int _datagramMaxReceiveLength = ushort.MaxValue;
 
     // Set from DATAGRAM_STATE_CHANGED. Both are 0 until msquic reports the peer's transport parameters, which happens before the
     // connection is handed out.
@@ -214,6 +217,8 @@ public sealed partial class QuicConnection
     /// Received datagrams wait in a queue of at most 128 datagrams per connection. A datagram that arrives while the queue is full is dropped,
     /// which RFC 9221 permits, and counted by the <c>opentransport.quic.datagram.receive_dropped</c> counter of the <c>OpenTransport.Quic</c> meter.
     /// One call can be pending at a time. A buffer of 65535 bytes is always large enough.
+    /// The peer chooses the length of its datagrams: a datagram longer than a smaller <paramref name="buffer"/> stays at the head of the queue and every call with that buffer throws.
+    /// Set <see cref="QuicConnectionOptions.DatagramMaxReceiveLength"/> to the length of the buffer to drop such datagrams on arrival instead.
     /// </remarks>
     /// <param name="buffer">The buffer the datagram is copied to.</param>
     /// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous operation. A canceled call consumes no datagram.</param>
@@ -351,6 +356,21 @@ public sealed partial class QuicConnection
         {
             if (_datagramReceiveClosed)
             {
+                return QUIC_STATUS_SUCCESS;
+            }
+
+            if (length > _datagramMaxReceiveLength)
+            {
+                // Longer than the application asked to keep (the peer picks the length, msquic has no receive limit). Dropped like a full queue.
+                s_datagramReceiveDropped.Add(1);
+                if (NetEventSource.Log.IsEnabled())
+                {
+                    NetEventSource.Info(
+                        this,
+                        $"{this} Datagram of {length} bytes is longer than {_datagramMaxReceiveLength} bytes, dropped."
+                    );
+                }
+
                 return QUIC_STATUS_SUCCESS;
             }
 

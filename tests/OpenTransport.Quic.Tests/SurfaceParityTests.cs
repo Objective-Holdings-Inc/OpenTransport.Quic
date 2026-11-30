@@ -49,6 +49,7 @@ public sealed class SurfaceParityTests
     private static readonly string[] s_datagramAdditions =
     [
         "OpenTransport.Quic.QuicConnectionOptions: property System.Boolean DatagramReceiveEnabled { public get; public set; }",
+        "OpenTransport.Quic.QuicConnectionOptions: property System.Int32 DatagramMaxReceiveLength { public get; public set; }",
         "OpenTransport.Quic.QuicConnection: property System.Boolean DatagramSendEnabled { public get; }",
         "OpenTransport.Quic.QuicConnection: property System.Int32 DatagramMaxSendLength { public get; }",
         "OpenTransport.Quic.QuicConnection: method System.Void SendDatagram(System.ReadOnlySpan<System.Byte> datagram, OpenTransport.Quic.QuicDatagramSendOptions options = 0) public",

@@ -108,6 +108,9 @@ A renamed copy of `System.Net.Quic` (.NET 7/8 era) plus datagrams [verified: tre
      {
 +        // Advertise RFC 9221 support (max_datagram_frame_size) to the peer. Default false.
 +        public bool DatagramReceiveEnabled { get { throw null; } set { } }
++        // Longest received datagram kept for ReceiveDatagramAsync; longer ones are dropped and counted.
++        // 0 to 65535, default 65535 (keep every datagram).
++        public int DatagramMaxReceiveLength { get { throw null; } set { } }
      }
 
      public sealed partial class QuicConnection : System.IAsyncDisposable
@@ -184,7 +187,16 @@ prefix as in both upstream proposals and in msquic, `Async` + `ValueTask<int>` +
 - `ReceiveDatagramAsync` completes with the payload length when a datagram is available.
   - `buffer` shorter than the next datagram: `ArgumentException`, and the datagram stays at the
     head of the queue. A buffer of `ushort.MaxValue` bytes always suffices (our advertised
-    `max_datagram_frame_size`).
+    `max_datagram_frame_size`). The peer chooses the length and msquic has no receive limit, so an
+    application whose buffer is sized for its own protocol sets `DatagramMaxReceiveLength` to the
+    length of that buffer (security review D1, finding m3): a longer datagram is then dropped on
+    arrival and counted on `receive_dropped`, like one that finds the queue full, and can never
+    stop the datagrams behind it. Without the option, one oversized datagram makes every call
+    with the short buffer throw until a larger buffer is passed. We kept the keep-at-head
+    semantics for the default and added the option rather than making the length machine-readable
+    on the exception, because only a limit makes the stall impossible; the property is a surface
+    addition beyond the two upstream proposals and would be dropped when a native API replaces
+    this one (§ 7).
   - `DatagramReceiveEnabled == false`: `InvalidOperationException`.
   - A second concurrent call: `InvalidOperationException`, as concurrent `QuicStream.ReadAsync`.
   - Connection closed: pending and later calls throw the connection's close `QuicException`;

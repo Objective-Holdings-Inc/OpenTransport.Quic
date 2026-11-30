@@ -385,6 +385,7 @@ public sealed partial class QuicConnection : IAsyncDisposable
             _defaultCloseErrorCode = options.DefaultCloseErrorCode;
             _streamCapacityCallback = options.StreamCapacityCallback;
             _datagramReceiveEnabled = options.DatagramReceiveEnabled;
+            _datagramMaxReceiveLength = options.DatagramMaxReceiveLength;
 
             if (!options.RemoteEndPoint.TryParse(out string? host, out IPAddress? address, out int port))
             {
@@ -466,6 +467,7 @@ public sealed partial class QuicConnection : IAsyncDisposable
             _defaultCloseErrorCode = options.DefaultCloseErrorCode;
             _streamCapacityCallback = options.StreamCapacityCallback;
             _datagramReceiveEnabled = options.DatagramReceiveEnabled;
+            _datagramMaxReceiveLength = options.DatagramMaxReceiveLength;
 
             // RFC 6066 forbids IP literals, avoid setting IP address here for consistency with SslStream
             if (IPAddress.IsValid(targetHost))

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.Metrics;
+using System.Net;
 using System.Net.Security;
 using System.Security.Authentication;
 using System.Security.Cryptography;
@@ -519,6 +520,74 @@ public sealed class DatagramTests
         await Assert
             .That(await ReceiveAsync(pair.Server, cancellationToken))
             .IsEquivalentTo(datagram);
+    }
+
+    // Security review D1, m3: the peer picks the length of its datagrams, so one datagram longer than the buffer of an application that sizes it
+    // for its own protocol would otherwise stay at the head of the queue and fail every ReceiveDatagramAsync.
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task DatagramLongerThanTheMaximumIsDroppedAndCountedAndTheNextOneIsReceived(
+        CancellationToken cancellationToken
+    )
+    {
+        const int Maximum = 100;
+        using X509Certificate2 certificate = LoopbackCertificate.Create();
+        await using QuicListener listener = await LoopbackPair.ListenAsync(
+            certificate,
+            true,
+            cancellationToken,
+            Maximum
+        );
+        ValueTask<QuicConnection> accept = listener.AcceptConnectionAsync(cancellationToken);
+        await using QuicConnection client = await QuicConnection.ConnectAsync(
+            LoopbackPair.ClientOptions(
+                listener.LocalEndPoint,
+                LoopbackCertificate.PinnedTo(LoopbackCertificate.Thumbprint(certificate)),
+                true
+            ),
+            cancellationToken
+        );
+        await using QuicConnection server = await accept;
+
+        using DropCounter drops = new(2);
+        client.SendDatagram(new byte[Maximum + 1]);
+        client.SendDatagram(new byte[1000]); // near the path limit (1187 on loopback)
+        byte[] kept = RandomNumberGenerator.GetBytes(Maximum);
+        client.SendDatagram(kept);
+        client.SendDatagram([]);
+
+        // A buffer of exactly the maximum is never too short: the longer datagrams were dropped on arrival and counted.
+        byte[] buffer = new byte[Maximum];
+        await Assert
+            .That(await server.ReceiveDatagramAsync(buffer, cancellationToken))
+            .IsEqualTo(Maximum);
+        await Assert.That(buffer).IsEquivalentTo(kept);
+        await Assert
+            .That(await server.ReceiveDatagramAsync(buffer, cancellationToken))
+            .IsEqualTo(0);
+
+        await drops.Reached.WaitAsync(cancellationToken);
+        await Assert.That(drops.Total).IsEqualTo(2);
+    }
+
+    [Test]
+    [Arguments(-1)]
+    [Arguments(ushort.MaxValue + 1)]
+    public async Task DatagramMaxReceiveLengthOutsideItsRangeIsRefused(int length)
+    {
+        QuicClientConnectionOptions options = LoopbackPair.ClientOptions(
+            new IPEndPoint(IPAddress.Loopback, 1),
+            null!,
+            true
+        );
+        options.DatagramMaxReceiveLength = length;
+
+        await Assert
+            .That(async () =>
+            {
+                await using QuicConnection connection = await QuicConnection.ConnectAsync(options);
+            })
+            .Throws<ArgumentOutOfRangeException>();
     }
 
     [Test]
