@@ -10,8 +10,6 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
-    env:
-      HAS_NUGET: ${{ secrets.NUGET_API_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,6 +17,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      - name: Check registry secrets
+        id: gate
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: echo "nuget=$([ -n "$NUGET_API_KEY" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - name: Compute version
         id: version
         run: |
@@ -30,10 +33,12 @@ jobs:
         if: ${{ hashFiles('*.slnx', '*.sln') != '' }}
         run: dotnet pack --configuration Release -p:Version=${{ steps.version.outputs.version }} --output artifacts
       - name: Publish to NuGet
-        if: ${{ env.HAS_NUGET == 'true' && hashFiles('*.slnx', '*.sln') != '' }}
-        run: dotnet nuget push "artifacts/*.nupkg" --api-key "${{ secrets.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+        if: ${{ steps.gate.outputs.nuget == 'true' && hashFiles('*.slnx', '*.sln') != '' }}
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: dotnet nuget push "artifacts/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
       - name: Publish skipped
-        if: ${{ env.HAS_NUGET != 'true' }}
+        if: ${{ steps.gate.outputs.nuget != 'true' }}
         run: echo "publish skipped: NUGET_API_KEY is not set"
       - name: Tag and release
         env:
@@ -42,4 +47,8 @@ jobs:
           tag="v${{ steps.version.outputs.version }}"
           git tag "$tag"
           git push origin "$tag"
-          gh release create "$tag" --prerelease --generate-notes artifacts/* 2>/dev/null || gh release create "$tag" --prerelease --generate-notes
+          if compgen -G "artifacts/*" > /dev/null; then
+            gh release create "$tag" --prerelease --generate-notes artifacts/*
+          else
+            gh release create "$tag" --prerelease --generate-notes
+          fi
