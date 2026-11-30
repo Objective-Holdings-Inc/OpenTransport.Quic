@@ -46,19 +46,45 @@ Report the totals and every failure message verbatim.
 
 ## 2. Windows
 
-The framework's `msquic.dll` is loaded from the .NET shared framework directory (decision 2).
+Windows uses Microsoft's signed `msquic.dll`, which `OpenTransport.Quic.Native` repackages unmodified
+(decision 2, [native-build-and-packaging.md](../design/native-build-and-packaging.md) § 2a). The
+loader looks for it in the application directory first and falls back to the .NET shared framework
+copy. The first command needs network access to nuget.org.
 
 ```powershell
+dotnet Scripts/FetchNative.cs
 dotnet build OpenTransport.Quic.slnx -c Release -m:1
 .\tests\OpenTransport.Quic.Tests\bin\Release\net11.0\OpenTransport.Quic.Tests.exe
 dotnet publish tests/AotSmoke -c Release -r win-x64 -p:TrimmerSingleWarn=false
 .\tests\AotSmoke\bin\Release\net11.0\win-x64\publish\AotSmoke.exe
+Get-FileHash .\tests\AotSmoke\bin\Release\net11.0\win-x64\publish\msquic.dll -Algorithm SHA256
+Get-AuthenticodeSignature .\tests\AotSmoke\bin\Release\net11.0\win-x64\publish\msquic.dll | Format-List Status, SignerCertificate
 ```
 
-The AOT publish needs the Visual Studio C++ build tools; if they are missing, report that and
-stop (do not install a toolchain without asking). Report: totals, the msquic.dll version found
-(file properties), and every failing test with its message (Schannel certificate validation and the
-loader path are the parts never run before).
+Require, and report each:
+
+1. `FetchNative` exits 0 and prints `ok: nupkg sha256`, the `dotnet nuget verify` output with
+   `ok: dotnet nuget verify`, and two `staged:` lines. If `nuget verify` cannot complete, report its exact
+   output; do not skip it.
+2. The TUnit host: totals (a run with no test count is a failure). `NativeAssetTests` must show
+   `PinFileIsConsistent`, `WindowsAssetsMatchThePins`, `MachOGuardAcceptsAndRefusesWhatItShould` and
+   `PackagedMsQuicIsLoaded` passed (not skipped) and only `MacOsAssetIsSelfContained` skipped, with its reason.
+   `PackagedMsQuicIsLoaded` proves that msquic 2.6.4 loaded and that the loaded module is the file beside the
+   test binaries.
+3. The AOT publish folder contains `msquic.dll` that came from the package: its SHA-256 is
+   `4981d35df47a8f4fa74bad37845688a959a193cbde24f8b59fe745a7523a0273` on x64 (the framework copy is 2.5.12 and
+   540,480 bytes). `AotSmoke.exe` exits 0 with all three OK lines, with no manual copy of any file. If the file is
+   missing or has another hash, report the command output; do not copy it by hand.
+4. `Get-AuthenticodeSignature` on that `msquic.dll` reports `Valid` and a Microsoft Corporation signer.
+5. Self-contained, not AOT: `dotnet publish tests/AotSmoke -c Release -r win-x64 --self-contained true -p:PublishAot=false -o <folder>`;
+   report the SHA-256 of `msquic.dll` in that folder (the SDK resolves the runtime pack's file and ours by file
+   version; the package's file should win).
+6. On a `win-arm64` host repeat items 3 and 4 with `-r win-arm64`; on an x64 host cross-publishing for arm64
+   needs `-p:NativeBuildRid=win-arm64` as well, because the project reference chain does not carry the RID.
+
+The AOT publish needs the Visual Studio C++ build tools; if they are missing, report that and stop (do not
+install a toolchain without asking). Also report: the `msquic.dll` version loaded and every failing test with
+its message.
 
 When the functional suite and the differential baseline exist (slice T1), also run both and report
 the per-test outcome matrix.
@@ -73,13 +99,19 @@ The Developer ID path is not used on this host.
 
 After each step in the recipe, record the check it names and its output. At the end:
 
-1. Put the produced `libmsquic.dylib` beside the test host
-   (`tests/OpenTransport.Quic.Tests/bin/Release/net11.0/`), then run the TUnit host. The loader looks
-   in the application directory only on macOS.
-2. Run `dotnet publish tests/AotSmoke -c Release -r osx-arm64 -p:TrimmerSingleWarn=false`, copy the
-   dylib beside the published executable, run it with no `DYLD_*` variables set, and report the exit
-   code and output.
-3. Verify the library is self-contained: `otool -L` shows only system libraries (no `libssl` or
+1. Stage the produced library with the script, which checks its SHA-256 and size against
+   `eng/msquic.json` and exits non-zero on a mismatch (report a mismatch; the pin changes only by a
+   reviewed commit):
+   `dotnet Scripts/FetchNative.cs --osx-dylib <path to the built libmsquic.dylib>`. Then build and run
+   the TUnit host (`dotnet build OpenTransport.Quic.slnx -c Release -m:1`, then the test executable).
+   The build copies the staged library beside the test host, and the loader looks in the application
+   directory only on macOS. `NativeAssetTests.MacOsAssetIsSelfContained` and `PackagedMsQuicIsLoaded`
+   must pass, not skip; `PackagedMsQuicIsLoaded` proves that msquic 2.6.4 loaded.
+2. Run `dotnet publish tests/AotSmoke -c Release -r osx-arm64 -p:TrimmerSingleWarn=false`. The publish
+   folder must already contain `libmsquic.dylib` (from the package, no manual copy); run the
+   executable with no `DYLD_*` variables set, and report the exit code and output.
+3. Verify the library is self-contained by hand too (the D3 guard test parses the file; this is the
+   cross-check with the platform tools): `otool -L` shows only system libraries (no `libssl` or
    `libcrypto`), `nm -gU` shows only `_MsQuicOpenVersion` and `_MsQuicClose`, `lipo -info` shows one
    architecture, and `shasum -a 256` of the file.
 4. Check that no Homebrew library is needed: run the tests once with `brew list libmsquic` failing
