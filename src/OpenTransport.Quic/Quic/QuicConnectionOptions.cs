@@ -103,11 +103,11 @@ public abstract class QuicConnectionOptions
     public long DefaultStreamErrorCode { get; set; } = -1;
 
     /// <summary>
-    /// Error code used for <see cref="QuicConnection.CloseAsync(long, Threading.CancellationToken)"/> when the connection gets disposed.
+    /// Error code used for <see cref="QuicConnection.CloseAsync(long, System.Threading.CancellationToken)"/> when the connection gets disposed.
     /// This property is mandatory and not setting it will result in validation error when establishing a connection.
     /// </summary>
     /// <remarks>
-    /// To use different close error code, call  <see cref="QuicConnection.CloseAsync(long, Threading.CancellationToken)"/> explicitly before disposing.
+    /// To use different close error code, call  <see cref="QuicConnection.CloseAsync(long, System.Threading.CancellationToken)"/> explicitly before disposing.
     /// </remarks>
     // QUIC doesn't allow negative value: https://www.rfc-editor.org/rfc/rfc9000.html#integer-encoding
     // We can safely use this to distinguish if user provided value during validation.

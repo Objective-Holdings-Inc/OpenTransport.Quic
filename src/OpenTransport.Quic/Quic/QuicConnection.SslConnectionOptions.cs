@@ -173,7 +173,7 @@ public partial class QuicConnection
             return result == QUIC_TLS_ALERT_CODES.SUCCESS;
         }
 
-        private QUIC_TLS_ALERT_CODES ValidateCertificate(X509Certificate2? certificate, Span<byte> certData, Span<byte> chainData)
+        private QUIC_TLS_ALERT_CODES ValidateCertificate(X509Certificate2? certificate, Span<byte> certData, ReadOnlySpan<byte> chainData)
         {
             SslPolicyErrors sslPolicyErrors = SslPolicyErrors.None;
             bool wrapException = false;
@@ -214,7 +214,12 @@ public partial class QuicConnection
                     }
 
                     bool checkCertName = !chain!.ChainPolicy!.VerificationFlags.HasFlag(X509VerificationFlags.IgnoreInvalidName);
-                    sslPolicyErrors |= CertificateValidation.BuildChainAndVerifyProperties(chain!, certificate, checkCertName, !_isClient, TargetHostNameHelper.NormalizeHostName(_targetHost), certData);
+                    // One assembly serves every OS (upstream builds one per OS): Windows checks the name with the
+                    // Schannel chain policy, the other systems with X509Certificate2.MatchesHostname.
+                    string? hostName = TargetHostNameHelper.NormalizeHostName(_targetHost);
+                    sslPolicyErrors |= OperatingSystem.IsWindows()
+                        ? System.Net.CertificateValidation.BuildChainAndVerifyProperties(chain!, certificate, checkCertName, !_isClient, hostName, certData)
+                        : System.Net.Security.CertificateValidation.BuildChainAndVerifyProperties(chain!, certificate, checkCertName, !_isClient, hostName, certData);
                 }
                 else if (_certificateRequired)
                 {

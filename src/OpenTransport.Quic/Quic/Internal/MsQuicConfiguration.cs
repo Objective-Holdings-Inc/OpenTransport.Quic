@@ -281,26 +281,28 @@ internal static partial class MsQuicConfiguration
                 }
             }
 
-#if TARGET_WINDOWS
-            if ((Interop.SECURITY_STATUS)status == Interop.SECURITY_STATUS.AlgorithmMismatch &&
-               ((flags & QUIC_CREDENTIAL_FLAGS.CLIENT) == 0 ? MsQuicApi.Tls13ServerMayBeDisabled : MsQuicApi.Tls13ClientMayBeDisabled))
+            // One assembly serves every OS (upstream builds one per OS): the Schannel checks run on Windows only.
+            if (OperatingSystem.IsWindows())
             {
-                ThrowHelper.ThrowIfMsQuicError(status, SR.net_quic_tls_version_notsupported);
-            }
-
-            // Schannel reports SEC_E_NO_CREDENTIALS (mapped to QUIC_STATUS_CERT_NO_CERT) for
-            // server certificates and SEC_E_UNKNOWN_CREDENTIALS for client certificates when the
-            // private key is ephemeral, which is not supported on Windows.
-            if ((status == MsQuic.QUIC_STATUS_CERT_NO_CERT || (Interop.SECURITY_STATUS)status == Interop.SECURITY_STATUS.UnknownCredentials) &&
-                certificate is not null && certificate.HasPrivateKey())
-            {
-                using Microsoft.Win32.SafeHandles.SafeCertContextHandle safeCertContextHandle = Interop.Crypt32.CertDuplicateCertificateContext(certificate.Handle);
-                if (safeCertContextHandle.HasEphemeralPrivateKey)
+                if ((Interop.SECURITY_STATUS)status == Interop.SECURITY_STATUS.AlgorithmMismatch &&
+                   ((flags & QUIC_CREDENTIAL_FLAGS.CLIENT) == 0 ? MsQuicApi.Tls13ServerMayBeDisabled : MsQuicApi.Tls13ClientMayBeDisabled))
                 {
-                    throw new AuthenticationException(SR.net_auth_ephemeral);
+                    ThrowHelper.ThrowIfMsQuicError(status, SR.net_quic_tls_version_notsupported);
+                }
+
+                // Schannel reports SEC_E_NO_CREDENTIALS (mapped to QUIC_STATUS_CERT_NO_CERT) for
+                // server certificates and SEC_E_UNKNOWN_CREDENTIALS for client certificates when the
+                // private key is ephemeral, which is not supported on Windows.
+                if ((status == MsQuic.QUIC_STATUS_CERT_NO_CERT || (Interop.SECURITY_STATUS)status == Interop.SECURITY_STATUS.UnknownCredentials) &&
+                    certificate is not null && certificate.HasPrivateKey())
+                {
+                    using Microsoft.Win32.SafeHandles.SafeCertContextHandle safeCertContextHandle = Interop.Crypt32.CertDuplicateCertificateContext(certificate.Handle);
+                    if (safeCertContextHandle.HasEphemeralPrivateKey)
+                    {
+                        throw new AuthenticationException(SR.net_auth_ephemeral);
+                    }
                 }
             }
-#endif
 
             ThrowHelper.ThrowIfMsQuicError(status, "ConfigurationLoadCredential failed");
         }

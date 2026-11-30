@@ -9,10 +9,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
 using Microsoft.Quic;
 using static Microsoft.Quic.MsQuic;
-
-#if TARGET_WINDOWS
 using Microsoft.Win32;
-#endif
 
 namespace OpenTransport.Quic;
 
@@ -21,6 +18,12 @@ internal sealed unsafe partial class MsQuicApi
     private static readonly Version s_minWindowsVersion = new Version(10, 0, 20145, 1000);
 
     private static readonly Version s_minMsQuicVersion = new Version(2, 2, 2);
+
+    // File names of the native library; the name shown for it in diagnostics is the part without extension.
+    private const string WindowsLibraryName = "msquic.dll";
+    private const string MacOSLibraryName = "libmsquic.dylib";
+    private const string UnixLibraryName = "libmsquic.so";
+    private const string DisplayName = "msquic";
 
     private static readonly delegate* unmanaged[Cdecl]<uint, QUIC_API_TABLE**, int> MsQuicOpenVersion;
     private static readonly delegate* unmanaged[Cdecl]<QUIC_API_TABLE*, void> MsQuicClose;
@@ -38,7 +41,7 @@ internal sealed unsafe partial class MsQuicApi
     {
         ApiTable = apiTable;
 
-        fixed (byte* pAppName = "System.Net.Quic"u8)
+        fixed (byte* pAppName = "OpenTransport.Quic"u8)
         {
             var cfg = new QUIC_REGISTRATION_CONFIG
             {
@@ -72,8 +75,6 @@ internal sealed unsafe partial class MsQuicApi
     internal static bool Tls13ClientMayBeDisabled { get; }
 
 #pragma warning disable CA1810 // Initialize all static fields in 'MsQuicApi' when those fields are declared and remove the explicit static constructor
-    [UnconditionalSuppressMessage("SingleFile", "IL3000: Avoid accessing Assembly file path when publishing as a single file",
-        Justification = "The code handles the Assembly.Location being null/empty by falling back to AppContext.BaseDirectory")]
     static MsQuicApi()
     {
         bool loaded = false;
@@ -91,30 +92,7 @@ internal sealed unsafe partial class MsQuicApi
             return;
         }
 
-        if (OperatingSystem.IsWindows())
-        {
-            // Windows ships msquic in the assembly directory next to System.Net.Quic, so load that.
-            // For single-file deployments, the assembly location is an empty string so we fall back
-            // to AppContext.BaseDirectory which is the directory containing the single-file executable.
-            string path = !ShouldUseAppLocalMsQuic() && typeof(MsQuicApi).Assembly.Location is string assemblyLocation && !string.IsNullOrEmpty(assemblyLocation)
-                ? System.IO.Path.GetDirectoryName(assemblyLocation)!
-                : AppContext.BaseDirectory;
-
-            path = System.IO.Path.Combine(path, Interop.Libraries.MsQuic);
-
-            if (NetEventSource.Log.IsEnabled())
-            {
-                NetEventSource.Info(null, $"Attempting to load MsQuic from {path}");
-            }
-
-            loaded = NativeLibrary.TryLoad(path, typeof(MsQuicApi).Assembly, DllImportSearchPath.LegacyBehavior, out msQuicHandle);
-        }
-        else
-        {
-            // Non-Windows relies on the package being installed on the system and may include the version in its name
-            loaded = NativeLibrary.TryLoad($"{Interop.Libraries.MsQuic}.{s_minMsQuicVersion.Major}", typeof(MsQuicApi).Assembly, null, out msQuicHandle) ||
-                     NativeLibrary.TryLoad(Interop.Libraries.MsQuic, typeof(MsQuicApi).Assembly, null, out msQuicHandle);
-        }
+        loaded = TryLoadMsQuic(out msQuicHandle);
 
         if (!loaded)
         {
@@ -173,7 +151,7 @@ internal sealed unsafe partial class MsQuicApi
             }
             string? gitHash = Utf8StringMarshaller.ConvertToManaged(libGitHash);
 
-            MsQuicLibraryVersion = $"{Interop.Libraries.MsQuic} {Version} ({gitHash})";
+            MsQuicLibraryVersion = $"{DisplayName} {Version} ({gitHash})";
 
             if (Version < s_minMsQuicVersion)
             {
@@ -223,6 +201,46 @@ internal sealed unsafe partial class MsQuicApi
     }
 #pragma warning restore CA1810
 
+    // One assembly serves every OS, so the library is located per OS here (upstream picks the name per target framework).
+    // Everything goes through NativeLibrary and the function pointers below: no DllImport, no reflection.
+    private static bool TryLoadMsQuic(out IntPtr handle)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            // Windows uses the msquic.dll that ships in the .NET shared framework directory (one copy per process, also
+            // when the app uses System.Net.Quic). A self-contained, single-file or Native AOT app has no such directory
+            // and carries the file next to the executable, as does an app that sets the app-local switch.
+            if (!ShouldUseAppLocalMsQuic() && TryLoadFromDirectory(RuntimeEnvironment.GetRuntimeDirectory(), WindowsLibraryName, out handle))
+            {
+                return true;
+            }
+
+            return TryLoadFromDirectory(AppContext.BaseDirectory, WindowsLibraryName, out handle);
+        }
+
+        if (OperatingSystem.IsMacOS())
+        {
+            // Only the library packaged with the app, never a copy a package manager installed or DYLD_* points to.
+            return TryLoadFromDirectory(AppContext.BaseDirectory, MacOSLibraryName, out handle);
+        }
+
+        // Other Unix systems rely on the msquic package being installed and may include the version in its name.
+        return NativeLibrary.TryLoad($"{UnixLibraryName}.{s_minMsQuicVersion.Major}", typeof(MsQuicApi).Assembly, null, out handle) ||
+               NativeLibrary.TryLoad(UnixLibraryName, typeof(MsQuicApi).Assembly, null, out handle);
+    }
+
+    private static bool TryLoadFromDirectory(string directory, string libraryName, out IntPtr handle)
+    {
+        string path = System.IO.Path.Combine(directory, libraryName);
+
+        if (NetEventSource.Log.IsEnabled())
+        {
+            NetEventSource.Info(null, $"Attempting to load MsQuic from {path}");
+        }
+
+        return NativeLibrary.TryLoad(path, out handle);
+    }
+
     private static MsQuicApi AllocateMsQuicApi()
     {
         Debug.Assert(IsQuicSupported);
@@ -256,7 +274,11 @@ internal sealed unsafe partial class MsQuicApi
 
     private static bool IsTls13Disabled(bool isServer)
     {
-#if TARGET_WINDOWS
+        if (!OperatingSystem.IsWindows())
+        {
+            return false;
+        }
+
         string SChannelTls13RegistryKey = isServer
             ? @"SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL\Protocols\TLS 1.3\Server"
             : @"SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL\Protocols\TLS 1.3\Client";
@@ -277,7 +299,7 @@ internal sealed unsafe partial class MsQuicApi
         {
             return true;
         }
-#endif
+
         return false;
     }
 

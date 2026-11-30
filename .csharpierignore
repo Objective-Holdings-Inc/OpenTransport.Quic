@@ -1,0 +1,4 @@
+# Lifted from dotnet/runtime (THIRD-PARTY-NOTICES.md). These files stay formatted the way upstream formats them
+# (see .editorconfig), so every difference against the upstream file is an intended edit and a re-sync is a diff.
+src/OpenTransport.Quic/Quic/
+src/OpenTransport.Quic/Common/

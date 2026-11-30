@@ -35,22 +35,37 @@ internal static class MsQuicHelpers
         return false;
     }
 
+    // Templates only select the address family for IPEndPoint.Create; they are never modified.
+    private static readonly IPEndPoint s_ipv4Template = new IPEndPoint(IPAddress.Any, 0);
+    private static readonly IPEndPoint s_ipv6Template = new IPEndPoint(IPAddress.IPv6Any, 0);
+
     internal static unsafe IPEndPoint QuicAddrToIPEndPoint(QuicAddr* quicAddress, AddressFamily? addressFamilyOverride = null)
     {
-        // MsQuic always uses storage size as if IPv6 was used
-        Span<byte> addressBytes = new Span<byte>(quicAddress, SocketAddressPal.IPv6AddressSize);
-        if (addressFamilyOverride != null)
+        // MsQuic always uses storage size as if IPv6 was used. A SocketAddress has the platform's sockaddr layout,
+        // the same layout MsQuic uses, so the bytes are copied as they are.
+        SocketAddress socketAddress = new SocketAddress(addressFamilyOverride ?? AddressFamily.InterNetworkV6);
+        Span<byte> buffer = socketAddress.Buffer.Span;
+        ReadOnlySpan<byte> native = new ReadOnlySpan<byte>(quicAddress, buffer.Length);
+        if (addressFamilyOverride is null)
         {
-            SocketAddressPal.SetAddressFamily(addressBytes, (AddressFamily)addressFamilyOverride!);
+            native.CopyTo(buffer);
         }
-        return IPEndPointExtensions.CreateIPEndPoint(addressBytes);
+        else
+        {
+            // The first two bytes hold the address family (and the length on BSD-derived systems): keep the ones
+            // the constructor wrote for the override and take the port and the address from MsQuic.
+            native.Slice(2).CopyTo(buffer.Slice(2));
+        }
+
+        IPEndPoint template = socketAddress.Family == AddressFamily.InterNetwork ? s_ipv4Template : s_ipv6Template;
+        return (IPEndPoint)template.Create(socketAddress);
     }
 
     internal static QuicAddr ToQuicAddr(this IPEndPoint ipEndPoint)
     {
         QuicAddr result = default;
         Span<byte> rawAddress = MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref result, 1));
-        ipEndPoint.Serialize(rawAddress);
+        ipEndPoint.Serialize().Buffer.Span.CopyTo(rawAddress);
         return result;
     }
 
