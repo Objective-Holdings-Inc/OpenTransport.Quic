@@ -12,7 +12,8 @@ namespace OpenTransport.Quic.HostNameTests;
 /// <summary>
 /// The Linux host-name check of OpenTransport.Quic is a rewrite on <c>X509Certificate2.MatchesHostname</c>; the
 /// framework's System.Net.Quic calls OpenSSL. A case passes when both libraries give the same result, and a failing
-/// case names both results.
+/// case names both results. A case marked as intentionally stricter on this platform passes when this library refuses
+/// the name and the framework accepts it; this library never accepts a name the framework refuses.
 /// </summary>
 [NotInParallel]
 public sealed class HostNameDifferentialTests
@@ -47,7 +48,30 @@ public sealed class HostNameDifferentialTests
             $"{hostNameCase.Name}\n  System.Net.Quic: {baseline}\n  OpenTransport.Quic: {ours}"
         );
 
-        // The names are compared by the verdict (name mismatch or not) and by whether the connect worked.
+        // A name this library accepts is a name the framework accepts: a difference is never in the loose direction.
+        if (!ours.NameMismatch)
+        {
+            await Assert
+                .That(baseline.NameMismatch)
+                .IsFalse()
+                .Because(
+                    $"{hostNameCase.Name}: OpenTransport.Quic accepted the name but System.Net.Quic gave [{baseline}]"
+                );
+        }
+
+        if (hostNameCase.IsIntentionallyStricterHere)
+        {
+            // Pinned so a change in either library is noticed: the framework accepts, this library refuses.
+            await Assert
+                .That((baseline.NameMismatch, ours.NameMismatch))
+                .IsEqualTo((false, true))
+                .Because(
+                    $"{hostNameCase.Name}: System.Net.Quic gave [{baseline}], OpenTransport.Quic gave [{ours}]"
+                );
+            return;
+        }
+
+        // Every other case: the same verdict (name mismatch or not) and the same connect result.
         await Assert
             .That((ours.NameMismatch, ours.Handshake))
             .IsEqualTo((baseline.NameMismatch, baseline.Handshake))
