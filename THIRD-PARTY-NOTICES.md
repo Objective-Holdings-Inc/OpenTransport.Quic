@@ -18,7 +18,7 @@ This is a skeleton: the tables are filled in by the slices that add the code (se
 
 | Our path | Upstream path | Upstream commit | Changes |
 | --- | --- | --- | --- |
-| (none yet) | | | |
+| `.editorconfig` | `.editorconfig` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Attribution comment at the top; repository additions in the last section |
 
 Licence text:
 
