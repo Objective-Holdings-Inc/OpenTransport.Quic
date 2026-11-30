@@ -25,7 +25,7 @@ public sealed class DatagramCapabilityTests
 
     /// <summary>
     /// 200 connections on each of 8 workers at once, each one sending a datagram of exactly the advertised maximum, in both directions, as the
-    /// first thing after connect and accept. Any connection that is not ready, refuses the send or loses the datagram is counted.
+    /// first thing after connect and accept. Any connection that is not ready, refuses the send or delivers no datagram is counted.
     /// </summary>
     [Test]
     [Timeout(TimeoutMs)]
@@ -135,8 +135,12 @@ public sealed class DatagramCapabilityTests
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
             try
             {
-                await server.ReceiveDatagramAsync(buffer, timeout.Token);
+                // Datagrams are unreliable and the client's first one can reach the server before the server has finished its handshake,
+                // which drops it (about 1 connection in 500 on loopback; it has nothing to do with the capability). So the server's datagram
+                // must arrive, and the client then sends a second one, at the same length, which proves the client's maximum end to end.
                 await client.ReceiveDatagramAsync(buffer, timeout.Token);
+                client.SendDatagram(new byte[client.DatagramMaxSendLength]);
+                await server.ReceiveDatagramAsync(buffer, timeout.Token);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
