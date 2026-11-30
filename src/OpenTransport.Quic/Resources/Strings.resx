@@ -242,4 +242,19 @@
   <data name="net_auth_ephemeral" xml:space="preserve">
     <value>Authentication failed because the platform does not support ephemeral keys.</value>
   </data>
+  <data name="net_quic_datagram_send_disabled" xml:space="preserve">
+    <value>The peer did not enable QUIC datagrams, so no datagram can be sent on this connection.</value>
+  </data>
+  <data name="net_quic_datagram_receive_disabled" xml:space="preserve">
+    <value>QuicConnection is configured to not receive datagrams.</value>
+  </data>
+  <data name="net_quic_datagram_too_large" xml:space="preserve">
+    <value>The datagram is {0} bytes long, more than the {1} bytes the connection can send at the moment.</value>
+  </data>
+  <data name="net_quic_datagram_buffer_too_small" xml:space="preserve">
+    <value>The buffer is too small for the next datagram, which is {0} bytes long. The datagram was not consumed.</value>
+  </data>
+  <data name="net_quic_datagram_options" xml:space="preserve">
+    <value>The datagram send options contain a value that is not defined.</value>
+  </data>
 </root>
