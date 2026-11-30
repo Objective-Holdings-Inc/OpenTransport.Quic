@@ -4,6 +4,7 @@
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Security.Authentication;
+using System.Security.Cryptography;
 using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
@@ -276,16 +277,27 @@ internal static partial class MsQuicConfiguration
                     certificateData = certificate.Export(X509ContentType.Pkcs12);
                 }
 
-                fixed (byte* ptr = certificateData)
+                // LIFT+: the export holds the private key unencrypted. msquic parses it inside ConfigurationLoadCredential and keeps
+                // no reference to the buffer, so it is cleared as soon as the call returns. Not clearable from here: the key msquic
+                // parsed into the native TLS configuration (it lives as long as the configuration), and copies the GC left behind
+                // if it moved the array before it was pinned.
+                try
                 {
-                    QUIC_CERTIFICATE_PKCS12 pkcs12Certificate = new QUIC_CERTIFICATE_PKCS12
+                    fixed (byte* ptr = certificateData)
                     {
-                        Asn1Blob = ptr,
-                        Asn1BlobLength = (uint)certificateData.Length,
-                        PrivateKeyPassword = (sbyte*)IntPtr.Zero
-                    };
-                    config.CertificatePkcs12 = &pkcs12Certificate;
-                    status = MsQuicApi.Api.ConfigurationLoadCredential(configurationHandle, &config);
+                        QUIC_CERTIFICATE_PKCS12 pkcs12Certificate = new QUIC_CERTIFICATE_PKCS12
+                        {
+                            Asn1Blob = ptr,
+                            Asn1BlobLength = (uint)certificateData.Length,
+                            PrivateKeyPassword = (sbyte*)IntPtr.Zero
+                        };
+                        config.CertificatePkcs12 = &pkcs12Certificate;
+                        status = MsQuicApi.Api.ConfigurationLoadCredential(configurationHandle, &config);
+                    }
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(certificateData);
                 }
             }
 
