@@ -87,7 +87,7 @@ Schannel) [verified: `gh api repos/dotnet/runtime/commits/<sha>` file lists].
 | Shared file(s) | Size | Used by | Verdict | Public replacement and divergence |
 | --- | ---: | --- | --- | --- |
 | `DisableRuntimeMarshalling.cs` | 273 | assembly attribute | LIFT | none |
-| `System/LocalAppContextSwitches.Common.cs`, `System/Net/LocalAppContextSwitches.Net.cs` | 3439, 984 | switches incl. `System.Net.EnableSslKeyLogging` | LIFT+ | `LocalAppContextSwitches.Net.cs`: drop the `#if DEBUG` default, so `System.Net.EnableSslKeyLogging` is off in every configuration (security review D1, m1). The switch keeps its upstream name, so it also governs `SslStream` in the same process; the opt-in is the switch plus `SSLKEYLOGFILE` |
+| `System/LocalAppContextSwitches.Common.cs`, `System/Net/LocalAppContextSwitches.Net.cs` | 3439, 984 | switches incl. `System.Net.EnableSslKeyLogging` | LIFT+ | `LocalAppContextSwitches.Net.cs`: drop the `#if DEBUG` default, so `OpenTransport.Quic.EnableSslKeyLogging` is off in every configuration (security review D1, m1). The switch is renamed `OpenTransport.Quic.EnableSslKeyLogging` (it no longer also governs `SslStream`); the opt-in is the switch plus `SSLKEYLOGFILE` |
 | `System/Net/Logging/NetEventSource.Common.cs` | 10638 | tracing | LIFT | none |
 | `System/Net/SafeHandleCache.cs`, `Microsoft/Win32/SafeHandles/SafeHandleCache.cs` | 6689, 2394 | configuration cache | LIFT | none |
 | `System/Net/ArrayBuffer.cs`, `MultiArrayBuffer.cs` | 6794, 15827 | receive buffers | LIFT | none |

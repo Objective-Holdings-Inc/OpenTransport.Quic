@@ -20,8 +20,8 @@ namespace System
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             // LIFT+: upstream defaults this to true in a Debug build, so SSLKEYLOGFILE alone made a Debug build of the
             // library write every connection's traffic secrets. Here it is off in every configuration; an application opts in
-            // with the System.Net.EnableSslKeyLogging switch and SSLKEYLOGFILE.
-            get => GetCachedSwitchValue("System.Net.EnableSslKeyLogging", ref s_enableSslKeyLogging);
+            // with the OpenTransport.Quic.EnableSslKeyLogging switch and SSLKEYLOGFILE.
+            get => GetCachedSwitchValue("OpenTransport.Quic.EnableSslKeyLogging", ref s_enableSslKeyLogging);
         }
     }
 }

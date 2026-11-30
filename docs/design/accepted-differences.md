@@ -71,11 +71,10 @@ exists today. Revisit if the process hosts code that must not see another compon
 
 ## TLS secret logging
 
-`System.Net.EnableSslKeyLogging` is off by default in every configuration, where upstream turns it
-on in a Debug build. The switch keeps its upstream name, so it also controls `SslStream` in the
-same process; the opt-in is the switch together with `SSLKEYLOGFILE`. Decision: the switch is not renamed. A library-specific name (`OpenTransport.Quic.EnableSslKeyLogging`,
-like the other two switches) would stop the sharing, but the shared name matches what a developer
-expects from one environment variable; renaming later is a one-line change plus this paragraph.
+`OpenTransport.Quic.EnableSslKeyLogging` is off by default in every configuration, where upstream turns
+its `System.Net.EnableSslKeyLogging` on in a Debug build. Decision (owner thread, 2026-12-01): the switch has
+our own name, like the other two switches, so enabling key logging for `SslStream` in the same process never
+enables it for this library by accident; the opt-in is our switch together with `SSLKEYLOGFILE`.
 
 ## Datagram receive limit
 
