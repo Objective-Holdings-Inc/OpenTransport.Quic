@@ -8,8 +8,7 @@ using System.Threading.Tasks;
 using OpenTransport.Quic;
 using OpenTransport.Quic.Tests;
 
-// Publishes with Native AOT and echoes a stream over loopback; exit code 0 means it worked.
-// The datagram step returns in slice D1.
+// Publishes with Native AOT, echoes a stream and round-trips one datagram over loopback; exit code 0 means it worked.
 internal static class Program
 {
     private static readonly SslApplicationProtocol s_alpn = new("ot-quic-aot-smoke");
@@ -37,6 +36,7 @@ internal static class Program
                         {
                             DefaultStreamErrorCode = 0,
                             DefaultCloseErrorCode = 0,
+                            DatagramReceiveEnabled = true,
                             ServerAuthenticationOptions = new SslServerAuthenticationOptions
                             {
                                 ApplicationProtocols = [s_alpn],
@@ -54,6 +54,7 @@ internal static class Program
             {
                 DefaultStreamErrorCode = 0,
                 DefaultCloseErrorCode = 0,
+                DatagramReceiveEnabled = true,
                 RemoteEndPoint = listener.LocalEndPoint,
                 ClientAuthenticationOptions = new SslClientAuthenticationOptions
                 {
@@ -92,6 +93,28 @@ internal static class Program
         }
 
         await Console.Out.WriteLineAsync("OK: stream echo over loopback");
+
+        // One datagram each way: the client sends, the server receives and echoes it back.
+        if (!client.DatagramSendEnabled || !server.DatagramSendEnabled)
+        {
+            await Console.Error.WriteLineAsync("FAIL: the peers did not enable datagrams");
+            return 4;
+        }
+
+        byte[] datagram = [1, 2, 3, 4, 5, 6, 7, 8];
+        client.SendDatagram(datagram);
+        byte[] datagramBuffer = new byte[ushort.MaxValue];
+        int datagramLength = await server.ReceiveDatagramAsync(datagramBuffer, cancellationToken);
+        server.SendDatagram(datagramBuffer.AsSpan(0, datagramLength));
+        datagramLength = await client.ReceiveDatagramAsync(datagramBuffer, cancellationToken);
+
+        if (!datagramBuffer.AsSpan(0, datagramLength).SequenceEqual(datagram))
+        {
+            await Console.Error.WriteLineAsync("FAIL: echoed datagram mismatch");
+            return 5;
+        }
+
+        await Console.Out.WriteLineAsync("OK: datagram echoed");
 
         // A pin that does not match is refused, and the refusal carries its message from the embedded resources.
         ValueTask<QuicConnection> refused = listener.AcceptConnectionAsync(cancellationToken);

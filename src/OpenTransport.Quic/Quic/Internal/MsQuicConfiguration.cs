@@ -180,6 +180,13 @@ internal static partial class MsQuicConfiguration
                     : 0; // 0 disables the timeout
         }
 
+        if (options.DatagramReceiveEnabled)
+        {
+            // Advertises max_datagram_frame_size (RFC 9221) to the peer; msquic leaves it off by default.
+            settings.IsSet.DatagramReceiveEnabled = 1;
+            settings.DatagramReceiveEnabled = 1;
+        }
+
         QUIC_ALLOWED_CIPHER_SUITE_FLAGS allowedCipherSuites = QUIC_ALLOWED_CIPHER_SUITE_FLAGS.NONE;
 
         if (cipherSuitesPolicy != null)

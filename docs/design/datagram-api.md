@@ -139,7 +139,7 @@ prefix as in both upstream proposals and in msquic, `Async` + `ValueTask<int>` +
 ### 3.1 Send semantics
 
 - `SendDatagram` copies `datagram` into one native allocation (`QUIC_BUFFER` header followed by
-  the payload, from a per-connection pool of `DatagramMaxSendLength`-sized blocks) and calls
+  the payload; one allocation per datagram, a pool is left to slice D4) and calls
   `DatagramSend` with the block as `ClientSendContext`. The caller's span is not referenced after
   return, so `stackalloc` and pooled arrays are fine. This is the same copy-at-send strategy that
   `QuicStream.WriteAsync` already uses through `MsQuicBuffers` [verified: `MsQuicBuffers.cs`
@@ -187,7 +187,7 @@ prefix as in both upstream proposals and in msquic, `Async` + `ValueTask<int>` +
   - A second concurrent call: `InvalidOperationException`, as concurrent `QuicStream.ReadAsync`.
   - Connection closed: pending and later calls throw the connection's close `QuicException`;
     queued datagrams are discarded (same as streams not yet accepted).
-  - Cancellation: `OperationCanceledException`; nothing is consumed.
+  - Cancellation: `OperationCanceledException`, also for a token that is canceled before the call; nothing is consumed.
 - The pending-receive machinery reuses the lifted `ResettableValueTaskSource`, so a steady stream
   of receives does not allocate.
 
