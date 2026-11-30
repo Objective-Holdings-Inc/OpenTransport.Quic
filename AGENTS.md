@@ -42,8 +42,10 @@ we convert by changing a namespace, and a contribution to dotnet/runtime stays e
    before they return.
 6. **Public API visibility.** `PublicAPI.Shipped.txt` / `PublicAPI.Unshipped.txt` change in the
    same PR as the code that changes the surface.
-7. **Naming.** Microsoft C# naming: PascalCase types, members and `static readonly`; camelCase
-   locals; `_camelCase` private instance fields; SCREAMING_SNAKE only for `const`.
+7. **Naming and style follow dotnet/runtime** (design lock D5), for lifted and our own files alike:
+   the adopted `.editorconfig` is the contract (PascalCase constants, `s_` statics, `_camelCase` private
+   instance fields). Lifted trees keep upstream formatting (`.csharpierignore`); everything else is
+   formatted with CSharpier.
 8. **Formatting.** CSharpier (pinned in `.config/dotnet-tools.json`), then
    `dotnet build` with warnings as errors.
 9. **No product, tenant or personal names** in files, tests or commit messages
