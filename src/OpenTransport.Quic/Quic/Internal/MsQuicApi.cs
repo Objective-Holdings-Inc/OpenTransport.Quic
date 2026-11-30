@@ -159,7 +159,7 @@ internal sealed unsafe partial class MsQuicApi
 
             if (NetEventSource.Log.IsEnabled())
             {
-                NetEventSource.Info(null, $"Loaded MsQuic library '{MsQuicLibraryVersion}'.");
+                NetEventSource.Info(null, $"Loaded MsQuic library '{MsQuicLibraryVersion}' from '{LoadedLibraryPath ?? "the system library path"}'.");
             }
 
             // Assume SChannel is being used on windows and query for the actual provider from the library if querying is supported
@@ -199,46 +199,15 @@ internal sealed unsafe partial class MsQuicApi
     // Everything goes through NativeLibrary and the function pointers below: no DllImport, no reflection.
     private static bool TryLoadMsQuic(out IntPtr handle)
     {
-        if (OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
         {
-            // Windows prefers the msquic.dll that OpenTransport.Quic.Native packs, which a Native AOT or self-contained app
-            // needs because it has no shared framework. It is looked up by name, as a DllImport does: in the host's native
-            // search directories (deps.json lists runtimes/<rid>/native there) and in the application directory; a Native AOT
-            // executable has no deps.json and uses AppContext.BaseDirectory. The copy in the .NET shared framework directory is
-            // the fallback for an app that carries none, unless the app-local switch asks for the packaged file only.
-            if (NativeLibrary.TryLoad(DisplayName, typeof(MsQuicApi).Assembly, DllImportSearchPath.AssemblyDirectory, out handle))
-            {
-                return true;
-            }
-
-            return !ShouldUseAppLocalMsQuic() && TryLoadFromDirectory(RuntimeEnvironment.GetRuntimeDirectory(), WindowsLibraryName, out handle);
-        }
-
-        if (OperatingSystem.IsMacOS())
-        {
-            // The library packaged with the app, requested by absolute path: no search by file name and nothing relative to the
-            // current directory. That is all it guarantees. dlopen of a path that contains a slash still consults DYLD_LIBRARY_PATH
-            // (and DYLD_FALLBACK_LIBRARY_PATH) with the file name unless the process is protected by the hardened runtime, so a
-            // process whose environment is untrusted is not protected by this, as it is not from DYLD_INSERT_LIBRARIES.
-            // [unverified: from dlopen(3) and dyld(1), not run on macOS]; see docs/macos-signing.md.
-            return TryLoadFromDirectory(AppContext.BaseDirectory, MacOSLibraryName, out handle);
+            // Windows and macOS load the library that OpenTransport.Quic.Native packs, by the absolute path of the file (MsQuicApi.PackagedLibrary.cs).
+            return TryLoadPackagedMsQuic(out handle);
         }
 
         // Other Unix systems rely on the msquic package being installed and may include the version in its name.
         return NativeLibrary.TryLoad($"{UnixLibraryName}.{s_minMsQuicVersion.Major}", typeof(MsQuicApi).Assembly, null, out handle) ||
                NativeLibrary.TryLoad(UnixLibraryName, typeof(MsQuicApi).Assembly, null, out handle);
-    }
-
-    private static bool TryLoadFromDirectory(string directory, string libraryName, out IntPtr handle)
-    {
-        string path = System.IO.Path.Combine(directory, libraryName);
-
-        if (NetEventSource.Log.IsEnabled())
-        {
-            NetEventSource.Info(null, $"Attempting to load MsQuic from {path}");
-        }
-
-        return NativeLibrary.TryLoad(path, out handle);
     }
 
     private static MsQuicApi AllocateMsQuicApi()

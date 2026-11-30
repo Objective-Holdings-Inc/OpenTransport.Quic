@@ -654,6 +654,9 @@ public sealed partial class QuicConnection : IAsyncDisposable
         // Final (1-RTT) secrets have been derived, log them if desired to allow decrypting application traffic.
         _tlsSecret?.WriteSecret();
 
+        // The datagram capability must be known when the connect or accept completes (msquic does not report it for a server by then).
+        InitializeDatagramState();
+
         if (NetEventSource.Log.IsEnabled())
         {
             NetEventSource.Info(this, $"{this} Connection connected {LocalEndPoint} -> {RemoteEndPoint} for {_negotiatedApplicationProtocol} protocol");

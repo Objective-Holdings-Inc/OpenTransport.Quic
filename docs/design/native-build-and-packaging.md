@@ -102,23 +102,41 @@ below.
 ### Two msquic.dll in one process
 
 An app that uses OpenTransport.Quic and `System.Net.Quic` (Kestrel, `HttpClient` HTTP/3) can have
-two msquic modules loaded, because the framework library loads its own copy by its own search:
+two msquic modules loaded, because each library asks for its file by its own full path. Both
+use an absolute path on Windows: the framework library loads
+`<directory of System.Net.Quic.dll>\msquic.dll`, or `AppContext.BaseDirectory\msquic.dll` when the app sets
+`System.Net.Quic.AppLocalMsQuic` [verified: dotnet/runtime v11.0.0 `MsQuicApi.cs` L94-L110]; this
+library loads the packaged file by the probe order of § 5.
 
-- A framework-dependent app: ours is `<app directory>\msquic.dll` (or the file `deps.json` lists
-  under `runtimes/win-<arch>/native`), the framework's is
-  `<shared framework directory>\msquic.dll`. Windows keys loaded modules by full path, so these are
-  two modules, each with its own registration, worker threads and global state. They do not share
-  state, so one library's settings and connections cannot affect the other's. The cost is a second
-  set of msquic worker threads and UDP sockets [unverified: Windows].
+What Windows does when one process loads two files with the same base name is the open question
+[unverified: Windows; this is what `MsQuicModulesTests` reports]. My understanding, from the
+`LoadLibrary` documentation and the loader's behaviour, none of it run here: a load by **name** (no path)
+returns a module of that base name that is already loaded, which is why a name search is not safe here; a load by
+**absolute path** of a different file is a second module, because the loader compares full paths for such a request.
+Dependent-DLL resolution by base name does not apply, since `msquic.dll` imports no other `msquic.dll`.
+
+- A framework-dependent app: ours is `<app directory>\msquic.dll` (or `runtimes\win-<arch>\native` below it),
+  the framework's is `<shared framework directory>\msquic.dll`. Two modules, each with its own
+  registration, worker threads and global state. They do not share state, so one library's settings and
+  connections cannot affect the other's. The cost is a second set of msquic worker threads and UDP
+  sockets, and two versions in one process (2.6.4 and the framework's, 2.5.12 on the tested host)
+  [unverified: Windows].
+- The same app with `System.Net.Quic.AppLocalMsQuic` set to `true`: both libraries load
+  `<app directory>\msquic.dll` by the same full path, so one module and one version. This is the supported way to unify
+  them (an upstream switch, no reflection into the framework) and applies to an app whose directory holds
+  the packaged file [unverified: Windows].
 - A self-contained app: the runtime pack puts its own `msquic.dll` at the same relative path as
   ours (§ 3). Whichever file the publish keeps is the one both libraries load, so there is one
   module, and its version is that file's [unverified: Windows].
 - Linux and macOS: Linux loads `libmsquic.so.2` through the same soname as `System.Net.Quic`, so
   there is one module; macOS has no `System.Net.Quic` msquic to collide with.
 
-We do not try to unify the two: D2 forbids reaching into `System.Net.Quic`. The check for the
-Windows lead is to start a listener and a connection with each library in one process
-[unverified: Windows; not yet written as a test].
+We do not try to unify the two ourselves: D2 forbids reaching into `System.Net.Quic`. The check for the
+Windows lead is `MsQuicModulesTests.FrameworkAndPackagedQuicWorkInOneProcess`: it starts a listener and a
+connection with each library in one process and prints `MSQUIC-MODULES:` lines with every `msquic.dll`
+module's path and file version (run it with and without `System.Net.Quic.AppLocalMsQuic` set, as a
+`configProperties` entry in the `runtimeconfig.json` beside the test host). It asserts only that both libraries work and that
+this library's loaded file is among the modules. On Linux it asserts the same and reports the system library.
 
 ## 3. Packages and RID assets
 
@@ -141,8 +159,8 @@ Windows lead is to start a listener and a connection with each library in one pr
   message that the package has no macOS library.
 - NuGet copies the matching `runtimes/<rid>/native` file into the output for RID-specific builds
   and publishes (next to the executable); for portable (RID-less) framework-dependent builds the
-  file goes to `runtimes/<rid>/native` and `deps.json` lists it, which the loader's by-name
-  lookup finds (§ 5; [verified: Linux, with a scratch package]).
+  file goes to `runtimes/<rid>/native` and `deps.json` lists it, which loader candidate 3
+  finds (§ 5; the earlier by-name lookup found it [verified: Linux, with a scratch package]).
 - In-repo consumers (tests, `AotSmoke`) reach `Native` through a `ProjectReference` chain, which
   carries neither `runtimes/` assets nor the consumer's `RuntimeIdentifier`. `Native` therefore
   copies the staged file for the host's RID (or `-p:NativeBuildRid=<rid>` for a cross-RID
@@ -237,38 +255,57 @@ Notes:
 
 ## 5. Loading, single-file and Native AOT
 
-- Loader (LIFT+ of `MsQuicApi.cs`): keep upstream's order (`libmsquic.2`, then `libmsquic`), but
-  on macOS load only our packaged asset, by full path
-  (`Path.Combine(AppContext.BaseDirectory, "libmsquic.dylib")`), so no search by file name and
-  nothing relative to the current directory picks a different build. It does not stop
-  `DYLD_LIBRARY_PATH`, which `dlopen` still consults for a path with a slash unless the process
-  is protected by the hardened runtime ([macos-signing.md](../macos-signing.md), security review
-  D1 finding m4). Linux as upstream. All public API; no `DYLD_FALLBACK_LIBRARY_PATH` needed. A RID-less framework-dependent macOS
-  consumer, whose file sits under `runtimes/osx-arm64/native`, would need the by-name lookup that
-  Windows now uses; not changed here (open question for the owner thread).
-- Windows: `NativeLibrary.TryLoad("msquic", typeof(MsQuicApi).Assembly,
-  DllImportSearchPath.AssemblyDirectory, out handle)` first, then the shared-framework directory
-  (`RuntimeEnvironment.GetRuntimeDirectory()`), unless the `OpenTransport.Quic.AppLocalMsQuic`
-  switch asks for the packaged file only. The by-name lookup with `AssemblyDirectory` is what a
-  `DllImport` does, and it covers every layout the package produces:
-  - CoreCLR: the host's native search directories first (`NATIVE_DLL_SEARCH_DIRECTORIES`, from
-    `deps.json`: the app directory for a RID-specific or self-contained app, `runtimes/<rid>/native`
-    for a framework-dependent app with no RID), then the assembly's directory, and nothing from
-    the OS search path, because `AssemblyDirectory` alone skips it
-    [verified: dotnet/runtime v11.0.0 `src/coreclr/vm/nativelibrary.cpp`
-    `LoadNativeLibraryBySearch`, L541-L656].
-  - Native AOT: no `deps.json`; `Path.Combine(AppContext.BaseDirectory, name)` only
-    [verified: `NativeLibrary.NativeAot.cs` `LoadBySearch`].
-  - Single-file (not self-extracting): the file beside the executable is the app directory.
-  - Evidence on Linux, where the same code runs with `lib*.so` names: a scratch package with
-    `runtimes/linux-x64/native/libotprobe.so` was found by `TryLoad("otprobe", asm,
-    AssemblyDirectory)` in a RID-less build (via `deps.json`), a `-r linux-x64` build, a
-    `PublishAot` executable (and not found once the file was removed) and a single-file publish
-    [verified: Linux, 2026-12-01]. The Windows file-name variations (`msquic`, `msquic.dll`) and
-    `LoadLibraryEx` flags are the documented ones [unverified: Windows].
+- Loader (LIFT+ of `MsQuicApi.cs`, own code in `Loading/MsQuicApi.PackagedLibrary.cs`; **all of the
+  Windows and macOS behaviour here is [unverified] until the host leads re-run
+  [host-validation.md](../runbooks/host-validation.md)**). Linux is as upstream: `libmsquic.so.2`, then
+  `libmsquic.so`, found by the system loader by name.
+- Windows and macOS (`TryLoadPackagedMsQuic`): the packaged file is requested by the **absolute path**
+  of the file, `NativeLibrary.TryLoad(fullPath, out handle)`, from the first of these that exists:
+  1. `AppContext.BaseDirectory` (a RID-specific or self-contained app, and a Native AOT executable,
+     which has no `deps.json`; for a single-file app the folder of the executable);
+  2. the directory of the `OpenTransport.Quic` assembly (`Assembly.Location`; empty in a single-file or
+     Native AOT app, then skipped), for an assembly loaded from somewhere else such as a plugin folder;
+  3. `<AppContext.BaseDirectory>/runtimes/<rid>/native` (a portable, RID-less framework-dependent app,
+     where NuGet puts the asset and `deps.json` lists it).
+  `<rid>` is `win-` or `osx-` plus the process architecture (`x64`, `arm64`, `x86`, `arm`), from
+  `OperatingSystem` and `RuntimeInformation.ProcessArchitecture`. `RuntimeInformation.RuntimeIdentifier` is AOT-safe
+  too (it printed `linux-x64` under JIT and under `PublishAot` on Linux [verified: Linux, 2026-12-01]), but it is the identifier the
+  runtime or the app was built for, which a runtime built by someone else can make distribution- or version-specific; the pair
+  names exactly the folders this package has. The candidate order is `MsQuicApi.FindPackagedLibrary`, pinned by
+  `NativeAssetTests.LoaderProbesTheApplicationDirectoryThenTheAssemblyDirectoryThenRuntimesNative` (pure file-existence logic,
+  runs on every OS). A packaged file that exists but fails to load is a failure: it does not fall back to another copy,
+  because the version would change silently.
+  - Windows: only when no packaged file exists in any candidate, the copy in the .NET shared framework directory
+    (`RuntimeEnvironment.GetRuntimeDirectory()`), by full path too, unless the `OpenTransport.Quic.AppLocalMsQuic`
+    switch asks for the packaged file only.
+  - macOS: no fallback. The OS library path (Homebrew, `DYLD_*`) is never consulted for a file name; the load by full path
+    guarantees that and no more: `dlopen` of a path that contains a slash still consults `DYLD_LIBRARY_PATH` unless the
+    process is protected by the hardened runtime ([macos-signing.md](../macos-signing.md), security review D1 finding m4). The
+    candidate list also serves a RID-less framework-dependent macOS app, whose file sits under `runtimes/osx-*/native`
+    (this was the open question of the earlier loader).
+  - The loaded file is recorded in the internal `MsQuicApi.LoadedLibraryPath` and written in the EventSource trace line
+    `Loaded MsQuic library '<name version (git hash)>' from '<full path>'` (source `Private.InternalDiagnostics.OpenTransport.Quic`).
+    `NativeAssetTests.PackagedMsQuicIsLoaded` asserts that path equals the file beside the test binaries and that the version is the pin
+    (on every OS where an asset is staged; skipped with a reason otherwise), and on Windows also the process module list.
+- **Why not a search by name** (the earlier loader called `NativeLibrary.TryLoad("msquic", assembly,
+  DllImportSearchPath.AssemblyDirectory, out handle)`, as a `DllImport` would). Evidence
+  ([results/win/2026-12-01.md](../../results/win/2026-12-01.md)): on a framework-dependent test host the by-name load took the shared
+  framework's `msquic.dll` (2.5.12) although the pinned 2.6.4 file sat beside the test binaries, so 476 Windows tests passed on the
+  wrong version; the test host's `deps.json` has no `msquic` entry (the file arrives through a `ProjectReference` chain copy, not a NuGet
+  asset), so the application directory was not among the host's native search directories. CoreCLR searches the host's native search directories
+  first, then the assembly directory [verified: dotnet/runtime v11.0.0 `src/coreclr/vm/nativelibrary.cpp` `LoadNativeLibraryBySearch`,
+  L541-L656], and the shared framework directory is among those directories [plausible: that is how the host finds the runtime's own
+  natives; not checked on Windows], so a name search can prefer the framework's file even for a consumer whose `deps.json` lists the packaged
+  one. An absolute path has no such ambiguity. The Native AOT executable has no `deps.json` and the by-name lookup there is
+  `Path.Combine(AppContext.BaseDirectory, name)` [verified: `NativeLibrary.NativeAot.cs` `LoadBySearch`], which is candidate 1.
+  Evidence on Linux for the older by-name lookup, where the same code runs with `lib*.so` names: a scratch package with
+  `runtimes/linux-x64/native/libotprobe.so` was found by `TryLoad("otprobe", asm, AssemblyDirectory)` in a RID-less build (via
+  `deps.json`), a `-r linux-x64` build, a `PublishAot` executable and a single-file publish [verified: Linux, 2026-12-01].
 - Single-file publish (not AOT): native files stay next to the executable unless the app sets
-  `IncludeNativeLibrariesForSelfExtract`; both cases are resolved by the host's native search
-  directories [unverified: covered by test A1 variant].
+  `IncludeNativeLibrariesForSelfExtract`. The first case is candidate 1 (`AppContext.BaseDirectory` is the
+  folder of the executable). With self-extraction the file is extracted at start-up, and whether
+  `AppContext.BaseDirectory` then names the extraction folder is not checked [unverified]; a by-name load found it
+  through the host's native search directories, which the full-path loader no longer asks.
 - Native AOT, dynamic (recommended for v1): `PublishAot` copies `runtimes/<rid>/native` files to
   the publish directory; the executable `dlopen`s `libmsquic.dylib` from there at first use.
   Nothing in the managed layer changes, because msquic is reached through
