@@ -384,6 +384,7 @@ public sealed partial class QuicConnection : IAsyncDisposable
             _defaultStreamErrorCode = options.DefaultStreamErrorCode;
             _defaultCloseErrorCode = options.DefaultCloseErrorCode;
             _streamCapacityCallback = options.StreamCapacityCallback;
+            _datagramReceiveEnabled = options.DatagramReceiveEnabled;
 
             if (!options.RemoteEndPoint.TryParse(out string? host, out IPAddress? address, out int port))
             {
@@ -464,6 +465,7 @@ public sealed partial class QuicConnection : IAsyncDisposable
             _defaultStreamErrorCode = options.DefaultStreamErrorCode;
             _defaultCloseErrorCode = options.DefaultCloseErrorCode;
             _streamCapacityCallback = options.StreamCapacityCallback;
+            _datagramReceiveEnabled = options.DatagramReceiveEnabled;
 
             // RFC 6066 forbids IP literals, avoid setting IP address here for consistency with SslStream
             if (IPAddress.IsValid(targetHost))
@@ -667,6 +669,7 @@ public sealed partial class QuicConnection : IAsyncDisposable
             _ = _connectionCloseTcs.Task.Exception;
         }
         _acceptQueue.Writer.TryComplete(exception);
+        CompleteDatagramReceive(exception);
         return QUIC_STATUS_SUCCESS;
     }
     private int HandleEventShutdownInitiatedByPeer(ref SHUTDOWN_INITIATED_BY_PEER_DATA data)
@@ -678,6 +681,7 @@ public sealed partial class QuicConnection : IAsyncDisposable
             _ = _connectionCloseTcs.Task.Exception;
         }
         _acceptQueue.Writer.TryComplete(exception);
+        CompleteDatagramReceive(exception);
         return QUIC_STATUS_SUCCESS;
     }
     private int HandleEventShutdownComplete()
@@ -692,6 +696,7 @@ public sealed partial class QuicConnection : IAsyncDisposable
             _ = _connectionCloseTcs.Task.Exception;
         }
         _acceptQueue.Writer.TryComplete(exception);
+        CompleteDatagramReceive(exception);
         _connectedTcs.TrySetException(exception);
         _shutdownTokenSource.Cancel();
         _shutdownTcs.TrySetResult(final: true);
@@ -782,6 +787,8 @@ public sealed partial class QuicConnection : IAsyncDisposable
             QUIC_CONNECTION_EVENT_TYPE.PEER_STREAM_STARTED => HandleEventPeerStreamStarted(ref connectionEvent.PEER_STREAM_STARTED),
             QUIC_CONNECTION_EVENT_TYPE.STREAMS_AVAILABLE => HandleEventStreamsAvailable(ref connectionEvent.STREAMS_AVAILABLE),
             QUIC_CONNECTION_EVENT_TYPE.PEER_CERTIFICATE_RECEIVED => HandleEventPeerCertificateReceived(ref connectionEvent.PEER_CERTIFICATE_RECEIVED),
+            QUIC_CONNECTION_EVENT_TYPE.DATAGRAM_STATE_CHANGED => HandleEventDatagramStateChanged(connectionEvent.DATAGRAM_STATE_CHANGED.SendEnabled != 0, connectionEvent.DATAGRAM_STATE_CHANGED.MaxSendLength),
+            QUIC_CONNECTION_EVENT_TYPE.DATAGRAM_RECEIVED => HandleEventDatagramReceived(ref connectionEvent.DATAGRAM_RECEIVED),
             _ => QUIC_STATUS_SUCCESS,
         };
 
@@ -791,6 +798,12 @@ public sealed partial class QuicConnection : IAsyncDisposable
 #pragma warning restore CS3016
     private static unsafe int NativeCallback(QUIC_HANDLE* connection, void* context, QUIC_CONNECTION_EVENT* connectionEvent)
     {
+        // Frees the native copy of a sent datagram. It needs only the send context, so it must run even when the managed connection is already gone.
+        if (connectionEvent->Type == QUIC_CONNECTION_EVENT_TYPE.DATAGRAM_SEND_STATE_CHANGED)
+        {
+            return HandleEventDatagramSendStateChanged(ref connectionEvent->DATAGRAM_SEND_STATE_CHANGED);
+        }
+
         GCHandle stateHandle = GCHandle.FromIntPtr((IntPtr)context);
 
         // Check if the instance hasn't been collected.
