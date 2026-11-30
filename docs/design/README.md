@@ -1,0 +1,95 @@
+# Design: lifting System.Net.Quic and adding datagrams (Q2)
+
+Status: proposal for review. Nothing here is built. Decisions that need the owner are listed in
+[Open decisions](#open-decisions); everything else is a recommendation that implementation slices
+may refine.
+
+## Documents
+
+| File | Covers |
+| --- | --- |
+| [lift-inventory.md](lift-inventory.md) | Every `System.Net.Quic` source file, its verdict, its internal dependencies and their public replacements; the exact public surface to reproduce |
+| [datagram-api.md](datagram-api.md) | The datagram API we add, alternatives, and the migration to a future .NET API |
+| [native-build-and-packaging.md](native-build-and-packaging.md) | How msquic is obtained per RID, the macOS build recipe, NuGet layout, pinning and supply chain |
+| [engine-seam.md](engine-seam.md) | The managed seam that would let another QUIC engine replace msquic (step 4 contingency) |
+| [test-strategy.md](test-strategy.md) | Upstream tests to port, conformance, analyzers, benchmarks |
+| [slice-plan.md](slice-plan.md) | Ordered slices with effort and acceptance tests; risk table |
+| [upstream-monitor.md](upstream-monitor.md) | The scheduled upstream monitor: watched items, state file, workflow YAML |
+
+## Pins
+
+Every statement about upstream code is pinned to one of these refs.
+
+| Name used in these docs | Repository | Ref | Commit |
+| --- | --- | --- | --- |
+| `runtime@v11.0.0` | dotnet/runtime | tag `v11.0.0` (newest 11.0 tag on 2026-11-30) | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` |
+| `runtime@main` | dotnet/runtime | `main` on 2026-11-30 | `ceb3701649a02e56925cfa95bd72958206111649` |
+| `msquic@v2.6.4` | microsoft/msquic | tag `v2.6.4` (released 2026-11-10) | `4504c53564948c8075d6854a08c77e574c5cd3f9` |
+| `wes@quic-datagrams` | wes-sleeman/runtime | branch `quic-datagrams` | `26033370472d9251019ee9fb76588f0cf2b65ab3` |
+| `wegylexy@main` | wegylexy/quic-with-datagram | `main` | `f64d1d7f3f` (last push 2023-07-24) |
+
+## Evidence key
+
+- `[verified: <source>@<ref>]` means I read the cited file, issue or command output myself on
+  2026-11-30.
+- `[unverified]` means I believe it but did not read a primary source; it must be checked before
+  anyone relies on it.
+
+## Summary of verdicts
+
+- The public surface is small: 13 public types in `ref/System.Net.Quic.cs`, and the file is
+  identical on `runtime@v11.0.0` and `runtime@main`
+  [verified: `ref/System.Net.Quic.cs`@v11.0.0 diffed with @main]. No public member exposes an
+  msquic handle [verified: same file; the only native-looking members are `ToString()` overrides].
+  So a decorator over `System.Net.Quic` cannot add datagrams without reflection, and the lift is
+  the only legal route.
+- The managed implementation is 37 source files (407 KB, 103 KB of which is the generated
+  msquic binding) plus about 60 linked shared-source files. Of the 37: 25 lift as-is (namespace
+  change only), 10 lift with listed changes, 2 are dropped. See [lift-inventory.md](lift-inventory.md).
+- Every cross-assembly dependency is on **public** API except two groups of shared-source helpers
+  that P/Invoke into runtime-private native shims (`libSystem.Native` for socket addresses,
+  `libSystem.Security.Cryptography.Native.OpenSsl` for Linux host-name checks). Those are
+  rewritten on public API
+  (`X509Certificate2.MatchesHostname`, `IPEndPoint.Serialize()` / `SocketAddress`). There is no
+  `InternalsVisibleTo` involved [verified: grep of `System.Net.Quic` and `System.Net.Security`
+  src@v11.0.0].
+- Both community datagram patches have defects we must not copy: `wes@quic-datagrams` leaks the
+  native send copy, does not compile against its own ref file, and maps `CancelOnBlocked = 64` to
+  msquic's `PRIORITY_WORK`; `wegylexy@main` validates certificates by reflecting into
+  `System.Net.Quic` internals. See [datagram-api.md](datagram-api.md).
+- Native libraries: Windows reuses the Schannel `msquic.dll` (the copy .NET ships, or Microsoft's
+  signed NuGet package); Linux uses the distribution / packages.microsoft.com `libmsquic.so.2`,
+  exactly like `System.Net.Quic`; macOS ships our own `libmsquic.dylib` built from `msquic@v2.6.4`
+  with quictls statically linked. msquic CI builds macOS but does not run its tests there
+  [verified: `.github/workflows/test.yml`@msquic v2.6.4].
+
+- Native AOT and trimming: the lifted layer already reaches msquic only through
+  `NativeLibrary.GetExport`, function pointers and `[UnmanagedCallersOnly]` callbacks, with no
+  `DllImport` and no reflection, so nothing needs a source-generator conversion; the AOT smoke test
+  (slice A1) is the guard. Setup extension methods live in consuming assemblies, not here (D1).
+  See [lift-inventory.md](lift-inventory.md) § 5a.
+
+## Open decisions
+
+These need the owner or the orchestrator; each document repeats the context.
+
+1. **Receive model for datagrams**: synchronous callback on the options (recommended, zero copy)
+   or a pull `ReceiveDatagramAsync` with a bounded queue. [datagram-api.md](datagram-api.md) § 4.
+2. **Windows msquic source**: load the `msquic.dll` that ships next to `System.Net.Quic.dll` in
+   the shared framework (one copy per process, version tied to .NET servicing) or ship Microsoft's
+   signed `Microsoft.Native.Quic.MsQuic.Schannel` package in our native package (our pin, but two
+   copies if the process also uses `System.Net.Quic`). Recommended: the shared-framework copy.
+   [native-build-and-packaging.md](native-build-and-packaging.md) § 2.
+3. **Linux msquic source**: depend on the system package (recommended, matches `System.Net.Quic`)
+   or bundle our own build (needed only if the OpenSSL 4 gap, runtime#137461, bites before
+   msquic ships a fix).
+4. **AppContext switch names**: copy `System.Net.Quic.*` names (one switch steers both libraries)
+   or use `OpenTransport.Quic.*` (recommended; independent).
+5. **Test framework**: the repo contract keeps TUnit; porting upstream xunit tests to TUnit costs
+   about 1.5 agent-days more than keeping xunit for the ported suite.
+   [test-strategy.md](test-strategy.md) § 1.
+6. **`.editorconfig`**: replace ours with dotnet/runtime's (211 lines) or merge the naming and
+   analyzer sections only. Recommended: copy it whole, with attribution, so lifted files need no
+   style edits.
+7. **macOS signing**: whether the `osx-*` dylib is codesigned with a Developer ID by us (needs an
+   Apple account and a secret) or left ad-hoc signed for apps to sign at their own build.
