@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>OpenTransport.Quic</RootNamespace>
+    <AssemblyName>OpenTransport.Quic</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Description>QUIC for .NET with the System.Net.Quic surface plus RFC 9221 datagrams, on an own msquic binding.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpenTransport.Quic.Tests" />
+  </ItemGroup>
+</Project>

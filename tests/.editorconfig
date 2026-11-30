@@ -1,0 +1,8 @@
+# Test code only. These three rules cannot be satisfied by a TUnit project, they are not relaxed for src/.
+[*.cs]
+# TUnit assertions are awaitable objects without ConfigureAwait.
+dotnet_diagnostic.CA2007.severity = none
+# TUnit requires public test classes and methods, and its test project is an executable.
+dotnet_diagnostic.CA1515.severity = none
+# Random fills test payloads; nothing here is a secret.
+dotnet_diagnostic.CA5394.severity = none
