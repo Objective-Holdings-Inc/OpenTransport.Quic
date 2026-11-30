@@ -2,3 +2,5 @@
 # (see .editorconfig), so every difference against the upstream file is an intended edit and a re-sync is a diff.
 src/OpenTransport.Quic/Quic/
 src/OpenTransport.Quic/Common/
+# Verbatim dotnet/runtime test sources (THIRD-PARTY-NOTICES.md), same reason.
+tests/ThirdParty/

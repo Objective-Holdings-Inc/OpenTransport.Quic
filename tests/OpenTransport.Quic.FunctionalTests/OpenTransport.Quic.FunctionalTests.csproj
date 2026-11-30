@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../PortedSuite.props" />
+  <PropertyGroup>
+    <AssemblyName>OpenTransport.Quic.FunctionalTests</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/OpenTransport.Quic/OpenTransport.Quic.csproj" />
+    <Compile
+      Include="../../src/OpenTransport.Quic/Quic/QuicDefaults.cs"
+      Link="ProductionCode/QuicDefaults.cs"
+    />
+    <EmbeddedResource
+      Include="../../src/OpenTransport.Quic/Resources/Strings.resx"
+      Link="Strings.resx"
+    />
+  </ItemGroup>
+  <!--
+    The suite's namespace is System.Net.Quic.Tests, so a QuicConnection written in it binds to a type of the namespace
+    System.Net.Quic before any using directive. This project must test our assembly only: the framework's
+    System.Net.Quic reference is removed, so the suite cannot compile against it by accident.
+  -->
+  <Target Name="RemoveFrameworkQuicReference" AfterTargets="ResolveTargetingPackAssets">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'System.Net.Quic'" />
+    </ItemGroup>
+  </Target>
+</Project>

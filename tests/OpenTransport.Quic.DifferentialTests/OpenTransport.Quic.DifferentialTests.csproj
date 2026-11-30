@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../PortedSuite.props" />
+  <PropertyGroup>
+    <AssemblyName>OpenTransport.Quic.DifferentialTests</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile
+      Include="../ThirdParty/System.Net.Quic/src/System/Net/Quic/QuicDefaults.cs"
+      Link="ProductionCode/QuicDefaults.cs"
+    />
+    <EmbeddedResource
+      Include="../ThirdParty/System.Net.Quic/src/Resources/Strings.resx"
+      Link="Strings.resx"
+    />
+  </ItemGroup>
+</Project>

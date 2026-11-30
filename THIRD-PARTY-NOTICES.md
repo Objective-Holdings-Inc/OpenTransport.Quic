@@ -88,6 +88,41 @@ listed commit, except that line endings are LF (`.gitattributes`); the upstream 
 | `src/OpenTransport.Quic/Common/System/Net/Security/CertificateValidation.Windows.cs` | `src/libraries/Common/src/System/Net/Security/CertificateValidation.Windows.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
 | `src/OpenTransport.Quic/Common/System/Net/Security/CertificateValidation.Unix.cs` | `src/libraries/Common/src/System/Net/Security/CertificateValidation.OSX.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | renamed from `CertificateValidation.OSX.cs`; used on Linux and macOS and replaces the OpenSSL-shim variant `CertificateValidation.Unix.cs` of upstream (host-name check through `X509Certificate2.MatchesHostname`) |
 
+### Test sources (`tests/ThirdParty`)
+
+The ported `System.Net.Quic` functional suite and the test helpers it compiles, from the same base commit. Each file sits under `tests/ThirdParty` at its upstream path with `src/libraries/` removed. A file that is not marked as changed is the upstream file as it was at the listed commit (line endings LF). `tests/TestSupport` re-creates a few shapes of `Microsoft.DotNet.XUnitExtensions` and `TestUtilities` on xunit v3; those files are our own code and are not listed.
+
+| Our path | Upstream path | Upstream commit | Changes |
+| --- | --- | --- | --- |
+| `tests/ThirdParty/Common/src/System/IO/DelegatingStream.cs` | `src/libraries/Common/src/System/IO/DelegatingStream.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/Common/src/System/Net/StreamBuffer.cs` | `src/libraries/Common/src/System/Net/StreamBuffer.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/Common/tests/StreamConformanceTests/System/IO/StreamConformanceTests.cs` | `src/libraries/Common/tests/StreamConformanceTests/System/IO/StreamConformanceTests.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/Common/tests/System/IO/CallTrackingStream.cs` | `src/libraries/Common/tests/System/IO/CallTrackingStream.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/Common/tests/System/IO/ConnectedStreams.cs` | `src/libraries/Common/tests/System/IO/ConnectedStreams.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/Common/tests/System/Net/Configuration.Certificates.Dynamic.cs` | `src/libraries/Common/tests/System/Net/Configuration.Certificates.Dynamic.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/Common/tests/System/Net/Configuration.Certificates.cs` | `src/libraries/Common/tests/System/Net/Configuration.Certificates.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/Common/tests/System/Net/Configuration.Sockets.cs` | `src/libraries/Common/tests/System/Net/Configuration.Sockets.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/Common/tests/System/Net/Configuration.cs` | `src/libraries/Common/tests/System/Net/Configuration.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/Common/tests/System/Security/Cryptography/X509Certificates/CertificateAuthority.cs` | `src/libraries/Common/tests/System/Security/Cryptography/X509Certificates/CertificateAuthority.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/Common/tests/System/Security/Cryptography/X509Certificates/RevocationResponder.cs` | `src/libraries/Common/tests/System/Security/Cryptography/X509Certificates/RevocationResponder.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/Common/tests/System/Threading/Tasks/TaskTimeoutExtensions.cs` | `src/libraries/Common/tests/System/Threading/Tasks/TaskTimeoutExtensions.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/Common/tests/TestUtilities/System/AssertExtensions.cs` | `src/libraries/Common/tests/TestUtilities/System/AssertExtensions.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/Common/tests/TestUtilities/System/DisableParallelization.cs` | `src/libraries/Common/tests/TestUtilities/System/DisableParallelization.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/System.Net.Quic/src/Resources/Strings.resx` | `src/libraries/System.Net.Quic/src/Resources/Strings.resx` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/System.Net.Quic/src/System/Net/Quic/QuicDefaults.cs` | `src/libraries/System.Net.Quic/src/System/Net/Quic/QuicDefaults.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/System.Net.Quic/tests/FunctionalTests/MsQuicCipherSuitesPolicyTests.cs` | `src/libraries/System.Net.Quic/tests/FunctionalTests/MsQuicCipherSuitesPolicyTests.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/System.Net.Quic/tests/FunctionalTests/MsQuicInteropTests.cs` | `src/libraries/System.Net.Quic/tests/FunctionalTests/MsQuicInteropTests.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/System.Net.Quic/tests/FunctionalTests/MsQuicPlatformDetectionTests.cs` | `src/libraries/System.Net.Quic/tests/FunctionalTests/MsQuicPlatformDetectionTests.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/System.Net.Quic/tests/FunctionalTests/MsQuicTests.cs` | `src/libraries/System.Net.Quic/tests/FunctionalTests/MsQuicTests.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/System.Net.Quic/tests/FunctionalTests/QuicConnectionTests.cs` | `src/libraries/System.Net.Quic/tests/FunctionalTests/QuicConnectionTests.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/System.Net.Quic/tests/FunctionalTests/QuicListenerTests.cs` | `src/libraries/System.Net.Quic/tests/FunctionalTests/QuicListenerTests.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/System.Net.Quic/tests/FunctionalTests/QuicStreamConnectedStreamConformanceTests.cs` | `src/libraries/System.Net.Quic/tests/FunctionalTests/QuicStreamConnectedStreamConformanceTests.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/System.Net.Quic/tests/FunctionalTests/QuicStreamTests.cs` | `src/libraries/System.Net.Quic/tests/FunctionalTests/QuicStreamTests.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/System.Net.Quic/tests/FunctionalTests/QuicTestBase.cs` | `src/libraries/System.Net.Quic/tests/FunctionalTests/QuicTestBase.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | The AppContext switch name comes from `QuicLibrary.AppLocalMsQuicSwitch` (the test project's `QuicLibrary.cs`) instead of the literal `System.Net.Quic.AppLocalMsQuic` |
+| `tests/ThirdParty/System.Net.Quic/tests/FunctionalTests/QuicTestCollection.cs` | `src/libraries/System.Net.Quic/tests/FunctionalTests/QuicTestCollection.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | The four `Type.GetType("System.Net.Quic.MsQuicApi, System.Net.Quic")` calls use `QuicLibrary.MsQuicApiTypeName`, so the library under test is the one read |
+
+Not ported: `src/libraries/System.Net.Quic/tests/FunctionalTests/MsQuicRemoteExecutorTests.cs` (one theory; it needs `Microsoft.DotNet.RemoteExecutor`, which is not published on nuget.org).
+
 Licence text:
 
 ```text
@@ -115,6 +150,24 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## dotnet/runtime-assets
+
+- Project: <https://github.com/dotnet/runtime-assets>
+- Licence: MIT
+- Copyright: Copyright (c) .NET Foundation and Contributors
+- Used for: the five test certificates that `System.Net.TestData` ships to the `System.Net.Quic` tests (public test data, password published in the upstream test sources).
+- Base: commit `60aef74b20edf24857020e0b7baeab78233c1196`, the one dotnet/runtime `v11.0.0` pins for `System.Net.TestData`.
+
+| Our path | Upstream path | Upstream commit | Changes |
+| --- | --- | --- | --- |
+| `tests/ThirdParty/runtime-assets/System.Net.TestData/TestDataCertificates/testclienteku.contoso.com.pfx` | `src/System.Net.TestData/TestDataCertificates/testclienteku.contoso.com.pfx` | `60aef74b20edf24857020e0b7baeab78233c1196` | none (verbatim) |
+| `tests/ThirdParty/runtime-assets/System.Net.TestData/TestDataCertificates/testnoeku.contoso.com.pfx` | `src/System.Net.TestData/TestDataCertificates/testnoeku.contoso.com.pfx` | `60aef74b20edf24857020e0b7baeab78233c1196` | none (verbatim) |
+| `tests/ThirdParty/runtime-assets/System.Net.TestData/TestDataCertificates/testselfsignedclienteku.contoso.com.pfx` | `src/System.Net.TestData/TestDataCertificates/testselfsignedclienteku.contoso.com.pfx` | `60aef74b20edf24857020e0b7baeab78233c1196` | none (verbatim) |
+| `tests/ThirdParty/runtime-assets/System.Net.TestData/TestDataCertificates/testselfsignedservereku.contoso.com.pfx` | `src/System.Net.TestData/TestDataCertificates/testselfsignedservereku.contoso.com.pfx` | `60aef74b20edf24857020e0b7baeab78233c1196` | none (verbatim) |
+| `tests/ThirdParty/runtime-assets/System.Net.TestData/TestDataCertificates/testservereku.contoso.com.pfx` | `src/System.Net.TestData/TestDataCertificates/testservereku.contoso.com.pfx` | `60aef74b20edf24857020e0b7baeab78233c1196` | none (verbatim) |
+
+The licence text is the same MIT text as for dotnet/runtime above.
 
 ## microsoft/msquic
 

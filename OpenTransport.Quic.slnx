@@ -5,5 +5,8 @@
   <Folder Name="/tests/">
     <Project Path="tests/AotSmoke/AotSmoke.csproj" />
     <Project Path="tests/OpenTransport.Quic.Tests/OpenTransport.Quic.Tests.csproj" />
+    <Project Path="tests/OpenTransport.Quic.HostNameTests/OpenTransport.Quic.HostNameTests.csproj" />
+    <Project Path="tests/OpenTransport.Quic.FunctionalTests/OpenTransport.Quic.FunctionalTests.csproj" />
+    <Project Path="tests/OpenTransport.Quic.DifferentialTests/OpenTransport.Quic.DifferentialTests.csproj" />
   </Folder>
 </Solution>
