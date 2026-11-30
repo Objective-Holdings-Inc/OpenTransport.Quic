@@ -181,11 +181,11 @@ The licence text is the same MIT text as for dotnet/runtime above.
 Binaries redistributed in `OpenTransport.Quic.Native` (pins and checks: `eng/msquic.json`,
 `Scripts/FetchNative.cs`):
 
-| Asset in the package | Source | SHA-256 | Changes |
+| Platform | Asset in the package and source | SHA-256 | Changes |
 | --- | --- | --- | --- |
-| `runtimes/win-x64/native/msquic.dll` | `build/native/bin/x64/msquic.dll` in Microsoft's `Microsoft.Native.Quic.MsQuic.Schannel` 2.6.4 package (nuget.org, MIT, signed by Microsoft) | `4981d35df47a8f4fa74bad37845688a959a193cbde24f8b59fe745a7523a0273` | none (byte for byte; the Authenticode signature stays valid) |
-| `runtimes/win-arm64/native/msquic.dll` | `build/native/bin/arm64/msquic.dll` in the same package | `3321611db4637c74b241414c945a3d6b02e9d42a3f8df20cf6fdfd0bf8307f44` | none (byte for byte; the Authenticode signature stays valid) |
-| `runtimes/osx-arm64/native/libmsquic.dylib` | our own build of msquic `v2.6.4` with the quictls fork linked statically (see the quictls section) | `83bf6bcf259ee9972459b62fe6f1f6f60f662a6cba325f84e81c73ebcbc78b6b` | install name set to `@rpath/libmsquic.dylib`, ad-hoc signed |
+| win-x64 | `runtimes/win-x64/native/msquic.dll` from `build/native/bin/x64/msquic.dll` in Microsoft's `Microsoft.Native.Quic.MsQuic.Schannel` 2.6.4 package (nuget.org, MIT, signed by Microsoft) | `4981d35df47a8f4fa74bad37845688a959a193cbde24f8b59fe745a7523a0273` | none (byte for byte; the Authenticode signature stays valid) |
+| win-arm64 | `runtimes/win-arm64/native/msquic.dll` from `build/native/bin/arm64/msquic.dll` in the same package | `3321611db4637c74b241414c945a3d6b02e9d42a3f8df20cf6fdfd0bf8307f44` | none (byte for byte; the Authenticode signature stays valid) |
+| osx-arm64 | `runtimes/osx-arm64/native/libmsquic.dylib`, our own build of msquic `v2.6.4` with the quictls fork linked statically (see the quictls section) | `83bf6bcf259ee9972459b62fe6f1f6f60f662a6cba325f84e81c73ebcbc78b6b` | install name set to `@rpath/libmsquic.dylib`, ad-hoc signed |
 
 | Our path or asset | Upstream path | Upstream commit | Changes |
 | --- | --- | --- | --- |
