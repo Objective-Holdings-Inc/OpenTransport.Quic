@@ -1,0 +1,93 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Content-only package: msquic native libraries as runtimes/<rid>/native assets, no managed code.
+    The libraries are not built here. Scripts/FetchNative.cs verifies them against eng/msquic.json and stages
+    them under artifacts/native/<rid>/; this project packs what is staged (docs/design/native-build-and-packaging.md).
+      win-x64, win-arm64   required to pack (Microsoft's signed msquic.dll, unmodified)
+      osx-arm64            required to pack only with -p:RequireMacOsAsset=true (a release); otherwise it is
+                           packed when staged and reported by a message when it is not
+    Linux uses the system libmsquic and ships nothing.
+  -->
+  <PropertyGroup>
+    <RootNamespace>OpenTransport.Quic.Native</RootNamespace>
+    <AssemblyName>OpenTransport.Quic.Native</AssemblyName>
+    <Description>Native msquic libraries for OpenTransport.Quic: Microsoft's signed msquic.dll for Windows (x64, arm64) and a self-contained build for macOS (arm64).</Description>
+    <PackageTags>quic;msquic;native</PackageTags>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <!-- Nothing here has a target framework: no dependency group (otherwise NU5128 asks for a lib/ or ref/ folder). -->
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- CS2008 (no source files) is the only warning a package without code cannot avoid. -->
+    <NoWarn>$(NoWarn);CS2008</NoWarn>
+    <RequireMacOsAsset Condition="'$(RequireMacOsAsset)' == ''">false</RequireMacOsAsset>
+    <StagedNativeDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', 'artifacts', 'native'))</StagedNativeDirectory>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- What the package contains: every RID that is staged. -->
+    <None
+      Include="$(StagedNativeDirectory)win-x64/msquic.dll"
+      Pack="true"
+      PackagePath="runtimes/win-x64/native/"
+      Condition="Exists('$(StagedNativeDirectory)win-x64/msquic.dll')"
+    />
+    <None
+      Include="$(StagedNativeDirectory)win-arm64/msquic.dll"
+      Pack="true"
+      PackagePath="runtimes/win-arm64/native/"
+      Condition="Exists('$(StagedNativeDirectory)win-arm64/msquic.dll')"
+    />
+    <None
+      Include="$(StagedNativeDirectory)osx-arm64/libmsquic.dylib"
+      Pack="true"
+      PackagePath="runtimes/osx-arm64/native/"
+      Condition="Exists('$(StagedNativeDirectory)osx-arm64/libmsquic.dylib')"
+    />
+    <None Include="../../LICENSE" Pack="true" PackagePath="" />
+    <None Include="../../THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <!-- In-repo consumers (tests, AotSmoke) take this project through ProjectReference chains, which carry neither the
+         runtimes/ assets the way the package does nor the consumer's RuntimeIdentifier (the SDK does not pass it to RID-agnostic
+         libraries). The library for the host's RID is copied next to the consumer instead, which is where a RID-specific
+         restore of the package puts it. Building for another RID than the host's (a cross-publish) also needs
+         -p:NativeBuildRid=<rid>. -->
+    <NativeBuildRid Condition="'$(NativeBuildRid)' == ''"
+      >$(NETCoreSdkPortableRuntimeIdentifier)</NativeBuildRid>
+  </PropertyGroup>
+  <ItemGroup>
+    <None
+      Include="$(StagedNativeDirectory)$(NativeBuildRid)/msquic.dll"
+      Link="msquic.dll"
+      Pack="false"
+      CopyToOutputDirectory="PreserveNewest"
+      CopyToPublishDirectory="PreserveNewest"
+      Condition="$(NativeBuildRid.StartsWith('win-')) And Exists('$(StagedNativeDirectory)$(NativeBuildRid)/msquic.dll')"
+    />
+    <None
+      Include="$(StagedNativeDirectory)$(NativeBuildRid)/libmsquic.dylib"
+      Link="libmsquic.dylib"
+      Pack="false"
+      CopyToOutputDirectory="PreserveNewest"
+      CopyToPublishDirectory="PreserveNewest"
+      Condition="$(NativeBuildRid.StartsWith('osx-')) And Exists('$(StagedNativeDirectory)$(NativeBuildRid)/libmsquic.dylib')"
+    />
+  </ItemGroup>
+
+  <Target Name="RequireStagedNativeAssets" BeforeTargets="GenerateNuspec">
+    <Error
+      Condition="!Exists('$(StagedNativeDirectory)win-x64/msquic.dll') Or !Exists('$(StagedNativeDirectory)win-arm64/msquic.dll')"
+      Text="OpenTransport.Quic.Native: the Windows msquic.dll files are not staged under $(StagedNativeDirectory). Run 'dotnet Scripts/FetchNative.cs' first."
+    />
+    <Error
+      Condition="'$(RequireMacOsAsset)' == 'true' And !Exists('$(StagedNativeDirectory)osx-arm64/libmsquic.dylib')"
+      Text="OpenTransport.Quic.Native: RequireMacOsAsset is true but libmsquic.dylib is not staged under $(StagedNativeDirectory). Run 'dotnet Scripts/FetchNative.cs --osx-dylib &lt;path to the macOS build&gt;' first."
+    />
+    <Message
+      Condition="'$(RequireMacOsAsset)' != 'true' And !Exists('$(StagedNativeDirectory)osx-arm64/libmsquic.dylib')"
+      Importance="high"
+      Text="OpenTransport.Quic.Native: no macOS library is staged; this package will carry no runtimes/osx-arm64 asset."
+    />
+  </Target>
+</Project>

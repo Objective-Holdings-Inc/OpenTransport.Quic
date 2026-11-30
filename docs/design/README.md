@@ -77,11 +77,9 @@ These need the owner or the orchestrator; each document repeats the context.
 
 1. **Receive model for datagrams**: pull `ReceiveDatagramAsync` with a bounded queue
    (recommended, no user code on the msquic thread) or a synchronous callback on the options. [datagram-api.md](datagram-api.md) § 4.
-2. **Windows msquic source**: load the `msquic.dll` that ships next to `System.Net.Quic.dll` in
-   the shared framework (one copy per process, version tied to .NET servicing) or ship Microsoft's
-   signed `Microsoft.Native.Quic.MsQuic.Schannel` package in our native package (our pin, but two
-   copies if the process also uses `System.Net.Quic`). Recommended: the shared-framework copy.
-   [native-build-and-packaging.md](native-build-and-packaging.md) § 2.
+2. **Windows msquic source**: decided, see "Decisions taken" below (changed 2026-12-01: Microsoft's signed
+   package, repackaged unmodified in `OpenTransport.Quic.Native`).
+   [native-build-and-packaging.md](native-build-and-packaging.md) § 2a.
 3. **Linux msquic source**: depend on the system package (recommended, matches `System.Net.Quic`)
    or bundle our own build (needed only if the OpenSSL 4 gap, runtime#137461, bites before
    msquic ships a fix).
@@ -101,7 +99,9 @@ These need the owner or the orchestrator; each document repeats the context.
 Reversible; each can be reopened by the owner.
 
 1. Datagram receive: pull with a bounded queue.
-2. Windows msquic: REVERSED 2026-12-01 after the Windows run (a Native AOT or self-contained app has no shared framework, so AotSmoke failed with 'msquic could not be loaded'): we repackage Microsoft's signed MIT `Microsoft.Native.Quic.MsQuic.Schannel` 2.6.4 binaries unmodified as `runtimes/win-*/native` of `OpenTransport.Quic.Native`; the loader probes the application directory first, then the framework directory.
+2. Windows msquic: Microsoft's signed `Microsoft.Native.Quic.MsQuic.Schannel` 2.6.4, repackaged unmodified in
+   `OpenTransport.Quic.Native` (changed 2026-12-01, owner thread; first taken as the shared-framework
+   copy). The framework copy remains the loader's fallback. See [native-build-and-packaging.md](native-build-and-packaging.md) § 2a.
 3. Linux msquic: the system package, as `System.Net.Quic` does.
 4. AppContext switches: our own `OpenTransport.Quic.*` names.
 5. Tests: keep xunit for the ported upstream functional suite (a separate project, so a

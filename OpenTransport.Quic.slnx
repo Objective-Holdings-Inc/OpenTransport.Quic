@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/OpenTransport.Quic/OpenTransport.Quic.csproj" />
+    <Project Path="src/OpenTransport.Quic.Native/OpenTransport.Quic.Native.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/AotSmoke/AotSmoke.csproj" />
