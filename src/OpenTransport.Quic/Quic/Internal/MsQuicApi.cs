@@ -14,7 +14,7 @@ using static Microsoft.Quic.MsQuic;
 using Microsoft.Win32;
 #endif
 
-namespace System.Net.Quic;
+namespace OpenTransport.Quic;
 
 internal sealed unsafe partial class MsQuicApi
 {

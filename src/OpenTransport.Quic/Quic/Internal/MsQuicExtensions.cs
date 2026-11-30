@@ -2,7 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
-using System.Net.Quic;
+using OpenTransport.Quic;
 
 namespace Microsoft.Quic;
 

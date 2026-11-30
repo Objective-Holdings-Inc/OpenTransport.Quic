@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace System.Net.Quic;
+namespace OpenTransport.Quic;
 
 // Boilerplate implementation of Stream methods.
 public partial class QuicStream : Stream

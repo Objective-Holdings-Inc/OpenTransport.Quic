@@ -12,7 +12,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using Microsoft.Quic;
 
-namespace System.Net.Quic;
+namespace OpenTransport.Quic;
 
 internal static partial class MsQuicConfiguration
 {

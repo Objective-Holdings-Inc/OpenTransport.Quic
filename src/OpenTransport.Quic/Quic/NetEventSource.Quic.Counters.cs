@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.Tracing;
 using System.Diagnostics.Metrics;
-using System.Net.Quic;
+using OpenTransport.Quic;
 
 using Microsoft.Quic;
 using static Microsoft.Quic.MsQuic;
@@ -14,7 +14,7 @@ namespace System.Net
 {
     internal sealed partial class NetEventSource
     {
-        private static readonly Meter s_meter = new Meter("Private.InternalDiagnostics.System.Net.Quic.MsQuic");
+        private static readonly Meter s_meter = new Meter("Private.InternalDiagnostics.OpenTransport.Quic.MsQuic");
         private static long s_countersLastFetched;
         private static readonly long[] s_counters = new long[(int)QUIC_PERFORMANCE_COUNTERS.MAX];
         public static readonly ObservableCounter<long> s_CONN_CREATED = s_meter.CreateObservableCounter<long>(

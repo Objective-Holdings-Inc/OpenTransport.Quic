@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using Microsoft.Quic;
 
-namespace System.Net.Quic;
+namespace OpenTransport.Quic;
 
 internal unsafe class MsQuicSafeHandle : SafeHandle
 {

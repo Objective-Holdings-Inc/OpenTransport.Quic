@@ -5,9 +5,9 @@ using System.Collections.Generic;
 using System.Net.Security;
 using System.Threading;
 using System.Threading.Tasks;
-using static System.Net.Quic.ThrowHelper;
+using static OpenTransport.Quic.ThrowHelper;
 
-namespace System.Net.Quic;
+namespace OpenTransport.Quic;
 
 /// <summary>
 /// Options to provide to the <see cref="QuicListener"/>.

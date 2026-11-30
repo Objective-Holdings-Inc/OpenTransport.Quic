@@ -3,7 +3,7 @@
 
 using Microsoft.Quic;
 
-namespace System.Net.Quic;
+namespace OpenTransport.Quic;
 
 internal struct ReceiveBuffers
 {

@@ -11,14 +11,14 @@ namespace System
         internal static bool DisableConfigurationCache
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => GetCachedSwitchValue("System.Net.Quic.DisableConfigurationCache", "DOTNET_SYSTEM_NET_QUIC_DISABLE_CONFIGURATION_CACHE", ref s_disableConfigurationCache);
+            get => GetCachedSwitchValue("OpenTransport.Quic.DisableConfigurationCache", "OPENTRANSPORT_QUIC_DISABLE_CONFIGURATION_CACHE", ref s_disableConfigurationCache);
         }
 
         private static int s_appLocalMsQuic;
         internal static bool AppLocalMsQuic
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => GetCachedSwitchValue("System.Net.Quic.AppLocalMsQuic", ref s_appLocalMsQuic);
+            get => GetCachedSwitchValue("OpenTransport.Quic.AppLocalMsQuic", ref s_appLocalMsQuic);
         }
     }
 }

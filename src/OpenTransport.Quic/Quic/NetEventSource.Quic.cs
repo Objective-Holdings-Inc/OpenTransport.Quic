@@ -2,11 +2,11 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Diagnostics.Tracing;
-using System.Net.Quic;
+using OpenTransport.Quic;
 
 namespace System.Net
 {
-    [EventSource(Name = "Private.InternalDiagnostics.System.Net.Quic")]
+    [EventSource(Name = "Private.InternalDiagnostics.OpenTransport.Quic")]
     internal sealed partial class NetEventSource
     {
         static partial void AdditionalCustomizedToString(object value, ref string? result)

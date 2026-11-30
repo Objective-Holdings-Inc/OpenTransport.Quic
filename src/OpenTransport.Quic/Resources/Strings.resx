@@ -136,7 +136,7 @@
     <value>Stream aborted by peer ({0}).</value>
   </data>
   <data name="SystemNetQuic_PlatformNotSupported" xml:space="preserve">
-    <value>System.Net.Quic is not supported on this platform: {0} For more information see: https://learn.microsoft.com/dotnet/fundamentals/networking/quic/quic-overview#platform-dependencies</value>
+    <value>OpenTransport.Quic is not supported on this platform: {0} For more information see: https://learn.microsoft.com/dotnet/fundamentals/networking/quic/quic-overview#platform-dependencies</value>
   </data>
   <data name="net_quic_writing_notallowed" xml:space="preserve">
     <value>Writing is not allowed on stream.</value>
@@ -178,7 +178,7 @@
     <value>Connection handshake was canceled due to the configured timeout of {0} seconds elapsing.</value>
   </data>
   <data name="net_quic_ssl_option" xml:space="preserve">
-    <value>'{0}' is not supported by System.Net.Quic.</value>
+    <value>'{0}' is not supported by OpenTransport.Quic.</value>
   </data>
   <data name="net_quic_cert_custom_validation" xml:space="preserve">
     <value>The remote certificate was rejected by the provided RemoteCertificateValidationCallback.</value>

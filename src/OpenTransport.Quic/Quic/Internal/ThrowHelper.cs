@@ -11,7 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using static Microsoft.Quic.MsQuic;
 
-namespace System.Net.Quic;
+namespace OpenTransport.Quic;
 
 internal static class ThrowHelper
 {

@@ -8,7 +8,7 @@ using System.Text;
 using Microsoft.Quic;
 using static Microsoft.Quic.MsQuic;
 
-namespace System.Net.Quic;
+namespace OpenTransport.Quic;
 
 internal sealed class MsQuicTlsSecret : IDisposable
 {

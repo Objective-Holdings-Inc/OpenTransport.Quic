@@ -3,7 +3,7 @@
 
 using System.IO;
 
-namespace System.Net.Quic;
+namespace OpenTransport.Quic;
 
 /// <summary>
 /// The exception that is thrown when a QUIC error occurs.

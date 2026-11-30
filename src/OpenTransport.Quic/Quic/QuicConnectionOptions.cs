@@ -4,9 +4,9 @@
 using System.Net.Security;
 using System.Runtime.CompilerServices;
 using System.Threading;
-using static System.Net.Quic.ThrowHelper;
+using static OpenTransport.Quic.ThrowHelper;
 
-namespace System.Net.Quic;
+namespace OpenTransport.Quic;
 
 /// <summary>
 /// Collection of receive window sizes for <see cref="QuicConnection"/> as a whole and for individual <see cref="QuicStream"/> types.

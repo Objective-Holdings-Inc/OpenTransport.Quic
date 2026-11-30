@@ -9,7 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Threading.Tasks.Sources;
 
-namespace System.Net.Quic;
+namespace OpenTransport.Quic;
 
 internal sealed class ResettableValueTaskSource : IValueTaskSource
 {

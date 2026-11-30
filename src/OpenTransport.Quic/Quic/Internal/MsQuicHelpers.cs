@@ -8,7 +8,7 @@ using System.Runtime.InteropServices;
 using Microsoft.Quic;
 using static Microsoft.Quic.MsQuic;
 
-namespace System.Net.Quic;
+namespace OpenTransport.Quic;
 
 internal static class MsQuicHelpers
 {
