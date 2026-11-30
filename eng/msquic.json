@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "msquic": {
+    "version": "2.6.4",
+    "tag": "v2.6.4",
+    "commit": "4504c53564948c8075d6854a08c77e574c5cd3f9"
+  },
+  "windows": {
+    "package": {
+      "id": "Microsoft.Native.Quic.MsQuic.Schannel",
+      "version": "2.6.4",
+      "nuspecVersion": "2.6.4+163530150",
+      "url": "https://api.nuget.org/v3-flatcontainer/microsoft.native.quic.msquic.schannel/2.6.4/microsoft.native.quic.msquic.schannel.2.6.4.nupkg",
+      "sha256": "fd0dbcb39bb2069ec31d790a7fa0c1eb4866a3d766aa3752bfde6ccebb778842",
+      "authorCertificateSha256": "9A1B131BEE0605433056A4EA3815478A8E177961A968C6C0027C1093D1FEB630",
+      "license": "MIT"
+    },
+    "files": {
+      "win-x64": {
+        "entry": "build/native/bin/x64/msquic.dll",
+        "sha256": "4981d35df47a8f4fa74bad37845688a959a193cbde24f8b59fe745a7523a0273",
+        "fileVersion": "2.6.4.163525984",
+        "machine": "x64"
+      },
+      "win-arm64": {
+        "entry": "build/native/bin/arm64/msquic.dll",
+        "sha256": "3321611db4637c74b241414c945a3d6b02e9d42a3f8df20cf6fdfd0bf8307f44",
+        "fileVersion": "2.6.4.163525984",
+        "machine": "arm64"
+      }
+    }
+  },
+  "macos": {
+    "quictlsCommit": "ff36838bb69801cad56823159a036977bcbe5c75",
+    "tls": "quictls",
+    "signing": "adhoc",
+    "files": {
+      "osx-arm64": {
+        "sha256": "83bf6bcf259ee9972459b62fe6f1f6f60f662a6cba325f84e81c73ebcbc78b6b",
+        "size": 3520944
+      }
+    }
+  }
+}
