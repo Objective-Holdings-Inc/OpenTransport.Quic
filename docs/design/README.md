@@ -73,8 +73,8 @@ Every statement about upstream code is pinned to one of these refs.
 
 These need the owner or the orchestrator; each document repeats the context.
 
-1. **Receive model for datagrams**: synchronous callback on the options (recommended, zero copy)
-   or a pull `ReceiveDatagramAsync` with a bounded queue. [datagram-api.md](datagram-api.md) § 4.
+1. **Receive model for datagrams**: pull `ReceiveDatagramAsync` with a bounded queue
+   (recommended, no user code on the msquic thread) or a synchronous callback on the options. [datagram-api.md](datagram-api.md) § 4.
 2. **Windows msquic source**: load the `msquic.dll` that ships next to `System.Net.Quic.dll` in
    the shared framework (one copy per process, version tied to .NET servicing) or ship Microsoft's
    signed `Microsoft.Native.Quic.MsQuic.Schannel` package in our native package (our pin, but two
@@ -93,3 +93,17 @@ These need the owner or the orchestrator; each document repeats the context.
    style edits.
 7. **macOS signing**: whether the `osx-*` dylib is codesigned with a Developer ID by us (needs an
    Apple account and a secret) or left ad-hoc signed for apps to sign at their own build.
+
+## Decisions taken (owner thread, 2026-11-30)
+
+Reversible; each can be reopened by the owner.
+
+1. Datagram receive: pull with a bounded queue.
+2. Windows msquic: the copy that ships with the .NET shared framework.
+3. Linux msquic: the system package, as `System.Net.Quic` does.
+4. AppContext switches: our own `OpenTransport.Quic.*` names.
+5. Tests: keep xunit for the ported upstream functional suite (a separate project, so a
+   contribution stays easy) and TUnit for our own tests.
+6. `.editorconfig`: copy dotnet/runtime's whole file with attribution.
+7. macOS signing: ad-hoc signed for now; the Apple Developer ID question goes to James before
+   the first beta.
