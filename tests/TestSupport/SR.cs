@@ -6,9 +6,13 @@ using System.Resources;
 
 internal static class SR
 {
-    private static readonly ResourceManager s_resources = new("System.Net.Quic.Tests.Strings", typeof(SR).Assembly);
+    private static readonly ResourceManager s_resources = new(
+        "System.Net.Quic.Tests.Strings",
+        typeof(SR).Assembly
+    );
 
-    internal static string net_quic_handshake_timeout => s_resources.GetString(nameof(net_quic_handshake_timeout), CultureInfo.CurrentUICulture)!;
+    internal static string net_quic_handshake_timeout =>
+        s_resources.GetString(nameof(net_quic_handshake_timeout), CultureInfo.CurrentUICulture)!;
 
     internal static string Format(string resourceFormat, params object[] args) =>
         string.Format(CultureInfo.CurrentCulture, resourceFormat, args);

@@ -109,21 +109,21 @@ public unsafe class QuicTestCollection : ICollectionFixture<QuicTestCollection>,
 
     private static Version GetMsQuicVersion()
     {
-        Type msQuicApiType = Type.GetType("System.Net.Quic.MsQuicApi, System.Net.Quic");
+        Type msQuicApiType = Type.GetType(QuicLibrary.MsQuicApiTypeName);
 
         return (Version)msQuicApiType.GetProperty("Version", BindingFlags.NonPublic | BindingFlags.Static).GetGetMethod(true).Invoke(null, Array.Empty<object?>());
     }
 
     private static string? GetMsQuicLibraryVersion()
     {
-        Type msQuicApiType = Type.GetType("System.Net.Quic.MsQuicApi, System.Net.Quic");
+        Type msQuicApiType = Type.GetType(QuicLibrary.MsQuicApiTypeName);
 
         return (string)msQuicApiType.GetProperty("MsQuicLibraryVersion", BindingFlags.NonPublic | BindingFlags.Static).GetGetMethod(true).Invoke(null, Array.Empty<object?>());
     }
 
     internal static bool IsUsingSchannelBackend()
     {
-        Type msQuicApiType = Type.GetType("System.Net.Quic.MsQuicApi, System.Net.Quic");
+        Type msQuicApiType = Type.GetType(QuicLibrary.MsQuicApiTypeName);
 
         return (bool)msQuicApiType.GetProperty("UsesSChannelBackend", BindingFlags.NonPublic | BindingFlags.Static).GetGetMethod(true).Invoke(null, Array.Empty<object?>());
     }
@@ -172,7 +172,7 @@ public unsafe class QuicTestCollection : ICollectionFixture<QuicTestCollection>,
 
     private static QUIC_API_TABLE* GetApiTable()
     {
-        Type msQuicApiType = Type.GetType("System.Net.Quic.MsQuicApi, System.Net.Quic");
+        Type msQuicApiType = Type.GetType(QuicLibrary.MsQuicApiTypeName);
         object msQuicApiInstance = msQuicApiType.GetProperty("Api", BindingFlags.NonPublic | BindingFlags.Static).GetGetMethod(true).Invoke(null, Array.Empty<object?>());
         return (QUIC_API_TABLE*)Pointer.Unbox(msQuicApiType.GetProperty("ApiTable").GetGetMethod().Invoke(msQuicApiInstance, Array.Empty<object?>()));
     }

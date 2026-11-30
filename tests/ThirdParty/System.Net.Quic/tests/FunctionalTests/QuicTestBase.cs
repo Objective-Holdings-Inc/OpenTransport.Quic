@@ -52,7 +52,7 @@ namespace System.Net.Quic.Tests
             // This has to happen here in order to be called before QuicTestBase.IsSupported
             if (PlatformDetection.IsWindows10OrLater && !QuicTestCollection.IsWindowsVersionWithSchannelSupport())
             {
-                AppContext.SetSwitch("System.Net.Quic.AppLocalMsQuic", true);
+                AppContext.SetSwitch(QuicLibrary.AppLocalMsQuicSwitch, true);
             }
         }
 

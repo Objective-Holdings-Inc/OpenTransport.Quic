@@ -39,22 +39,46 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(PortedTests)*.cs" LinkBase="System.Net.Quic/tests/FunctionalTests" />
-    <Compile Include="$(CommonTests)System/IO/ConnectedStreams.cs" LinkBase="Common/tests/System/IO" />
-    <Compile Include="$(CommonTests)System/IO/CallTrackingStream.cs" LinkBase="Common/tests/System/IO" />
-    <Compile Include="$(CommonTests)StreamConformanceTests/System/IO/StreamConformanceTests.cs" LinkBase="Common/tests/StreamConformanceTests/System/IO" />
+    <Compile
+      Include="$(CommonTests)System/IO/ConnectedStreams.cs"
+      LinkBase="Common/tests/System/IO"
+    />
+    <Compile
+      Include="$(CommonTests)System/IO/CallTrackingStream.cs"
+      LinkBase="Common/tests/System/IO"
+    />
+    <Compile
+      Include="$(CommonTests)StreamConformanceTests/System/IO/StreamConformanceTests.cs"
+      LinkBase="Common/tests/StreamConformanceTests/System/IO"
+    />
     <Compile Include="$(CommonTests)System/Net/*.cs" LinkBase="Common/tests/System/Net" />
-    <Compile Include="$(CommonTests)System/Security/Cryptography/X509Certificates/*.cs" LinkBase="Common/tests/System/Security/Cryptography/X509Certificates" />
-    <Compile Include="$(CommonTests)System/Threading/Tasks/TaskTimeoutExtensions.cs" LinkBase="Common/tests/System/Threading/Tasks" />
-    <Compile Include="$(CommonTests)TestUtilities/System/*.cs" LinkBase="Common/tests/TestUtilities/System" />
+    <Compile
+      Include="$(CommonTests)System/Security/Cryptography/X509Certificates/*.cs"
+      LinkBase="Common/tests/System/Security/Cryptography/X509Certificates"
+    />
+    <Compile
+      Include="$(CommonTests)System/Threading/Tasks/TaskTimeoutExtensions.cs"
+      LinkBase="Common/tests/System/Threading/Tasks"
+    />
+    <Compile
+      Include="$(CommonTests)TestUtilities/System/*.cs"
+      LinkBase="Common/tests/TestUtilities/System"
+    />
     <Compile Include="$(CommonSrc)System/IO/DelegatingStream.cs" LinkBase="Common/src/System/IO" />
     <Compile Include="$(CommonSrc)System/Net/StreamBuffer.cs" LinkBase="Common/src/System/Net" />
     <!-- Production sources the upstream project also compiles into its test assembly (it has no InternalsVisibleTo). -->
     <Compile Include="$(OurSrc)Common/System/Net/ArrayBuffer.cs" LinkBase="ProductionCode" />
     <Compile Include="$(OurSrc)Common/System/Net/MultiArrayBuffer.cs" LinkBase="ProductionCode" />
-    <Compile Include="$(OurSrc)Common/System/Net/Security/TlsAlertMessage.cs" LinkBase="ProductionCode" />
+    <Compile
+      Include="$(OurSrc)Common/System/Net/Security/TlsAlertMessage.cs"
+      LinkBase="ProductionCode"
+    />
     <Compile Include="$(OurSrc)Quic/Interop/*.cs" LinkBase="ProductionCode/Interop" />
     <Compile Include="$(MSBuildThisFileDirectory)TestSupport/*.cs" LinkBase="TestSupport" />
-    <None Include="$(MSBuildThisFileDirectory)ThirdParty/runtime-assets/System.Net.TestData/TestDataCertificates/*.pfx"
-          Link="TestDataCertificates/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None
+      Include="$(MSBuildThisFileDirectory)ThirdParty/runtime-assets/System.Net.TestData/TestDataCertificates/*.pfx"
+      Link="TestDataCertificates/%(Filename)%(Extension)"
+      CopyToOutputDirectory="PreserveNewest"
+    />
   </ItemGroup>
 </Project>

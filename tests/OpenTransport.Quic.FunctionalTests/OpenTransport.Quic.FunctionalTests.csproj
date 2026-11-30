@@ -5,8 +5,14 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/OpenTransport.Quic/OpenTransport.Quic.csproj" />
-    <Compile Include="../../src/OpenTransport.Quic/Quic/QuicDefaults.cs" Link="ProductionCode/QuicDefaults.cs" />
-    <EmbeddedResource Include="../../src/OpenTransport.Quic/Resources/Strings.resx" Link="Strings.resx" />
+    <Compile
+      Include="../../src/OpenTransport.Quic/Quic/QuicDefaults.cs"
+      Link="ProductionCode/QuicDefaults.cs"
+    />
+    <EmbeddedResource
+      Include="../../src/OpenTransport.Quic/Resources/Strings.resx"
+      Link="Strings.resx"
+    />
   </ItemGroup>
   <!--
     The suite's namespace is System.Net.Quic.Tests, so a QuicConnection written in it binds to a type of the namespace

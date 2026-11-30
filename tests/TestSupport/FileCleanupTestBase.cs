@@ -9,7 +9,10 @@ public abstract class FileCleanupTestBase : IDisposable
 {
     protected FileCleanupTestBase()
     {
-        TestDirectory = Path.Combine(Path.GetTempPath(), "#" + GetType().Name + "_" + Path.GetRandomFileName());
+        TestDirectory = Path.Combine(
+            Path.GetTempPath(),
+            "#" + GetType().Name + "_" + Path.GetRandomFileName()
+        );
         Directory.CreateDirectory(TestDirectory);
     }
 

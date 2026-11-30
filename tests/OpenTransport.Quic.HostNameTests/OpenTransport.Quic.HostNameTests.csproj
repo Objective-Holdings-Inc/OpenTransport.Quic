@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Runs one table of certificate names against both libraries in one process: OpenTransport.Quic (the Linux host-name
+    check is our rewrite on X509Certificate2.MatchesHostname) and the framework's System.Net.Quic (OpenSSL's check).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>OpenTransport.Quic.HostNameTests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="TUnit" Version="1.90.0" />
+    <ProjectReference Include="../../src/OpenTransport.Quic/OpenTransport.Quic.csproj" />
+  </ItemGroup>
+</Project>

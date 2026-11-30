@@ -9,14 +9,10 @@ using Xunit.Sdk;
 using Xunit.v3;
 
 // The upstream files say `using Xunit.Abstractions;`; ITestOutputHelper lives in Xunit in xunit v3.
-namespace Xunit.Abstractions
-{
-}
+namespace Xunit.Abstractions { }
 
 // The upstream files say `using TestUtilities;` for the TestEventListener and test orderers this suite does not use.
-namespace TestUtilities
-{
-}
+namespace TestUtilities { }
 
 namespace Microsoft.DotNet.XUnitExtensions
 {
@@ -54,7 +50,21 @@ namespace Xunit
         LinuxBionic = 4096,
         Wasi = 8192,
         AnyUnix = Any & ~Windows,
-        Any = Windows | Linux | OSX | FreeBSD | NetBSD | illumos | Solaris | iOS | tvOS | Android | Browser | MacCatalyst | LinuxBionic | Wasi,
+        Any =
+            Windows
+            | Linux
+            | OSX
+            | FreeBSD
+            | NetBSD
+            | illumos
+            | Solaris
+            | iOS
+            | tvOS
+            | Android
+            | Browser
+            | MacCatalyst
+            | LinuxBionic
+            | Wasi,
     }
 
     internal static class TestPlatformsExtensions
@@ -90,7 +100,11 @@ namespace Xunit
 
         internal static bool Evaluate(Type conditionType, string memberName)
         {
-            const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.FlattenHierarchy;
+            const BindingFlags Flags =
+                BindingFlags.Public
+                | BindingFlags.NonPublic
+                | BindingFlags.Static
+                | BindingFlags.FlattenHierarchy;
             PropertyInfo? property = conditionType.GetProperty(memberName, Flags);
             if (property is not null)
             {
@@ -103,7 +117,9 @@ namespace Xunit
             }
             FieldInfo field =
                 conditionType.GetField(memberName, Flags)
-                ?? throw new InvalidOperationException($"{conditionType.Name} has no static bool member {memberName}.");
+                ?? throw new InvalidOperationException(
+                    $"{conditionType.Name} has no static bool member {memberName}."
+                );
             return (bool)field.GetValue(null)!;
         }
     }
@@ -112,10 +128,7 @@ namespace Xunit
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
     public sealed class ConditionalFactAttribute : FactAttribute
     {
-        public ConditionalFactAttribute(
-            Type conditionType,
-            params string[] conditionMemberNames
-        )
+        public ConditionalFactAttribute(Type conditionType, params string[] conditionMemberNames)
             : this(null, -1, conditionType, conditionMemberNames) { }
 
         public ConditionalFactAttribute(
@@ -150,10 +163,7 @@ namespace Xunit
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
     public sealed class ConditionalTheoryAttribute : TheoryAttribute
     {
-        public ConditionalTheoryAttribute(
-            Type conditionType,
-            params string[] conditionMemberNames
-        )
+        public ConditionalTheoryAttribute(Type conditionType, params string[] conditionMemberNames)
             : this(null, -1, conditionType, conditionMemberNames) { }
 
         public ConditionalTheoryAttribute(
@@ -265,7 +275,11 @@ namespace Xunit
             _conditionMemberNames = [];
         }
 
-        public ActiveIssueAttribute(string issue, Type conditionType, params string[] conditionMemberNames)
+        public ActiveIssueAttribute(
+            string issue,
+            Type conditionType,
+            params string[] conditionMemberNames
+        )
         {
             _issue = issue;
             _platforms = TestPlatforms.Any;
@@ -283,10 +297,9 @@ namespace Xunit
 
         public override void Before(MethodInfo methodUnderTest, IXunitTest test)
         {
-            bool skip =
-                _conditionType is null
-                    ? _platforms.IsCurrent()
-                    : _conditionMemberNames.All(name => TestCondition.Evaluate(_conditionType, name));
+            bool skip = _conditionType is null
+                ? _platforms.IsCurrent()
+                : _conditionMemberNames.All(name => TestCondition.Evaluate(_conditionType, name));
             Assert.SkipWhen(skip, $"Active issue {_issue}");
         }
     }
@@ -295,7 +308,10 @@ namespace Xunit
     [AttributeUsage(AttributeTargets.Method | AttributeTargets.Class, AllowMultiple = false)]
     public sealed class OuterLoopAttribute : Attribute, ITraitAttribute
     {
-        public OuterLoopAttribute(string? reason = null, TestPlatforms platforms = TestPlatforms.Any)
+        public OuterLoopAttribute(
+            string? reason = null,
+            TestPlatforms platforms = TestPlatforms.Any
+        )
         {
             Reason = reason;
             Platforms = platforms;

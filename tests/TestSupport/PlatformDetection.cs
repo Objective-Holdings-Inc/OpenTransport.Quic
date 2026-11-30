@@ -20,13 +20,18 @@ public static partial class PlatformDetection
     public static bool IsArmProcess => RuntimeInformation.ProcessArchitecture == Architecture.Arm;
     public static bool IsRiscV64Process => (int)RuntimeInformation.ProcessArchitecture == 9;
     public static bool IsMultithreadingSupported => true;
-    public static bool IsInHelix => Environment.GetEnvironmentVariables().Keys.Cast<string>().Any(key => key.StartsWith("HELIX", StringComparison.Ordinal));
+    public static bool IsInHelix =>
+        Environment
+            .GetEnvironmentVariables()
+            .Keys.Cast<string>()
+            .Any(key => key.StartsWith("HELIX", StringComparison.Ordinal));
 
     /// <summary>OpenSSL backs the cryptography on every Unix this suite runs on.</summary>
     public static bool IsOpenSslSupported => (IsLinux && !OperatingSystem.IsAndroid()) || IsFreeBSD;
 
     /// <summary>True for a single-file bundle (no assembly files on disk), as upstream defines it.</summary>
-    public static bool IsSingleFile => string.IsNullOrEmpty(typeof(PlatformDetection).Assembly.Location);
+    public static bool IsSingleFile =>
+        string.IsNullOrEmpty(typeof(PlatformDetection).Assembly.Location);
 
     public static bool IsWindows10OrLater => IsWindows && Environment.OSVersion.Version.Major >= 10;
 
@@ -34,24 +39,34 @@ public static partial class PlatformDetection
     /// TLS 1.3 needs Windows 10 build 20348 or later; every supported Unix has OpenSSL 1.1.1 or later (the .NET minimum)
     /// or the Apple stack.
     /// </summary>
-    public static bool SupportsTls13 => !IsWindows || Environment.OSVersion.Version >= new Version(10, 0, 20348);
+    public static bool SupportsTls13 =>
+        !IsWindows || Environment.OSVersion.Version >= new Version(10, 0, 20348);
 
     public static bool SupportsTls => SupportsTls13 || IsWindows10OrLater;
 
     public static bool IsDebugLibrary(Assembly assembly)
     {
         ArgumentNullException.ThrowIfNull(assembly);
-        return assembly.GetCustomAttributes(typeof(DebuggableAttribute), false) is [DebuggableAttribute { IsJITOptimizerDisabled: true }, ..];
+        return assembly.GetCustomAttributes(typeof(DebuggableAttribute), false)
+            is [DebuggableAttribute { IsJITOptimizerDisabled: true }, ..];
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1024:Use properties where appropriate", Justification = "The ported suite calls the upstream method.")]
-    public static string GetDistroVersionString() => $"{RuntimeInformation.OSDescription} ({RuntimeInformation.RuntimeIdentifier})";
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Design",
+        "CA1024:Use properties where appropriate",
+        Justification = "The ported suite calls the upstream method."
+    )]
+    public static string GetDistroVersionString() =>
+        $"{RuntimeInformation.OSDescription} ({RuntimeInformation.RuntimeIdentifier})";
 }
 
 public static class CoreClrConfigurationDetection
 {
     public static bool IsStressTest =>
-        IsEnabled("GCStress") || IsEnabled("JitStress") || IsEnabled("JitStressRegs") || IsEnabled("TailcallStress");
+        IsEnabled("GCStress")
+        || IsEnabled("JitStress")
+        || IsEnabled("JitStressRegs")
+        || IsEnabled("TailcallStress");
 
     private static bool IsEnabled(string name) =>
         !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DOTNET_" + name))
