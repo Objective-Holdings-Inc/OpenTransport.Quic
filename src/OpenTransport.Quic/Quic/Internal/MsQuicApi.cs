@@ -201,15 +201,17 @@ internal sealed unsafe partial class MsQuicApi
     {
         if (OperatingSystem.IsWindows())
         {
-            // Windows uses the msquic.dll that ships in the .NET shared framework directory (one copy per process, also
-            // when the app uses System.Net.Quic). A self-contained, single-file or Native AOT app has no such directory
-            // and carries the file next to the executable, as does an app that sets the app-local switch.
-            if (!ShouldUseAppLocalMsQuic() && TryLoadFromDirectory(RuntimeEnvironment.GetRuntimeDirectory(), WindowsLibraryName, out handle))
+            // Windows prefers the msquic.dll that OpenTransport.Quic.Native packs, which a Native AOT or self-contained app
+            // needs because it has no shared framework. It is looked up by name, as a DllImport does: in the host's native
+            // search directories (deps.json lists runtimes/<rid>/native there) and in the application directory; a Native AOT
+            // executable has no deps.json and uses AppContext.BaseDirectory. The copy in the .NET shared framework directory is
+            // the fallback for an app that carries none, unless the app-local switch asks for the packaged file only.
+            if (NativeLibrary.TryLoad(DisplayName, typeof(MsQuicApi).Assembly, DllImportSearchPath.AssemblyDirectory, out handle))
             {
                 return true;
             }
 
-            return TryLoadFromDirectory(AppContext.BaseDirectory, WindowsLibraryName, out handle);
+            return !ShouldUseAppLocalMsQuic() && TryLoadFromDirectory(RuntimeEnvironment.GetRuntimeDirectory(), WindowsLibraryName, out handle);
         }
 
         if (OperatingSystem.IsMacOS())
