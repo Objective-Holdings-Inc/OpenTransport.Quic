@@ -3,6 +3,9 @@
 Status: spike, branch `spike/q1-datagram`. It proves the datagram path on Linux and sketches the managed
 shape. It does not port `System.Net.Quic`; that is the job of the lift design.
 
+Superseded by slice D1: the receive shape became a pull API (`ReceiveDatagramAsync`) and the sources were ported onto the lifted types; see
+`docs/design/datagram-upstream-comparison.md`. The measurements below stay as evidence.
+
 Tested against libmsquic 2.6.4 (build 2.6.4.163525984, OpenSSL TLS provider), .NET SDK 11.0.100, x64 Linux.
 Layouts were written by hand against `msquic.h` and `msquic_posix.h` at tag v2.6.4. No dotnet/runtime file was
 copied, so nothing is listed in `THIRD-PARTY-NOTICES.md`.

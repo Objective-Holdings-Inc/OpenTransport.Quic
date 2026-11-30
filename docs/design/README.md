@@ -10,6 +10,7 @@ may refine.
 | --- | --- |
 | [lift-inventory.md](lift-inventory.md) | Every `System.Net.Quic` source file, its verdict, its internal dependencies and their public replacements; the exact public surface to reproduce |
 | [datagram-api.md](datagram-api.md) | The datagram API we add, alternatives, and the migration to a future .NET API |
+| [datagram-upstream-comparison.md](datagram-upstream-comparison.md) | Our datagram shapes against dotnet/runtime#53533 and #123418; a draft for a possible upstream comment, never posted without the owner |
 | [native-build-and-packaging.md](native-build-and-packaging.md) | How msquic is obtained per RID, the macOS build recipe, NuGet layout, pinning and supply chain |
 | [engine-seam.md](engine-seam.md) | The managed seam that would let another QUIC engine replace msquic (step 4 contingency) |
 | [test-strategy.md](test-strategy.md) | Upstream tests to port, conformance, analyzers, benchmarks |
