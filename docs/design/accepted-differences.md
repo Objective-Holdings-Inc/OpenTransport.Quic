@@ -39,3 +39,47 @@ differs on Linux only (the framework's macOS check refuses it as well). The wild
 row is in the live table as `wildcard, top-level domain` and differs on macOS only. Every
 other row is pinned in `HostNameCheckTests` by its name, which says "intentionally looser" or
 "intentionally stricter".
+
+## Datagrams below msquic 2.5.0
+
+Not a difference from `System.Net.Quic` (it has no datagrams), but a limit on this library's one
+addition: with msquic older than 2.5.0 the datagram surface throws `PlatformNotSupportedException`
+instead of leaking native memory (before 2.4.1) or ignoring `DropIfBlocked` (before 2.5.0).
+Streams are unaffected and the library-wide minimum stays 2.2.2. See
+[datagram-api.md § 3.4](datagram-api.md#34-msquic-version-floor).
+
+## Received datagram buffers return to the pool uncleared
+
+A received datagram is copied into an `ArrayPool<byte>.Shared` array, and the array goes back to
+the pool uncleared when the datagram is consumed or discarded, so plaintext a peer sent can be
+handed to the next renter in the process. `System.Net.Quic` does the same on its stream receive
+path (`MultiArrayBuffer`). Accepted: it stays within one process, the pool is the framework's own,
+and clearing every datagram would cost a pass over the buffer on the hot path for no boundary that
+exists today. Revisit if the process hosts code that must not see another component's plaintext.
+
+## Native memory and key material this library cannot clear
+
+- The exported PKCS#12 of the server certificate and its private key is held in a managed array
+  for the call that loads it into msquic and is zeroed right after (`MsQuicConfiguration.cs`). Not
+  clearable from managed code: the key msquic parses into its native TLS configuration, which lives
+  as long as the configuration, and copies the garbage collector left behind if it moved the array
+  before it was pinned. On macOS a server key must be exportable, which is a platform requirement
+  of the export, not a choice made here.
+- Trace output (`Private.InternalDiagnostics.OpenTransport.Quic`) includes native pointer values,
+  such as the address of a send context, as the framework's trace output does for handles. It never
+  contains payloads, certificates or secrets.
+
+## TLS secret logging
+
+`System.Net.EnableSslKeyLogging` is off by default in every configuration, where upstream turns it
+on in a Debug build. The switch keeps its upstream name, so it also controls `SslStream` in the
+same process; the opt-in is the switch together with `SSLKEYLOGFILE`. Decision: the switch is not renamed. A library-specific name (`OpenTransport.Quic.EnableSslKeyLogging`,
+like the other two switches) would stop the sharing, but the shared name matches what a developer
+expects from one environment variable; renaming later is a one-line change plus this paragraph.
+
+## Datagram receive limit
+
+`QuicConnectionOptions.DatagramMaxReceiveLength` is a surface addition beyond the datagram
+proposals of dotnet/runtime#53533 and #123418. It exists because the peer chooses the length of
+its datagrams and msquic has no receive limit (security review D1, finding m3). The default
+(65535) changes nothing. See [datagram-api.md § 3.2](datagram-api.md#32-receive-semantics).

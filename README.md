@@ -23,6 +23,7 @@ namespace change, and anything built on top (such as WebTransport) is correct on
 | `src/OpenTransport.Quic.Native` | per-RID msquic builds shipped as `runtimes/<rid>/native` |
 | `tests/` | TUnit tests, ported from and compared with the `System.Net.Quic` functional tests |
 | `docs/design/` | design notes and the upstream-monitor design |
+| `docs/design/accepted-differences.md` | where this library knowingly differs from `System.Net.Quic`, and why |
 | `DESIGN-LOCK.md` | decisions that change only with the owner's say-so |
 
 ## Requirements
