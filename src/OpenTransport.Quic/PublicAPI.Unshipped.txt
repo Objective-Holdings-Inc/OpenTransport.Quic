@@ -1,0 +1,147 @@
+#nullable enable
+OpenTransport.Quic.QuicAbortDirection
+OpenTransport.Quic.QuicAbortDirection.Both = OpenTransport.Quic.QuicAbortDirection.Read | OpenTransport.Quic.QuicAbortDirection.Write -> OpenTransport.Quic.QuicAbortDirection
+OpenTransport.Quic.QuicAbortDirection.Read = 1 -> OpenTransport.Quic.QuicAbortDirection
+OpenTransport.Quic.QuicAbortDirection.Write = 2 -> OpenTransport.Quic.QuicAbortDirection
+OpenTransport.Quic.QuicClientConnectionOptions
+OpenTransport.Quic.QuicClientConnectionOptions.ClientAuthenticationOptions.get -> System.Net.Security.SslClientAuthenticationOptions!
+OpenTransport.Quic.QuicClientConnectionOptions.ClientAuthenticationOptions.set -> void
+OpenTransport.Quic.QuicClientConnectionOptions.LocalEndPoint.get -> System.Net.IPEndPoint?
+OpenTransport.Quic.QuicClientConnectionOptions.LocalEndPoint.set -> void
+OpenTransport.Quic.QuicClientConnectionOptions.QuicClientConnectionOptions() -> void
+OpenTransport.Quic.QuicClientConnectionOptions.RemoteEndPoint.get -> System.Net.EndPoint!
+OpenTransport.Quic.QuicClientConnectionOptions.RemoteEndPoint.set -> void
+OpenTransport.Quic.QuicConnection
+OpenTransport.Quic.QuicConnection.AcceptInboundStreamAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<OpenTransport.Quic.QuicStream!>
+OpenTransport.Quic.QuicConnection.CloseAsync(long errorCode, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+OpenTransport.Quic.QuicConnection.DisposeAsync() -> System.Threading.Tasks.ValueTask
+OpenTransport.Quic.QuicConnection.LocalEndPoint.get -> System.Net.IPEndPoint!
+OpenTransport.Quic.QuicConnection.NegotiatedApplicationProtocol.get -> System.Net.Security.SslApplicationProtocol
+OpenTransport.Quic.QuicConnection.NegotiatedCipherSuite.get -> System.Net.Security.TlsCipherSuite
+OpenTransport.Quic.QuicConnection.OpenOutboundStreamAsync(OpenTransport.Quic.QuicStreamType type, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<OpenTransport.Quic.QuicStream!>
+OpenTransport.Quic.QuicConnection.RemoteCertificate.get -> System.Security.Cryptography.X509Certificates.X509Certificate?
+OpenTransport.Quic.QuicConnection.RemoteEndPoint.get -> System.Net.IPEndPoint!
+OpenTransport.Quic.QuicConnection.SslProtocol.get -> System.Security.Authentication.SslProtocols
+OpenTransport.Quic.QuicConnection.TargetHostName.get -> string!
+OpenTransport.Quic.QuicConnectionOptions
+OpenTransport.Quic.QuicConnectionOptions.DefaultCloseErrorCode.get -> long
+OpenTransport.Quic.QuicConnectionOptions.DefaultCloseErrorCode.set -> void
+OpenTransport.Quic.QuicConnectionOptions.DefaultStreamErrorCode.get -> long
+OpenTransport.Quic.QuicConnectionOptions.DefaultStreamErrorCode.set -> void
+OpenTransport.Quic.QuicConnectionOptions.HandshakeTimeout.get -> System.TimeSpan
+OpenTransport.Quic.QuicConnectionOptions.HandshakeTimeout.set -> void
+OpenTransport.Quic.QuicConnectionOptions.IdleTimeout.get -> System.TimeSpan
+OpenTransport.Quic.QuicConnectionOptions.IdleTimeout.set -> void
+OpenTransport.Quic.QuicConnectionOptions.InitialReceiveWindowSizes.get -> OpenTransport.Quic.QuicReceiveWindowSizes!
+OpenTransport.Quic.QuicConnectionOptions.InitialReceiveWindowSizes.set -> void
+OpenTransport.Quic.QuicConnectionOptions.KeepAliveInterval.get -> System.TimeSpan
+OpenTransport.Quic.QuicConnectionOptions.KeepAliveInterval.set -> void
+OpenTransport.Quic.QuicConnectionOptions.MaxInboundBidirectionalStreams.get -> int
+OpenTransport.Quic.QuicConnectionOptions.MaxInboundBidirectionalStreams.set -> void
+OpenTransport.Quic.QuicConnectionOptions.MaxInboundUnidirectionalStreams.get -> int
+OpenTransport.Quic.QuicConnectionOptions.MaxInboundUnidirectionalStreams.set -> void
+OpenTransport.Quic.QuicConnectionOptions.StreamCapacityCallback.get -> System.Action<OpenTransport.Quic.QuicConnection!, OpenTransport.Quic.QuicStreamCapacityChangedArgs>?
+OpenTransport.Quic.QuicConnectionOptions.StreamCapacityCallback.set -> void
+OpenTransport.Quic.QuicError
+OpenTransport.Quic.QuicError.AlpnInUse = 13 -> OpenTransport.Quic.QuicError
+OpenTransport.Quic.QuicError.CallbackError = 15 -> OpenTransport.Quic.QuicError
+OpenTransport.Quic.QuicError.ConnectionAborted = 2 -> OpenTransport.Quic.QuicError
+OpenTransport.Quic.QuicError.ConnectionIdle = 10 -> OpenTransport.Quic.QuicError
+OpenTransport.Quic.QuicError.ConnectionRefused = 8 -> OpenTransport.Quic.QuicError
+OpenTransport.Quic.QuicError.ConnectionTimeout = 6 -> OpenTransport.Quic.QuicError
+OpenTransport.Quic.QuicError.InternalError = 1 -> OpenTransport.Quic.QuicError
+OpenTransport.Quic.QuicError.OperationAborted = 12 -> OpenTransport.Quic.QuicError
+OpenTransport.Quic.QuicError.StreamAborted = 3 -> OpenTransport.Quic.QuicError
+OpenTransport.Quic.QuicError.Success = 0 -> OpenTransport.Quic.QuicError
+OpenTransport.Quic.QuicError.TransportError = 14 -> OpenTransport.Quic.QuicError
+OpenTransport.Quic.QuicError.VersionNegotiationError = 9 -> OpenTransport.Quic.QuicError
+OpenTransport.Quic.QuicException
+OpenTransport.Quic.QuicException.ApplicationErrorCode.get -> long?
+OpenTransport.Quic.QuicException.QuicError.get -> OpenTransport.Quic.QuicError
+OpenTransport.Quic.QuicException.QuicException(OpenTransport.Quic.QuicError error, long? applicationErrorCode, string! message) -> void
+OpenTransport.Quic.QuicException.TransportErrorCode.get -> long?
+OpenTransport.Quic.QuicListener
+OpenTransport.Quic.QuicListener.AcceptConnectionAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<OpenTransport.Quic.QuicConnection!>
+OpenTransport.Quic.QuicListener.DisposeAsync() -> System.Threading.Tasks.ValueTask
+OpenTransport.Quic.QuicListener.LocalEndPoint.get -> System.Net.IPEndPoint!
+OpenTransport.Quic.QuicListenerOptions
+OpenTransport.Quic.QuicListenerOptions.ApplicationProtocols.get -> System.Collections.Generic.List<System.Net.Security.SslApplicationProtocol>!
+OpenTransport.Quic.QuicListenerOptions.ApplicationProtocols.set -> void
+OpenTransport.Quic.QuicListenerOptions.ConnectionOptionsCallback.get -> System.Func<OpenTransport.Quic.QuicConnection!, System.Net.Security.SslClientHelloInfo, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<OpenTransport.Quic.QuicServerConnectionOptions!>>!
+OpenTransport.Quic.QuicListenerOptions.ConnectionOptionsCallback.set -> void
+OpenTransport.Quic.QuicListenerOptions.ListenBacklog.get -> int
+OpenTransport.Quic.QuicListenerOptions.ListenBacklog.set -> void
+OpenTransport.Quic.QuicListenerOptions.ListenEndPoint.get -> System.Net.IPEndPoint!
+OpenTransport.Quic.QuicListenerOptions.ListenEndPoint.set -> void
+OpenTransport.Quic.QuicListenerOptions.QuicListenerOptions() -> void
+OpenTransport.Quic.QuicReceiveWindowSizes
+OpenTransport.Quic.QuicReceiveWindowSizes.Connection.get -> int
+OpenTransport.Quic.QuicReceiveWindowSizes.Connection.set -> void
+OpenTransport.Quic.QuicReceiveWindowSizes.LocallyInitiatedBidirectionalStream.get -> int
+OpenTransport.Quic.QuicReceiveWindowSizes.LocallyInitiatedBidirectionalStream.set -> void
+OpenTransport.Quic.QuicReceiveWindowSizes.QuicReceiveWindowSizes() -> void
+OpenTransport.Quic.QuicReceiveWindowSizes.RemotelyInitiatedBidirectionalStream.get -> int
+OpenTransport.Quic.QuicReceiveWindowSizes.RemotelyInitiatedBidirectionalStream.set -> void
+OpenTransport.Quic.QuicReceiveWindowSizes.UnidirectionalStream.get -> int
+OpenTransport.Quic.QuicReceiveWindowSizes.UnidirectionalStream.set -> void
+OpenTransport.Quic.QuicServerConnectionOptions
+OpenTransport.Quic.QuicServerConnectionOptions.QuicServerConnectionOptions() -> void
+OpenTransport.Quic.QuicServerConnectionOptions.ServerAuthenticationOptions.get -> System.Net.Security.SslServerAuthenticationOptions!
+OpenTransport.Quic.QuicServerConnectionOptions.ServerAuthenticationOptions.set -> void
+OpenTransport.Quic.QuicStream
+OpenTransport.Quic.QuicStream.Abort(OpenTransport.Quic.QuicAbortDirection abortDirection, long errorCode) -> void
+OpenTransport.Quic.QuicStream.CompleteWrites() -> void
+OpenTransport.Quic.QuicStream.Id.get -> long
+OpenTransport.Quic.QuicStream.Priority.get -> byte
+OpenTransport.Quic.QuicStream.Priority.set -> void
+OpenTransport.Quic.QuicStream.ReadsClosed.get -> System.Threading.Tasks.Task!
+OpenTransport.Quic.QuicStream.Type.get -> OpenTransport.Quic.QuicStreamType
+OpenTransport.Quic.QuicStream.WriteAsync(System.ReadOnlyMemory<byte> buffer, bool completeWrites, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+OpenTransport.Quic.QuicStream.WritesClosed.get -> System.Threading.Tasks.Task!
+OpenTransport.Quic.QuicStreamCapacityChangedArgs
+OpenTransport.Quic.QuicStreamCapacityChangedArgs.BidirectionalIncrement.get -> int
+OpenTransport.Quic.QuicStreamCapacityChangedArgs.BidirectionalIncrement.init -> void
+OpenTransport.Quic.QuicStreamCapacityChangedArgs.QuicStreamCapacityChangedArgs() -> void
+OpenTransport.Quic.QuicStreamCapacityChangedArgs.UnidirectionalIncrement.get -> int
+OpenTransport.Quic.QuicStreamCapacityChangedArgs.UnidirectionalIncrement.init -> void
+OpenTransport.Quic.QuicStreamType
+OpenTransport.Quic.QuicStreamType.Bidirectional = 1 -> OpenTransport.Quic.QuicStreamType
+OpenTransport.Quic.QuicStreamType.Unidirectional = 0 -> OpenTransport.Quic.QuicStreamType
+const OpenTransport.Quic.QuicStream.DefaultPriority = 127 -> byte
+override OpenTransport.Quic.QuicConnection.ToString() -> string!
+override OpenTransport.Quic.QuicListener.ToString() -> string!
+override OpenTransport.Quic.QuicStream.BeginRead(byte[]! buffer, int offset, int count, System.AsyncCallback? callback, object? state) -> System.IAsyncResult!
+override OpenTransport.Quic.QuicStream.BeginWrite(byte[]! buffer, int offset, int count, System.AsyncCallback? callback, object? state) -> System.IAsyncResult!
+override OpenTransport.Quic.QuicStream.CanRead.get -> bool
+override OpenTransport.Quic.QuicStream.CanSeek.get -> bool
+override OpenTransport.Quic.QuicStream.CanTimeout.get -> bool
+override OpenTransport.Quic.QuicStream.CanWrite.get -> bool
+override OpenTransport.Quic.QuicStream.DisposeAsync() -> System.Threading.Tasks.ValueTask
+override OpenTransport.Quic.QuicStream.EndRead(System.IAsyncResult! asyncResult) -> int
+override OpenTransport.Quic.QuicStream.EndWrite(System.IAsyncResult! asyncResult) -> void
+override OpenTransport.Quic.QuicStream.Flush() -> void
+override OpenTransport.Quic.QuicStream.FlushAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+override OpenTransport.Quic.QuicStream.Length.get -> long
+override OpenTransport.Quic.QuicStream.Position.get -> long
+override OpenTransport.Quic.QuicStream.Position.set -> void
+override OpenTransport.Quic.QuicStream.Read(System.Span<byte> buffer) -> int
+override OpenTransport.Quic.QuicStream.Read(byte[]! buffer, int offset, int count) -> int
+override OpenTransport.Quic.QuicStream.ReadAsync(System.Memory<byte> buffer, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+override OpenTransport.Quic.QuicStream.ReadAsync(byte[]! buffer, int offset, int count, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+override OpenTransport.Quic.QuicStream.ReadByte() -> int
+override OpenTransport.Quic.QuicStream.ReadTimeout.get -> int
+override OpenTransport.Quic.QuicStream.ReadTimeout.set -> void
+override OpenTransport.Quic.QuicStream.Seek(long offset, System.IO.SeekOrigin origin) -> long
+override OpenTransport.Quic.QuicStream.SetLength(long value) -> void
+override OpenTransport.Quic.QuicStream.ToString() -> string!
+override OpenTransport.Quic.QuicStream.Write(System.ReadOnlySpan<byte> buffer) -> void
+override OpenTransport.Quic.QuicStream.Write(byte[]! buffer, int offset, int count) -> void
+override OpenTransport.Quic.QuicStream.WriteAsync(System.ReadOnlyMemory<byte> buffer, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+override OpenTransport.Quic.QuicStream.WriteAsync(byte[]! buffer, int offset, int count, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+override OpenTransport.Quic.QuicStream.WriteByte(byte value) -> void
+override OpenTransport.Quic.QuicStream.WriteTimeout.get -> int
+override OpenTransport.Quic.QuicStream.WriteTimeout.set -> void
+static OpenTransport.Quic.QuicConnection.ConnectAsync(OpenTransport.Quic.QuicClientConnectionOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<OpenTransport.Quic.QuicConnection!>
+static OpenTransport.Quic.QuicConnection.IsSupported.get -> bool
+static OpenTransport.Quic.QuicListener.IsSupported.get -> bool
+static OpenTransport.Quic.QuicListener.ListenAsync(OpenTransport.Quic.QuicListenerOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<OpenTransport.Quic.QuicListener!>

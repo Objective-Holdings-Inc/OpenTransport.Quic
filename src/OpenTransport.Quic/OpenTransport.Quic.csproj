@@ -3,9 +3,29 @@
     <RootNamespace>OpenTransport.Quic</RootNamespace>
     <AssemblyName>OpenTransport.Quic</AssemblyName>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Description>QUIC for .NET with the System.Net.Quic surface plus RFC 9221 datagrams, on an own msquic binding.</Description>
+    <Description>QUIC for .NET with the System.Net.Quic surface, plus RFC 9221 datagrams, on an own msquic binding.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference
+      Include="Microsoft.CodeAnalysis.PublicApiAnalyzers"
+      Version="5.6.0"
+      PrivateAssets="all"
+    />
+    <PackageReference
+      Include="Microsoft.CodeAnalysis.ResxSourceGenerator"
+      Version="5.0.0-1.25277.114"
+      PrivateAssets="all"
+    />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+    <!-- The upstream sources assume dotnet/runtime's implicit usings. -->
+    <Using Include="System" />
+    <Using Include="System.Net" />
+    <AssemblyAttribute Include="System.CLSCompliantAttribute">
+      <_Parameter1>true</_Parameter1>
+      <_Parameter1_IsLiteral>true</_Parameter1_IsLiteral>
+    </AssemblyAttribute>
+    <EmbeddedResource Update="Resources/Strings.resx" ClassName="SR" EmitFormatMethods="true" />
     <InternalsVisibleTo Include="OpenTransport.Quic.Tests" />
   </ItemGroup>
 </Project>

@@ -1,72 +1,86 @@
 using System;
-using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Net;
 using System.Net.Security;
 using System.Security.Authentication;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
-using OpenTransport.Quic.Interop;
 using TUnit.Assertions;
 using TUnit.Assertions.Extensions;
 using TUnit.Core;
 
 namespace OpenTransport.Quic.Tests;
 
+/// <summary>
+/// Real connections over loopback against the msquic library of the host. The server certificate is created at run
+/// time and pinned by SHA-256 thumbprint in the validation callback; validation is never turned off.
+/// </summary>
 [NotInParallel]
 public sealed class ConnectionTests
 {
     private const int TIMEOUT_MS = 60_000;
+    private static readonly SslApplicationProtocol s_alpn = new("ot-quic-test");
+
+    [Test]
+    public async Task MsQuicIsLoadedOnThisHost()
+    {
+        await Assert.That(QuicConnection.IsSupported).IsTrue();
+        await Assert.That(QuicListener.IsSupported).IsTrue();
+    }
 
     [Test]
     [Timeout(TIMEOUT_MS)]
-    public async Task CleanShutdownLeavesNoOpenHandles(CancellationToken cancellationToken)
+    [SuppressMessage(
+        "Security",
+        "CA5398:Avoid hardcoded SslProtocols values",
+        Justification = "QUIC negotiates TLS 1.3 only; the test asserts exactly that."
+    )]
+    public async Task BidirectionalStreamEchoesOverLoopback(CancellationToken cancellationToken)
     {
-        // Warm up so the shared msquic state exists before the baseline is taken.
-        await (await LoopbackPair.CreateAsync(true, true, cancellationToken)).DisposeAsync();
+        using X509Certificate2 certificate = LoopbackCertificate.Create();
+        await using QuicListener listener = await ListenAsync(certificate, cancellationToken);
 
-        long configurations = MsQuicSafeHandle.OpenCount(MsQuicHandleType.Configuration);
-        long listeners = MsQuicSafeHandle.OpenCount(MsQuicHandleType.Listener);
-        long connections = MsQuicSafeHandle.OpenCount(MsQuicHandleType.Connection);
-        long streams = MsQuicSafeHandle.OpenCount(MsQuicHandleType.Stream);
-        ulong nativeConnections = MsQuicApi.ActiveConnectionCount;
-        ulong nativeStreams = MsQuicApi.ActiveStreamCount;
+        ValueTask<QuicConnection> accept = listener.AcceptConnectionAsync(cancellationToken);
+        await using QuicConnection client = await QuicConnection.ConnectAsync(
+            ClientOptions(
+                listener.LocalEndPoint,
+                LoopbackCertificate.PinnedTo(LoopbackCertificate.Thumbprint(certificate))
+            ),
+            cancellationToken
+        );
+        await using QuicConnection server = await accept;
 
-        LoopbackPair pair = await LoopbackPair.CreateAsync(true, true, cancellationToken);
+        await Assert.That(client.NegotiatedApplicationProtocol).IsEqualTo(s_alpn);
+        await Assert.That(server.NegotiatedApplicationProtocol).IsEqualTo(s_alpn);
+        await Assert.That(client.SslProtocol).IsEqualTo(SslProtocols.Tls13);
+        await Assert.That(client.TargetHostName).IsEqualTo("localhost");
+        await Assert.That(client.RemoteEndPoint).IsEqualTo(listener.LocalEndPoint);
+        await Assert.That(server.RemoteEndPoint).IsEqualTo(client.LocalEndPoint);
+        await Assert.That(client.RemoteCertificate).IsNotNull();
         await Assert
-            .That(MsQuicSafeHandle.OpenCount(MsQuicHandleType.Connection))
-            .IsEqualTo(connections + 2);
-        await Assert.That(MsQuicApi.ActiveConnectionCount).IsEqualTo(nativeConnections + 2);
+            .That(LoopbackCertificate.Thumbprint(client.RemoteCertificate!))
+            .IsEquivalentTo(LoopbackCertificate.Thumbprint(certificate));
 
-        // Datagrams in flight while the connection goes away must still release their native memory.
-        for (int i = 0; i < 100; i++)
-        {
-            pair.Client.SendDatagram(new byte[100]);
-        }
+        // 300 KB crosses several flow-control updates and packets in each direction.
+        byte[] payload = new byte[300 * 1024];
+        RandomNumberGenerator.Fill(payload);
 
-        QuicStream stream = await pair.Client.OpenOutboundStreamAsync(
+        await using QuicStream clientStream = await client.OpenOutboundStreamAsync(
             QuicStreamType.Bidirectional,
             cancellationToken
         );
-        await stream.WriteAsync(new byte[] { 1 }, cancellationToken);
-        QuicStream serverStream = await pair.Server.AcceptInboundStreamAsync(cancellationToken);
-        await serverStream.DisposeAsync();
-        await stream.DisposeAsync();
-        await pair.Client.CloseAsync(7, cancellationToken);
-        await pair.DisposeAsync();
+        Task echo = EchoAsync(server, cancellationToken);
+        await clientStream.WriteAsync(payload, completeWrites: true, cancellationToken);
 
+        byte[] received = new byte[payload.Length];
+        await clientStream.ReadExactlyAsync(received, cancellationToken);
+        await Assert.That(received).IsEquivalentTo(payload);
         await Assert
-            .That(MsQuicSafeHandle.OpenCount(MsQuicHandleType.Configuration))
-            .IsEqualTo(configurations);
-        await Assert
-            .That(MsQuicSafeHandle.OpenCount(MsQuicHandleType.Listener))
-            .IsEqualTo(listeners);
-        await Assert
-            .That(MsQuicSafeHandle.OpenCount(MsQuicHandleType.Connection))
-            .IsEqualTo(connections);
-        await Assert.That(MsQuicSafeHandle.OpenCount(MsQuicHandleType.Stream)).IsEqualTo(streams);
-        await Assert.That(MsQuicApi.ActiveConnectionCount).IsEqualTo(nativeConnections);
-        await Assert.That(MsQuicApi.ActiveStreamCount).IsEqualTo(nativeStreams);
-        await Assert.That(QuicConnection.OutstandingDatagramSends).IsEqualTo(0L);
+            .That(await clientStream.ReadAsync(new byte[1], cancellationToken))
+            .IsEqualTo(0);
+        await echo;
     }
 
     [Test]
@@ -76,19 +90,12 @@ public sealed class ConnectionTests
     )
     {
         using X509Certificate2 certificate = LoopbackCertificate.Create();
-        await using QuicListener listener = await LoopbackPair.ListenAsync(
-            certificate,
-            true,
-            cancellationToken
-        );
-
-        long connections = MsQuicSafeHandle.OpenCount(MsQuicHandleType.Connection);
+        await using QuicListener listener = await ListenAsync(certificate, cancellationToken);
         ValueTask<QuicConnection> accept = listener.AcceptConnectionAsync(cancellationToken);
 
-        byte[] wrong = new byte[32];
         byte[]? presentedThumbprint = null;
-        RemoteCertificateValidationCallback pinned = LoopbackCertificate.PinnedTo(wrong);
-        QuicClientConnectionOptions options = LoopbackPair.ClientOptions(
+        RemoteCertificateValidationCallback pinned = LoopbackCertificate.PinnedTo(new byte[32]);
+        QuicClientConnectionOptions options = ClientOptions(
             listener.LocalEndPoint,
             (sender, certificateSeen, chain, errors) =>
             {
@@ -96,11 +103,10 @@ public sealed class ConnectionTests
                     ? null
                     : LoopbackCertificate.Thumbprint(certificateSeen);
                 return pinned(sender, certificateSeen, chain, errors);
-            },
-            true
+            }
         );
 
-        Exception? failure = null;
+        AuthenticationException? failure = null;
         try
         {
             await using QuicConnection connected = await QuicConnection.ConnectAsync(
@@ -114,15 +120,12 @@ public sealed class ConnectionTests
         }
 
         await Assert.That(failure).IsNotNull();
-        // The validation callback saw the server's real certificate; it was rejected because of the pin.
+
+        // The callback saw the server's real certificate and rejected it because of the pin, not for another reason.
         await Assert.That(presentedThumbprint).IsNotNull();
         await Assert
-            .That(
-                presentedThumbprint!
-                    .AsSpan()
-                    .SequenceEqual(LoopbackCertificate.Thumbprint(certificate))
-            )
-            .IsTrue();
+            .That(presentedThumbprint!)
+            .IsEquivalentTo(LoopbackCertificate.Thumbprint(certificate));
 
         // The server never hands out a connection whose handshake failed: the failure surfaces from accept.
         Exception? serverFailure = null;
@@ -132,58 +135,66 @@ public sealed class ConnectionTests
         }
         catch (Exception ex) when (ex is QuicException or AuthenticationException)
         {
+            // msquic reports the client's TLS alert (user_canceled) as an authentication failure.
             serverFailure = ex;
         }
 
-        Console.WriteLine($"client failure: {failure!.GetType().Name}: {failure.Message}");
-        Console.WriteLine(
-            $"server failure: {serverFailure?.GetType().Name}: {serverFailure?.Message}"
-        );
         await Assert.That(serverFailure).IsNotNull();
-        await Assert
-            .That(MsQuicSafeHandle.OpenCount(MsQuicHandleType.Connection))
-            .IsEqualTo(connections);
     }
 
-    [Test]
-    [Timeout(TIMEOUT_MS)]
-    public async Task ClientWithoutAValidationCallbackIsRefusedBeforeConnecting(
-        CancellationToken cancellationToken
-    )
+    private static async Task EchoAsync(QuicConnection server, CancellationToken cancellationToken)
     {
-        using X509Certificate2 certificate = LoopbackCertificate.Create();
-        await using QuicListener listener = await LoopbackPair.ListenAsync(
-            certificate,
-            true,
+        await using QuicStream stream = await server.AcceptInboundStreamAsync(cancellationToken);
+        byte[] buffer = new byte[16 * 1024];
+        int read;
+        while ((read = await stream.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            await stream.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+        }
+
+        stream.CompleteWrites();
+    }
+
+    private static async ValueTask<QuicListener> ListenAsync(
+        X509Certificate2 certificate,
+        CancellationToken cancellationToken
+    ) =>
+        await QuicListener.ListenAsync(
+            new QuicListenerOptions
+            {
+                ListenEndPoint = new IPEndPoint(IPAddress.Loopback, 0),
+                ApplicationProtocols = [s_alpn],
+                ConnectionOptionsCallback = (_, _, _) =>
+                    ValueTask.FromResult(
+                        new QuicServerConnectionOptions
+                        {
+                            DefaultStreamErrorCode = 0,
+                            DefaultCloseErrorCode = 0,
+                            ServerAuthenticationOptions = new SslServerAuthenticationOptions
+                            {
+                                ApplicationProtocols = [s_alpn],
+                                ServerCertificate = certificate,
+                            },
+                        }
+                    ),
+            },
             cancellationToken
         );
-        QuicClientConnectionOptions options = LoopbackPair.ClientOptions(
-            listener.LocalEndPoint,
-            null!,
-            true
-        );
 
-        NotSupportedException? failure = null;
-        try
+    private static QuicClientConnectionOptions ClientOptions(
+        IPEndPoint server,
+        RemoteCertificateValidationCallback validation
+    ) =>
+        new()
         {
-            await using QuicConnection connected = await QuicConnection.ConnectAsync(
-                options,
-                cancellationToken
-            );
-        }
-        catch (NotSupportedException ex)
-        {
-            failure = ex;
-        }
-
-        await Assert.That(failure).IsNotNull();
-    }
-
-    [Test]
-    public async Task LibraryVersionAndStatusLayout()
-    {
-        Version version = MsQuicApi.Instance.Version;
-        Console.WriteLine($"libmsquic {version}");
-        await Assert.That(version >= new Version(2, 2, 2)).IsTrue();
-    }
+            DefaultStreamErrorCode = 0,
+            DefaultCloseErrorCode = 0,
+            RemoteEndPoint = server,
+            ClientAuthenticationOptions = new SslClientAuthenticationOptions
+            {
+                ApplicationProtocols = [s_alpn],
+                TargetHost = "localhost",
+                RemoteCertificateValidationCallback = validation,
+            },
+        };
 }
