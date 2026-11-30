@@ -44,6 +44,27 @@ public sealed class SurfaceParityTests
         "System.Runtime.Versioning.NonVersionableAttribute",
     ];
 
+    // The datagram allow-list (design lock D4, docs/design/datagram-api.md section 3): every surface line that
+    // System.Net.Quic does not have. Adding a public member means adding its line here and in PublicAPI.Unshipped.txt.
+    private static readonly string[] s_datagramAdditions =
+    [
+        "OpenTransport.Quic.QuicConnectionOptions: property System.Boolean DatagramReceiveEnabled { public get; public set; }",
+        "OpenTransport.Quic.QuicConnection: property System.Boolean DatagramSendEnabled { public get; }",
+        "OpenTransport.Quic.QuicConnection: property System.Int32 DatagramMaxSendLength { public get; }",
+        "OpenTransport.Quic.QuicConnection: method System.Void SendDatagram(System.ReadOnlySpan<System.Byte> datagram, OpenTransport.Quic.QuicDatagramSendOptions options = 0) public",
+        "OpenTransport.Quic.QuicConnection: method System.Threading.Tasks.ValueTask<System.Int32> ReceiveDatagramAsync(System.Memory<System.Byte> buffer, System.Threading.CancellationToken cancellationToken = null) public",
+        "enum [Flags] System.Int32 OpenTransport.Quic.QuicDatagramSendOptions [System.FlagsAttribute()]",
+        "OpenTransport.Quic.QuicDatagramSendOptions : System.Enum",
+        "OpenTransport.Quic.QuicDatagramSendOptions implements System.IComparable",
+        "OpenTransport.Quic.QuicDatagramSendOptions implements System.IConvertible",
+        "OpenTransport.Quic.QuicDatagramSendOptions implements System.IFormattable",
+        "OpenTransport.Quic.QuicDatagramSendOptions implements System.ISpanFormattable",
+        "OpenTransport.Quic.QuicDatagramSendOptions: field System.Int32 value__ public",
+        "OpenTransport.Quic.QuicDatagramSendOptions: field static const OpenTransport.Quic.QuicDatagramSendOptions None = 0 public",
+        "OpenTransport.Quic.QuicDatagramSendOptions: field static const OpenTransport.Quic.QuicDatagramSendOptions Priority = 1 public",
+        "OpenTransport.Quic.QuicDatagramSendOptions: field static const OpenTransport.Quic.QuicDatagramSendOptions DropIfBlocked = 2 public",
+    ];
+
     private const BindingFlags DECLARED =
         BindingFlags.Public
         | BindingFlags.NonPublic
@@ -81,7 +102,11 @@ public sealed class SurfaceParityTests
 
         Console.WriteLine($"reference {referenceAssemblyPath}: {expected.Length} surface lines");
         await Assert.That(expected.Length).IsGreaterThan(100);
-        await Assert.That(actual.Except(expected, StringComparer.Ordinal).ToArray()).IsEmpty();
+
+        // The only lines we have that System.Net.Quic does not are the datagram members, exactly.
+        await Assert
+            .That(actual.Except(expected, StringComparer.Ordinal).Order(StringComparer.Ordinal))
+            .IsEquivalentTo(s_datagramAdditions.Order(StringComparer.Ordinal));
         await Assert.That(expected.Except(actual, StringComparer.Ordinal).ToArray()).IsEmpty();
     }
 

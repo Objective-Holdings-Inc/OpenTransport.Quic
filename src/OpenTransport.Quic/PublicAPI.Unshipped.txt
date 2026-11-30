@@ -14,16 +14,22 @@ OpenTransport.Quic.QuicClientConnectionOptions.RemoteEndPoint.set -> void
 OpenTransport.Quic.QuicConnection
 OpenTransport.Quic.QuicConnection.AcceptInboundStreamAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<OpenTransport.Quic.QuicStream!>
 OpenTransport.Quic.QuicConnection.CloseAsync(long errorCode, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+OpenTransport.Quic.QuicConnection.DatagramMaxSendLength.get -> int
+OpenTransport.Quic.QuicConnection.DatagramSendEnabled.get -> bool
 OpenTransport.Quic.QuicConnection.DisposeAsync() -> System.Threading.Tasks.ValueTask
 OpenTransport.Quic.QuicConnection.LocalEndPoint.get -> System.Net.IPEndPoint!
 OpenTransport.Quic.QuicConnection.NegotiatedApplicationProtocol.get -> System.Net.Security.SslApplicationProtocol
 OpenTransport.Quic.QuicConnection.NegotiatedCipherSuite.get -> System.Net.Security.TlsCipherSuite
 OpenTransport.Quic.QuicConnection.OpenOutboundStreamAsync(OpenTransport.Quic.QuicStreamType type, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<OpenTransport.Quic.QuicStream!>
+OpenTransport.Quic.QuicConnection.ReceiveDatagramAsync(System.Memory<byte> buffer, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
 OpenTransport.Quic.QuicConnection.RemoteCertificate.get -> System.Security.Cryptography.X509Certificates.X509Certificate?
 OpenTransport.Quic.QuicConnection.RemoteEndPoint.get -> System.Net.IPEndPoint!
+OpenTransport.Quic.QuicConnection.SendDatagram(System.ReadOnlySpan<byte> datagram, OpenTransport.Quic.QuicDatagramSendOptions options = OpenTransport.Quic.QuicDatagramSendOptions.None) -> void
 OpenTransport.Quic.QuicConnection.SslProtocol.get -> System.Security.Authentication.SslProtocols
 OpenTransport.Quic.QuicConnection.TargetHostName.get -> string!
 OpenTransport.Quic.QuicConnectionOptions
+OpenTransport.Quic.QuicConnectionOptions.DatagramReceiveEnabled.get -> bool
+OpenTransport.Quic.QuicConnectionOptions.DatagramReceiveEnabled.set -> void
 OpenTransport.Quic.QuicConnectionOptions.DefaultCloseErrorCode.get -> long
 OpenTransport.Quic.QuicConnectionOptions.DefaultCloseErrorCode.set -> void
 OpenTransport.Quic.QuicConnectionOptions.DefaultStreamErrorCode.get -> long
@@ -42,6 +48,10 @@ OpenTransport.Quic.QuicConnectionOptions.MaxInboundUnidirectionalStreams.get -> 
 OpenTransport.Quic.QuicConnectionOptions.MaxInboundUnidirectionalStreams.set -> void
 OpenTransport.Quic.QuicConnectionOptions.StreamCapacityCallback.get -> System.Action<OpenTransport.Quic.QuicConnection!, OpenTransport.Quic.QuicStreamCapacityChangedArgs>?
 OpenTransport.Quic.QuicConnectionOptions.StreamCapacityCallback.set -> void
+OpenTransport.Quic.QuicDatagramSendOptions
+OpenTransport.Quic.QuicDatagramSendOptions.DropIfBlocked = 2 -> OpenTransport.Quic.QuicDatagramSendOptions
+OpenTransport.Quic.QuicDatagramSendOptions.None = 0 -> OpenTransport.Quic.QuicDatagramSendOptions
+OpenTransport.Quic.QuicDatagramSendOptions.Priority = 1 -> OpenTransport.Quic.QuicDatagramSendOptions
 OpenTransport.Quic.QuicError
 OpenTransport.Quic.QuicError.AlpnInUse = 13 -> OpenTransport.Quic.QuicError
 OpenTransport.Quic.QuicError.CallbackError = 15 -> OpenTransport.Quic.QuicError
