@@ -37,7 +37,13 @@ public sealed class RequestGateTests
             server,
             cancellationToken
         );
-        await time.WaitForPendingTimersAsync(s_settings, 2, cancellationToken);
+        // The listener arms two waits of the SETTINGS time: for the SETTINGS of the peer, and for the credit to open its own control
+        // stream. The peer grants that credit, so the second ends as soon as the control stream is written and only the wait for the
+        // SETTINGS of the peer stays. The state of two pending waits is therefore a moment, not a state to wait for: the test waits
+        // for both to have been armed and for the credit wait to be over, and then moves the clock, so that nothing but the SETTINGS
+        // deadline is due.
+        await time.WaitForTimersCreatedAsync(s_settings, 2, cancellationToken);
+        await time.WaitForPendingTimersAsync(s_settings, 1, cancellationToken);
         _ = await raw.SendRequestAsync(ListenerHardeningTests.ConnectFields(), cancellationToken);
         Task<WebTransportSessionRequest> accepting = server
             .Listener.AcceptAsync(cancellationToken)
