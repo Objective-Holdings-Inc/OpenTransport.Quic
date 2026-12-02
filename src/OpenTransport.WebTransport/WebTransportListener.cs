@@ -108,6 +108,7 @@ public sealed class WebTransportListener : IAsyncDisposable
         );
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxIncomingStreams, 1);
         Http3Connection.ThrowIfInvalidIdleTimeout(options.IdleTimeout);
+        Http3Connection.ThrowIfInvalidKeepAliveInterval(options.KeepAliveInterval);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(
             options.MaxIncomingStreams,
             ushort.MaxValue - 3
@@ -141,6 +142,7 @@ public sealed class WebTransportListener : IAsyncDisposable
                 options.MaxIncomingStreams + 3
             ),
             IdleTimeout = options.IdleTimeout,
+            KeepAliveInterval = options.KeepAliveInterval,
             DefaultCloseErrorCode = Http3ErrorCode.NoError,
             DefaultStreamErrorCode = Http3ErrorCode.WebTransportSessionGone,
             DatagramMaxReceiveLength = Http3Connection.MaxDatagramReceiveLength,

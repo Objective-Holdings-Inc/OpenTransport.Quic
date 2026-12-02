@@ -44,7 +44,7 @@ QUIC layer had more, or different, than that.
 | Receive queue option | `ReceivedDatagramQueueCapacity` on the connection | fixed 128 in the QUIC layer | the option remains and now sizes the per-session queue only |
 | Congestion control | `CongestionControlAlgorithm` | none (not in `System.Net.Quic`) | the option is removed from the client and listener options |
 | Default error codes | `DefaultStreamErrorCode`, `DefaultCloseErrorCode` | same, required | same values (`WT_SESSION_GONE` and `H3_NO_ERROR`) |
-| Idle timeout, stream limits | `IdleTimeout`, `MaxInbound*Streams` | same | unchanged |
+| Idle timeout, stream limits, keep-alive | `IdleTimeout`, `MaxInbound*Streams`, `KeepAliveInterval` | same | copied onto the QUIC connection options; WebTransport keep-alive defaults to `Timeout.InfiniteTimeSpan` (never send; Q2-Q37) |
 | Closed task | `connection.Closed` | none | `Http3Connection.Closed` completes when the inbound stream loop ends |
 | Statistics | `GetStatistics()` | none | `WebTransportSession.GetConnectionStatistics` removed |
 | Stream priority | `int Priority` 0 to 65 535 | `byte Priority` | `WebTransportStream.Priority` is a `byte` |

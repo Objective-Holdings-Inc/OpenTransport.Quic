@@ -28,6 +28,14 @@ public sealed class WebTransportClientOptions
     /// <summary>Gets or sets the time without activity after which the connection is closed. <see cref="TimeSpan.Zero"/> keeps the default of the QUIC layer.</summary>
     public TimeSpan IdleTimeout { get; set; }
 
+    /// <summary>
+    /// Gets or sets the interval at which keep-alive packets (QUIC PING) are sent on the connection.
+    /// <see cref="TimeSpan.Zero"/> keeps the default of the QUIC layer.
+    /// The default <see cref="Timeout.InfiniteTimeSpan"/> means never sending keep-alive packets; this library does not
+    /// turn keep-alive on (the session layer sets the interval).
+    /// </summary>
+    public TimeSpan KeepAliveInterval { get; set; } = Timeout.InfiniteTimeSpan;
+
     /// <summary>Gets or sets the number of received datagrams kept until <see cref="WebTransportSession.ReceiveDatagramAsync"/> reads them; the oldest are dropped. The default is 1024.</summary>
     public int ReceivedDatagramQueueCapacity { get; set; } = 1024;
 

@@ -9,6 +9,8 @@ OpenTransport.WebTransport.WebTransportClientOptions.Drafts.set -> void
 OpenTransport.WebTransport.WebTransportClientOptions.Headers.get -> System.Collections.Generic.IList<System.Collections.Generic.KeyValuePair<string!, string!>>!
 OpenTransport.WebTransport.WebTransportClientOptions.IdleTimeout.get -> System.TimeSpan
 OpenTransport.WebTransport.WebTransportClientOptions.IdleTimeout.set -> void
+OpenTransport.WebTransport.WebTransportClientOptions.KeepAliveInterval.get -> System.TimeSpan
+OpenTransport.WebTransport.WebTransportClientOptions.KeepAliveInterval.set -> void
 OpenTransport.WebTransport.WebTransportClientOptions.MaxConnectionMemory.get -> int
 OpenTransport.WebTransport.WebTransportClientOptions.MaxConnectionMemory.set -> void
 OpenTransport.WebTransport.WebTransportClientOptions.MaxIncomingStreams.get -> int
@@ -82,6 +84,8 @@ OpenTransport.WebTransport.WebTransportListenerOptions.Drafts.get -> System.Coll
 OpenTransport.WebTransport.WebTransportListenerOptions.Drafts.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.IdleTimeout.get -> System.TimeSpan
 OpenTransport.WebTransport.WebTransportListenerOptions.IdleTimeout.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.KeepAliveInterval.get -> System.TimeSpan
+OpenTransport.WebTransport.WebTransportListenerOptions.KeepAliveInterval.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.ListenEndPoint.get -> System.Net.IPEndPoint!
 OpenTransport.WebTransport.WebTransportListenerOptions.ListenEndPoint.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.MaxConnectionMemory.get -> int

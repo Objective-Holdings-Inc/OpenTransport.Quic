@@ -23,16 +23,30 @@ internal sealed class Http3Connection : IAsyncDisposable
     // QuicConnectionOptions.DatagramMaxReceiveLength of every connection: the datagram and the quarter stream identifier before it
     public const int MaxDatagramReceiveLength = MaxDatagramLength + 8;
 
-    // The QUIC layer accepts zero (its default), a positive time and Timeout.InfiniteTimeSpan (idle timeout off), and no other
-    // negative value; the same rule here, so a refused option costs no connection
-    public static void ThrowIfInvalidIdleTimeout(TimeSpan idleTimeout)
+    // The QUIC layer accepts zero (its default), a positive time and Timeout.InfiniteTimeSpan (idle timeout off / never send
+    // keep-alive), and no other negative value; the same rule here, so a refused option costs no connection
+    public static void ThrowIfInvalidIdleTimeout(TimeSpan idleTimeout) =>
+        ThrowIfInvalidConnectionTimeSpan(
+            idleTimeout,
+            nameof(idleTimeout),
+            "The idle timeout is zero, positive or Timeout.InfiniteTimeSpan."
+        );
+
+    public static void ThrowIfInvalidKeepAliveInterval(TimeSpan keepAliveInterval) =>
+        ThrowIfInvalidConnectionTimeSpan(
+            keepAliveInterval,
+            nameof(keepAliveInterval),
+            "The keep-alive interval is zero, positive or Timeout.InfiniteTimeSpan."
+        );
+
+    private static void ThrowIfInvalidConnectionTimeSpan(
+        TimeSpan value,
+        string paramName,
+        string message
+    )
     {
-        if (idleTimeout < TimeSpan.Zero && idleTimeout != Timeout.InfiniteTimeSpan)
-            throw new ArgumentOutOfRangeException(
-                nameof(idleTimeout),
-                idleTimeout,
-                "The idle timeout is zero, positive or Timeout.InfiniteTimeSpan."
-            );
+        if (value < TimeSpan.Zero && value != Timeout.InfiniteTimeSpan)
+            throw new ArgumentOutOfRangeException(paramName, value, message);
     }
 
     // The streams that reference a session this endpoint does not know yet (the CONNECT request is not processed yet)

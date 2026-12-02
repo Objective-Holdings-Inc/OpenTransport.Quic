@@ -200,6 +200,7 @@ public sealed class WebTransportSession : IAsyncDisposable
                 options.MaxIncomingStreams + 3
             ),
             IdleTimeout = options.IdleTimeout,
+            KeepAliveInterval = options.KeepAliveInterval,
             DefaultCloseErrorCode = Http3ErrorCode.NoError,
             DefaultStreamErrorCode = Http3ErrorCode.WebTransportSessionGone,
             ClientAuthenticationOptions = new SslClientAuthenticationOptions
@@ -488,6 +489,7 @@ public sealed class WebTransportSession : IAsyncDisposable
             MinDatagramQueueMaxBytes
         );
         Http3Connection.ThrowIfInvalidIdleTimeout(options.IdleTimeout);
+        Http3Connection.ThrowIfInvalidKeepAliveInterval(options.KeepAliveInterval);
 
         // The server does not open sessions: the session count and the request queue of the limits are not used by a client
         var limits = Http3Limits.Create(
