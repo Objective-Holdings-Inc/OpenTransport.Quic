@@ -296,4 +296,4 @@ parameter (Q2-Q21).
 `tests/AotSmoke.WebTransport` (a listener and a client session on loopback, a stream echo, a datagram echo, a clean close)
 published with `dotnet publish -c Release` and `PublishAot` on linux-x64 (re-run after Q2-1 and after Q2-2, and `tests/BrowserInterop.Server` published the same way): 0 warnings, 0 errors, and the native binary
 prints `OK: stream echo over loopback`, `OK: datagram echoed`, `OK: session closed` and exits 0. The project is not in
-`.github/workflows` (the spike touches no workflow): open point Q2-Q6.
+`.github/workflows` (the spike touches no workflow): open point Q2-Q6. Since Q2-3 the check is one command, `dotnet Scripts/AotCheck.cs`, which publishes both smokes and the browser server and fails on any warning ([aot.md](aot.md)); CI is still the owner's step (Q2-Q35).

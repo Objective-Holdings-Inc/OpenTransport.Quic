@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>OpenTransport.Quic.AllocationTests</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- An allocation count must not depend on the build configuration or on when the tiering thread promotes a method:
+         the code is optimized from the first call, in Debug and in Release (docs/design/benchmarks.md, section 3). -->
+    <Optimize>true</Optimize>
+    <TieredCompilation>false</TieredCompilation>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="TUnit" Version="1.90.0" />
+    <!-- The libraries are built in Release whatever the configuration of this project is: in Debug the state machine of every
+         async method is a class and allocates on each call, so a Debug build would measure the compiler, not the code. Every project
+         the code runs is named here, because SetConfiguration reaches only the project it is set on and not the projects behind it
+         (a build of this project alone otherwise took OpenTransport.Quic from Debug beside a Release OpenTransport.WebTransport).
+         A solution build ignores SetConfiguration and builds all of them in the configuration of the solution; the gates then skip
+         themselves with that reason (OptimizedLibrariesAttribute). -->
+    <ProjectReference
+      Include="../../src/OpenTransport.WebTransport/OpenTransport.WebTransport.csproj"
+      SetConfiguration="Configuration=Release"
+    />
+    <ProjectReference
+      Include="../../src/OpenTransport.Quic/OpenTransport.Quic.csproj"
+      SetConfiguration="Configuration=Release"
+    />
+    <ProjectReference
+      Include="../../src/OpenTransport.Quic.Native/OpenTransport.Quic.Native.csproj"
+      SetConfiguration="Configuration=Release"
+    />
+    <Compile Include="../Common/LoopbackCertificate.cs" Link="Common/LoopbackCertificate.cs" />
+    <Compile Include="../Common/QuicLoopback.cs" Link="Common/QuicLoopback.cs" />
+    <Compile Include="../Common/WebTransportLoopback.cs" Link="Common/WebTransportLoopback.cs" />
+    <!-- The captured Chrome request and SETTINGS the parser gates read (the copy the capture replay tests read). -->
+    <None
+      Include="../OpenTransport.WebTransport.Tests/Captures/chrome-all-1.json"
+      Link="Captures/chrome-all-1.json"
+      CopyToOutputDirectory="PreserveNewest"
+    />
+  </ItemGroup>
+</Project>

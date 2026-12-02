@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Not under OpenTransport.Quic: inside that namespace a name such as QuicConnection would mean this library whatever the
+         using directives say, and the harness of System.Net.Quic must mean the SDK type. -->
+    <RootNamespace>OpenTransport.Benchmarks</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- BenchmarkDotNet finds benchmark classes by reflection and runs them in this process. The harness is a measuring tool, not a
+         library: it is not trimmed and not published, so the AOT and trim analyzers do not apply to it. -->
+    <IsAotCompatible>false</IsAotCompatible>
+    <!-- BenchmarkDotNet needs public classes with public instance methods: CA1515 (make public types internal) and CA1822 (make
+         members static) would forbid exactly that. CA2007 (ConfigureAwait) is about library code that
+         runs under a caller's synchronization context; a console program has none. -->
+    <NoWarn>$(NoWarn);CA1515;CA1822;CA2007</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" Version="0.15.8" />
+    <ProjectReference Include="../../src/OpenTransport.WebTransport/OpenTransport.WebTransport.csproj" />
+    <Compile
+      Include="../../tests/Common/LoopbackCertificate.cs"
+      Link="Common/LoopbackCertificate.cs"
+    />
+    <Compile Include="../../tests/Common/QuicLoopback.cs" Link="Common/QuicLoopback.cs" />
+    <Compile
+      Include="../../tests/Common/WebTransportLoopback.cs"
+      Link="Common/WebTransportLoopback.cs"
+    />
+  </ItemGroup>
+</Project>

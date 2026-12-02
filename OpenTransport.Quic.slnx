@@ -8,6 +8,7 @@
     <Project Path="tests/AotSmoke/AotSmoke.csproj" />
     <Project Path="tests/AotSmoke.WebTransport/AotSmoke.WebTransport.csproj" />
     <Project Path="tests/BrowserInterop.Server/BrowserInterop.Server.csproj" />
+    <Project Path="tests/OpenTransport.Quic.AllocationTests/OpenTransport.Quic.AllocationTests.csproj" />
     <Project Path="tests/OpenTransport.Quic.Tests/OpenTransport.Quic.Tests.csproj" />
     <Project Path="tests/OpenTransport.WebTransport.Tests/OpenTransport.WebTransport.Tests.csproj" />
     <Project Path="tests/OpenTransport.Quic.HostNameTests/OpenTransport.Quic.HostNameTests.csproj" />

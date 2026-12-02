@@ -1,0 +1,35 @@
+namespace OpenTransport.Quic.AllocationTests;
+
+/// <summary>
+/// The allocation limit of every gated path, in bytes per operation, measured on linux-x64 with msquic 2.6.4 (the transport
+/// limits are measured there only: <see cref="LinuxX64OnlyAttribute"/>). Policy (docs/design/benchmarks.md, section 3):
+/// a path that allocates nothing is held to exactly 0; a parser path that runs on one thread repeats to the byte, so its limit
+/// is the measured value plus 16 bytes (the size of the smallest allocation: an object header and one field), which makes any
+/// added allocation fail; a transport path varies a little from run to run, so its limit is the largest value measured in at
+/// least eight runs, half of them on a single core, plus 10 percent, rounded up. A limit is raised only together with the
+/// change that causes it, and the reason goes in the change.
+/// </summary>
+internal static class AllocationBudgets
+{
+    // Exact: these paths allocate nothing
+    internal const double VariableLengthInteger = 0;
+    internal const double DataFrame = 0;
+    internal const double BufferedFrameHeader = 0;
+    internal const double UnknownCapsule = 0;
+    internal const double QuicSendDatagram = 0;
+    internal const double WebTransportSendDatagram = 0;
+
+    // Parsers, measured value plus 16: the payload array, the settings object and its dictionary, the field list and its strings,
+    // the copy of a 1,200-byte capsule value (1,200 + 24), the reason string and its tuple
+    internal const double HeadersFramePayload = 128; // measured 112
+    internal const double SettingsParse = 552; // measured 536
+    internal const double QPackDecodeConnect = 1392; // measured 1,376
+    internal const double DatagramCapsule = 1240; // measured 1,224
+    internal const double CloseCapsule = 144; // measured 128
+
+    // Transport (whole process, per round trip: two operations, one on each end), neither end takes a token
+    internal const double QuicStreamRoundTrip = 515; // measured, largest of 8 runs 467.4
+    internal const double QuicDatagramRoundTrip = 331; // measured, largest of 8 runs 300.5
+    internal const double WebTransportStreamRoundTrip = 1123; // measured, largest of 8 runs 1,020.2
+    internal const double WebTransportDatagramRoundTrip = 3443; // measured, largest of 8 runs 3,129.9
+}

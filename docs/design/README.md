@@ -14,6 +14,8 @@ may refine.
 | [native-build-and-packaging.md](native-build-and-packaging.md) | How msquic is obtained per RID, the macOS build recipe, NuGet layout, pinning and supply chain |
 | [engine-seam.md](engine-seam.md) | The managed seam that would let another QUIC engine replace msquic (step 4 contingency) |
 | [test-strategy.md](test-strategy.md) | Upstream tests to port, conformance, analyzers, benchmarks |
+| [benchmarks.md](benchmarks.md) | Benchmark harness (QUIC and WebTransport layers), deterministic allocation gates, the A/B method for later timing gates, first results |
+| [aot.md](aot.md) | The Native AOT gate (`Scripts/AotCheck.cs`), what is verified per platform, the reflection search |
 | [accepted-differences.md](accepted-differences.md) | Where the library knowingly differs from `System.Net.Quic` (host-name check, datagram floor, uncleared pool buffers, key logging) |
 | [slice-plan.md](slice-plan.md) | Ordered slices with effort and acceptance tests; risk table |
 | [upstream-monitor.md](upstream-monitor.md) | The scheduled upstream monitor: watched items, state file, workflow YAML |
