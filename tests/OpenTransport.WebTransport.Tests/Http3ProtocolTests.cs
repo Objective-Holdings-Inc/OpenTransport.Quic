@@ -227,10 +227,20 @@ public sealed class Http3ProtocolTests
         List<Capsule> capsules = [];
 
         // A truncated capsule is not read until it is complete
+        long skip = 0;
         await Assert
-            .That(Capsule.ReadCapsules(encoded.AsSpan(0, encoded.Length - 1), capsules, 1024))
+            .That(
+                Capsule.ReadCapsules(
+                    encoded.AsSpan(0, encoded.Length - 1),
+                    capsules,
+                    1024,
+                    ref skip
+                )
+            )
             .IsEqualTo(0);
-        await Assert.That(Capsule.ReadCapsules(encoded, capsules, 1024)).IsEqualTo(encoded.Length);
+        await Assert
+            .That(Capsule.ReadCapsules(encoded, capsules, 1024, ref skip))
+            .IsEqualTo(encoded.Length);
         Capsule capsule = capsules.Single();
         await Assert.That(capsule.Type).IsEqualTo(Capsule.CloseWebTransportSession);
         await Assert.That(Capsule.DecodeClose(capsule.Value.Span)).IsEqualTo((42u, "bye"));

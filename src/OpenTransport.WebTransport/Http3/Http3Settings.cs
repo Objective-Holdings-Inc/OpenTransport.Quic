@@ -11,9 +11,16 @@ internal sealed class Http3Settings
     public long? Get(long identifier) =>
         _values.TryGetValue(identifier, out var value) ? value : null;
 
+    // What a server says in its SETTINGS to say that it accepts WebTransport sessions: extended CONNECT (RFC 9220), HTTP datagrams
+    // and a WebTransport setting of a draft. A client checks it on the SETTINGS of the server before it sends its request.
     public bool SupportsWebTransport =>
-        Get(Http3SettingsIdentifier.EnableConnectProtocol) == 1
-        && (
+        Get(Http3SettingsIdentifier.EnableConnectProtocol) == 1 && IndicatesWebTransport;
+
+    // What a client says in its SETTINGS to say that it speaks WebTransport: extended CONNECT is announced by the server only
+    // (RFC 9220), so it is not asked of a client, but HTTP datagrams and a WebTransport setting are. A server checks it on the
+    // SETTINGS of the client before it hands a CONNECT request to the application.
+    public bool IndicatesWebTransport =>
+        (
             Get(Http3SettingsIdentifier.H3Datagram) == 1
             || Get(Http3SettingsIdentifier.H3DatagramDraft04) == 1
         )

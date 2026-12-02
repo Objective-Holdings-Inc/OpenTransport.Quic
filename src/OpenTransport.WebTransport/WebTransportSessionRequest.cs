@@ -14,6 +14,7 @@ public sealed class WebTransportSessionRequest
     private readonly WebTransportSession _session;
     private readonly QuicStream _connectStream;
     private int _responded;
+    private int _dequeued;
 
     internal WebTransportSessionRequest(
         WebTransportSession session,
@@ -22,9 +23,11 @@ public sealed class WebTransportSessionRequest
         string authority,
         string path,
         IReadOnlyList<string> protocols,
-        IPEndPoint? remoteEndPoint
+        IPEndPoint? remoteEndPoint,
+        long pendingBytes
     )
     {
+        PendingBytes = pendingBytes;
         _session = session;
         _connectStream = connectStream;
         Headers = headers;
@@ -32,6 +35,19 @@ public sealed class WebTransportSessionRequest
         Path = path;
         Protocols = protocols;
         RemoteEndPoint = remoteEndPoint;
+    }
+
+    // The size of the fields the request holds in the budget of its connection while it waits in the queue of the listener
+    internal long PendingBytes { get; }
+
+    // The application took the request out of the queue (or the listener dropped it): the connection gets its place and its
+    // bytes back, once
+    internal void OnDequeued()
+    {
+        if (Interlocked.Exchange(ref _dequeued, 1) == 0)
+        {
+            _session.Connection.ReleasePendingRequest(PendingBytes);
+        }
     }
 
     /// <summary>Gets the <c>:authority</c> of the request: the host and the port.</summary>
@@ -53,7 +69,7 @@ public sealed class WebTransportSessionRequest
     public IPEndPoint? RemoteEndPoint { get; }
 
     /// <summary>Accepts the session with a 200 response.</summary>
-    /// <param name="protocol">The application protocol picked from <see cref="Protocols"/>, sent in <c>wt-protocol</c>.</param>
+    /// <param name="protocol">The application protocol picked from <see cref="Protocols"/>, sent in <c>wt-protocol</c>; <see cref="ArgumentException"/> when it is not one of them.</param>
     /// <param name="headers">Additional response headers.</param>
     /// <param name="cancellationToken">The token to cancel the operation.</param>
     public async ValueTask<WebTransportSession> AcceptAsync(
@@ -62,6 +78,14 @@ public sealed class WebTransportSessionRequest
         CancellationToken cancellationToken = default
     )
     {
+        // The protocol is one the client offered (draft-ietf-webtrans-http3, application protocol negotiation); a refused call
+        // does not use up the answer
+        if (protocol is not null && !Protocols.Contains(protocol, StringComparer.Ordinal))
+            throw new ArgumentException(
+                "The protocol is not one the client offered.",
+                nameof(protocol)
+            );
+
         // The response is built first: an invalid protocol throws while the request can still be answered
         var fields = new List<QPackField> { new(":status", "200") };
         if (protocol is not null)
@@ -143,7 +167,11 @@ public sealed class WebTransportSessionRequest
                 .WriteHeadersAsync(_connectStream, fields, completeWrites: true, cancellationToken)
                 .ConfigureAwait(false);
         }
-        catch (QuicException) { }
+        catch (QuicException)
+        {
+            // The client is gone: the session was rejected all the same
+            WebTransportDiagnostics.Dropped("reject-request");
+        }
 
         await _session.DisposeAsync().ConfigureAwait(false);
     }

@@ -3,6 +3,7 @@
 // See THIRD-PARTY-NOTICES.md.
 using System.Net;
 using System.Net.Security;
+using System.Security.Authentication;
 using System.Threading.Channels;
 using OpenTransport.Quic;
 using OpenTransport.WebTransport.Http3;
@@ -17,17 +18,36 @@ namespace OpenTransport.WebTransport;
 public sealed class WebTransportListener : IAsyncDisposable
 {
     private readonly QuicListener _listener;
-    private readonly WebTransportListenerOptions _options;
+
+    private readonly Func<CancellationToken, ValueTask<QuicConnection>> _accept;
+    private readonly Http3Limits _limits;
+    private readonly int _maxConnections;
+    private readonly int _maxConnectionsPerAddress;
+    private readonly int _datagramQueueCapacity;
+    private readonly int _datagramQueueMaxBytes;
+    private readonly int _pendingStreamCapacity;
     private readonly Channel<WebTransportSessionRequest> _requests;
     private readonly CancellationTokenSource _disposeCancellation = new();
     private readonly Lock _lock = new();
     private readonly List<Http3Connection> _connections = [];
     private int _disposed;
 
-    private WebTransportListener(QuicListener listener, WebTransportListenerOptions options)
+    // The options are copied here: a change to the options object after ListenAsync has no effect (finding F17)
+    private WebTransportListener(
+        QuicListener listener,
+        WebTransportListenerOptions options,
+        Http3Limits limits,
+        Func<CancellationToken, ValueTask<QuicConnection>> accept
+    )
     {
         _listener = listener;
-        _options = options;
+        _accept = accept;
+        _limits = limits;
+        _maxConnections = options.MaxConnections;
+        _maxConnectionsPerAddress = options.MaxConnectionsPerAddress;
+        _datagramQueueCapacity = options.ReceivedDatagramQueueCapacity;
+        _datagramQueueMaxBytes = options.ReceivedDatagramQueueMaxBytes;
+        _pendingStreamCapacity = options.MaxPendingIncomingStreams;
 
         // A request nobody accepts is not held for ever: when the queue is full the request is answered with 503
         _requests = Channel.CreateBounded<WebTransportSessionRequest>(
@@ -36,7 +56,19 @@ public sealed class WebTransportListener : IAsyncDisposable
                 FullMode = BoundedChannelFullMode.Wait,
             }
         );
-        _ = AcceptConnectionsAsync();
+        ObserveAcceptLoop(AcceptConnectionsAsync());
+    }
+
+    // The bytes the connections of the listener hold for their peers right now (the sum of their budgets)
+    internal long InFlightBytes
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _connections.Sum(connection => connection.Budget.Used);
+            }
+        }
     }
 
     /// <summary>Gets the address the listener listens on.</summary>
@@ -44,9 +76,20 @@ public sealed class WebTransportListener : IAsyncDisposable
 
     /// <summary>Starts listening.</summary>
     /// <exception cref="PlatformNotSupportedException">QUIC is not available.</exception>
-    public static async ValueTask<WebTransportListener> ListenAsync(
+    public static ValueTask<WebTransportListener> ListenAsync(
         WebTransportListenerOptions options,
         CancellationToken cancellationToken = default
+    ) => ListenAsync(options, decorateAccept: null, cancellationToken);
+
+    // The accept of QUIC connections can be wrapped by a caller inside the assembly, so the tests can make a handshake end with
+    // the exceptions the QUIC layer queues for it
+    internal static async ValueTask<WebTransportListener> ListenAsync(
+        WebTransportListenerOptions options,
+        Func<
+            Func<CancellationToken, ValueTask<QuicConnection>>,
+            Func<CancellationToken, ValueTask<QuicConnection>>
+        >? decorateAccept,
+        CancellationToken cancellationToken
     )
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -59,12 +102,33 @@ public sealed class WebTransportListener : IAsyncDisposable
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxPendingRequests, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxPendingIncomingStreams, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.ReceivedDatagramQueueCapacity, 1);
-        ArgumentOutOfRangeException.ThrowIfLessThan(options.ReceivedDatagramQueueMaxBytes, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(
+            options.ReceivedDatagramQueueMaxBytes,
+            WebTransportSession.MinDatagramQueueMaxBytes
+        );
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxIncomingStreams, 1);
         Http3Connection.ThrowIfInvalidIdleTimeout(options.IdleTimeout);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(
             options.MaxIncomingStreams,
             ushort.MaxValue - 3
+        );
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxConnections, 1);
+        ArgumentOutOfRangeException.ThrowIfNegative(options.MaxConnectionsPerAddress);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            options.MaxSessionsPerConnection,
+            options.MaxIncomingStreams
+        );
+        var limits = Http3Limits.Create(
+            options.TimeProvider,
+            options.SettingsTimeout,
+            options.StreamPrefaceTimeout,
+            options.BufferedStreamTimeout,
+            options.CapsuleReadTimeout,
+            options.NoSessionTimeout,
+            options.MaxSessionsPerConnection,
+            options.MaxPendingRequestsPerConnection,
+            options.MaxStreamsPerSession,
+            options.MaxConnectionMemory
         );
 
         var connectionOptions = new QuicServerConnectionOptions
@@ -78,7 +142,7 @@ public sealed class WebTransportListener : IAsyncDisposable
             IdleTimeout = options.IdleTimeout,
             DefaultCloseErrorCode = Http3ErrorCode.NoError,
             DefaultStreamErrorCode = Http3ErrorCode.WebTransportSessionGone,
-            DatagramMaxReceiveLength = Http3Connection.MaxDatagramLength + 8,
+            DatagramMaxReceiveLength = Http3Connection.MaxDatagramReceiveLength,
             ServerAuthenticationOptions = new SslServerAuthenticationOptions
             {
                 ServerCertificate = options.ServerCertificate,
@@ -95,11 +159,18 @@ public sealed class WebTransportListener : IAsyncDisposable
         var listener = await QuicListener
             .ListenAsync(listenerOptions, cancellationToken)
             .ConfigureAwait(false);
-        return new WebTransportListener(listener, options);
+        Func<CancellationToken, ValueTask<QuicConnection>> accept = listener.AcceptConnectionAsync;
+        return new WebTransportListener(
+            listener,
+            options,
+            limits,
+            decorateAccept is null ? accept : decorateAccept(accept)
+        );
     }
 
     /// <summary>Waits for the next WebTransport CONNECT request.</summary>
     /// <exception cref="ObjectDisposedException">The listener is disposed.</exception>
+    /// <exception cref="WebTransportException">The listener stopped accepting connections because of an unexpected error: see the inner exception.</exception>
     public async ValueTask<WebTransportSessionRequest> AcceptAsync(
         CancellationToken cancellationToken = default
     )
@@ -107,7 +178,17 @@ public sealed class WebTransportListener : IAsyncDisposable
         ObjectDisposedException.ThrowIf(_disposed != 0, this);
         try
         {
-            return await _requests.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+            var request = await _requests.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+            request.OnDequeued();
+            return request;
+        }
+        catch (ChannelClosedException ex) when (ex.InnerException is { } inner)
+        {
+            throw new WebTransportException(
+                WebTransportError.ConnectionFailed,
+                "The listener stopped accepting connections.",
+                inner
+            );
         }
         catch (ChannelClosedException ex)
         {
@@ -115,67 +196,173 @@ public sealed class WebTransportListener : IAsyncDisposable
         }
     }
 
-    private async Task AcceptConnectionsAsync()
+    // The accept loop is a task nobody awaits (finding F14): an exception it ends with is reported to AcceptAsync
+    private void ObserveAcceptLoop(Task task) =>
+        _ = task.ContinueWith(
+            static (completed, state) =>
+                ((WebTransportListener)state!).OnAcceptLoopFault(
+                    completed.Exception!.InnerException!
+                ),
+            this,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
+
+    private void OnAcceptLoopFault(Exception exception)
     {
-        try
-        {
-            while (true)
-            {
-                var quic = await _listener
-                    .AcceptConnectionAsync(_disposeCancellation.Token)
-                    .ConfigureAwait(false);
-                _ = StartConnectionAsync(quic);
-            }
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
+        WebTransportDiagnostics.Unexpected(exception.GetType().Name);
+        _requests.Writer.TryComplete(exception);
     }
 
-    private async Task StartConnectionAsync(QuicConnection quic)
+    // While the listener is not disposed, whatever AcceptConnectionAsync throws is the outcome of one handshake: the QUIC layer
+    // queues the exception of each failed handshake as it is (a SocketException for an unreachable peer, an
+    // OperationCanceledException when the handshake timeout and the shutdown of the connection race, an AuthenticationException,
+    // a QuicException) and has already disposed that connection. It is counted, with the name of its type as the only tag, and
+    // the loop goes on at once, because each failure holds one place of the QUIC backlog until it is taken; it ends only when the
+    // listener is disposed (finding F19). It cannot spin: the accept waits while the queue is empty, and every exception is a
+    // handshake that has been paid for already.
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Design",
+        "CA1031:Do not catch general exception types",
+        Justification = "The exception is the outcome of one handshake, which the QUIC layer queued for the accept; it is counted, and the listener must go on whatever its type."
+    )]
+    private async Task AcceptConnectionsAsync()
     {
-        // Each session is a request stream: the limit of the bidirectional streams bounds the sessions of a connection
-        var connection = new Http3Connection(quic, OnRequest, _options.MaxIncomingStreams);
+        while (true)
+        {
+            QuicConnection quic;
+            try
+            {
+                quic = await _accept(_disposeCancellation.Token).ConfigureAwait(false);
+            }
+            catch (Exception) when (_disposeCancellation.IsCancellationRequested || _disposed != 0)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                WebTransportDiagnostics.Dropped("handshake-" + ex.GetType().Name);
+
+                continue;
+            }
+
+            var connection = new Http3Connection(quic, _limits, OnRequest);
+            connection.Observe(ServeConnectionAsync(connection));
+        }
+    }
+
+    private async Task ServeConnectionAsync(Http3Connection connection)
+    {
+        string? refusal = null;
         lock (_lock)
         {
             if (_disposed != 0)
             {
-                _ = connection.DisposeAsync().AsTask();
+                connection.Observe(connection.DisposeAsync().AsTask());
                 return;
             }
 
-            _connections.Add(connection);
+            if (_connections.Count >= _maxConnections)
+            {
+                refusal = "connections";
+            }
+            else if (
+                _maxConnectionsPerAddress > 0
+                && CountConnectionsOfAddress(connection) >= _maxConnectionsPerAddress
+            )
+            {
+                refusal = "connections-per-address";
+            }
+            else
+            {
+                _connections.Add(connection);
+            }
         }
 
+        if (refusal is not null)
+        {
+            // The listener serves as many connections as it was told to: this one is told why it is closed
+            WebTransportDiagnostics.Refused(refusal);
+            try
+            {
+                await connection.CloseAsync(Http3ErrorCode.ExcessiveLoad).ConfigureAwait(false);
+            }
+            catch (QuicException)
+            {
+                WebTransportDiagnostics.Dropped("close-refused-connection");
+            }
+
+            await connection.DisposeAsync().ConfigureAwait(false);
+            return;
+        }
+
+        // The place of the connection is given back on every path out of here, so an exception nobody expects cannot lock the
+        // listener out one place at a time (finding N3 of round 2)
         try
         {
             await connection.StartAsync(_disposeCancellation.Token).ConfigureAwait(false);
             await connection.Closed.ConfigureAwait(false);
         }
         catch (Exception ex)
-            when (ex is QuicException or OperationCanceledException or ObjectDisposedException) { }
-
-        lock (_lock)
+            when (ex is QuicException or OperationCanceledException or ObjectDisposedException)
         {
-            _connections.Remove(connection);
+            WebTransportDiagnostics.Dropped("serve-connection");
+        }
+        finally
+        {
+            lock (_lock)
+            {
+                _connections.Remove(connection);
+            }
+
+            await connection.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    // The connections this listener serves that come from the address of this one (an IPv4 address mapped into IPv6 is the same
+    // address); the caller holds the lock
+    private int CountConnectionsOfAddress(Http3Connection connection)
+    {
+        var address = connection.Quic.RemoteEndPoint?.Address;
+        if (address is null)
+            return 0;
+
+        address = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+        var count = 0;
+        foreach (var other in _connections)
+        {
+            var otherAddress = other.Quic.RemoteEndPoint?.Address;
+            if (otherAddress is not null)
+            {
+                otherAddress = otherAddress.IsIPv4MappedToIPv6
+                    ? otherAddress.MapToIPv4()
+                    : otherAddress;
+                if (otherAddress.Equals(address))
+                    count++;
+            }
         }
 
-        await connection.DisposeAsync().ConfigureAwait(false);
+        return count;
     }
 
     private void OnRequest(
         Http3Connection connection,
         QuicStream stream,
         Http3FrameReader reader,
-        List<QPackField> fields
+        List<QPackField> fields,
+        Http3Settings peerSettings
     )
     {
-        _ = HandleRequestAsync(connection, stream, reader, fields);
+        connection.Observe(HandleRequestAsync(connection, stream, reader, fields, peerSettings));
     }
 
     private async Task HandleRequestAsync(
         Http3Connection connection,
         QuicStream stream,
         Http3FrameReader reader,
-        List<QPackField> fields
+        List<QPackField> fields,
+        Http3Settings peerSettings
     )
     {
         string? method = null;
@@ -184,6 +371,7 @@ public sealed class WebTransportListener : IAsyncDisposable
         string? authority = null;
         string? path = null;
         var headers = new List<KeyValuePair<string, string>>();
+        var heldBytes = Http3Connection.HeldSize(fields);
         var valid = true;
         var pseudoHeadersEnded = false;
         foreach (var field in fields)
@@ -229,8 +417,52 @@ public sealed class WebTransportListener : IAsyncDisposable
             else
             {
                 pseudoHeadersEnded = true;
+
+                // The fields an application reads as one value are not repeated: a proxy and the application would pick
+                // different ones (review finding N5)
+                if (
+                    field.Name is "host" or "origin" or "wt-available-protocols"
+                    && headers.Exists(header => header.Key == field.Name)
+                )
+                {
+                    valid = false;
+                    break;
+                }
+
                 headers.Add(KeyValuePair.Create(field.Name, field.Value));
             }
+        }
+
+        // RFC 9114 section 4.3.1: the path starts with a slash, the authority is a host and a port, and a host field says the
+        // same as the authority
+        if (
+            valid
+            && (
+                path is { Length: > 0 } && path[0] != '/'
+                || authority is { Length: > 0 } && !Http3FieldValidation.IsValidAuthority(authority)
+                || headers.Exists(header =>
+                    header.Key == "host" && authority is not null && header.Value != authority
+                )
+            )
+        )
+        {
+            valid = false;
+        }
+
+        // The protocols the client offers: as many and as long as a client of this library offers them, no more (the field is
+        // at most a field section, and each protocol would be a string of its own)
+        var protocolsHeader = headers
+            .FirstOrDefault(header => header.Key == "wt-available-protocols")
+            .Value;
+        var protocols = protocolsHeader is null
+            ? []
+            : StructuredFieldStrings.ParseList(protocolsHeader) ?? [];
+        if (
+            protocols.Count > WebTransportSession.MaxProtocols
+            || protocols.Exists(p => p.Length > WebTransportSession.MaxProtocolLength)
+        )
+        {
+            valid = false;
         }
 
         try
@@ -239,26 +471,26 @@ public sealed class WebTransportListener : IAsyncDisposable
             if (!valid || method is null)
             {
                 connection.CloseSessionId(stream.Id);
+                connection.ReleasePendingRequest(heldBytes);
                 stream.Abort(QuicAbortDirection.Both, Http3ErrorCode.MessageError);
+                reader.Release();
                 await stream.DisposeAsync().ConfigureAwait(false);
                 return;
             }
 
+            // The listener serves WebTransport only, and only to a peer whose SETTINGS say that it speaks it
+            var isWebTransportConnect = method == "CONNECT" && protocol == "webtransport";
             if (
-                method != "CONNECT"
-                || protocol != "webtransport"
+                !isWebTransportConnect
                 || scheme != "https"
                 || string.IsNullOrEmpty(authority)
                 || string.IsNullOrEmpty(path)
+                || !peerSettings.IndicatesWebTransport
             )
             {
-                // The listener only serves WebTransport
                 connection.CloseSessionId(stream.Id);
-                var status =
-                    method == "CONNECT" && protocol is not null && protocol != "webtransport"
-                        ? "501"
-                    : method == "CONNECT" && protocol == "webtransport" ? "400"
-                    : "501";
+                connection.ReleasePendingRequest(heldBytes);
+                var status = isWebTransportConnect ? "400" : "501";
                 await Http3Connection
                     .WriteHeadersAsync(
                         stream,
@@ -268,6 +500,7 @@ public sealed class WebTransportListener : IAsyncDisposable
                     )
                     .ConfigureAwait(false);
                 stream.Abort(QuicAbortDirection.Read, Http3ErrorCode.NoError);
+                reader.Release();
                 await stream.DisposeAsync().ConfigureAwait(false);
                 return;
             }
@@ -275,26 +508,23 @@ public sealed class WebTransportListener : IAsyncDisposable
         catch (Exception ex)
             when (ex is QuicException or OperationCanceledException or ObjectDisposedException)
         {
+            // The client is gone before it was answered
+            WebTransportDiagnostics.Dropped("answer-request");
+            connection.ReleasePendingRequest(heldBytes);
+            reader.Release();
             await stream.DisposeAsync().ConfigureAwait(false);
             return;
         }
 
-        var protocolsHeader = headers
-            .FirstOrDefault(header => header.Key == "wt-available-protocols")
-            .Value;
-        var protocols = protocolsHeader is null
-            ? []
-            : StructuredFieldStrings.ParseList(protocolsHeader) ?? [];
         var session = new WebTransportSession(
             connection,
             stream,
             reader,
-            _options.ReceivedDatagramQueueCapacity,
-            _options.ReceivedDatagramQueueMaxBytes,
-            _options.MaxPendingIncomingStreams,
+            _datagramQueueCapacity,
+            _datagramQueueMaxBytes,
+            _pendingStreamCapacity,
             ownsConnection: false
         );
-        connection.RegisterSession(session);
         var request = new WebTransportSessionRequest(
             session,
             stream,
@@ -302,10 +532,22 @@ public sealed class WebTransportListener : IAsyncDisposable
             authority,
             path,
             protocols,
-            connection.Quic.RemoteEndPoint
+            connection.Quic.RemoteEndPoint,
+            heldBytes
         );
+
+        // The caps: the sessions the SETTINGS allowed, the requests this connection may have waiting, the memory it may hold
+        // for them, and the queue of the listener. A request that goes past one is answered with 503.
+        if (!connection.RegisterSession(session))
+        {
+            request.OnDequeued();
+            await request.RejectAsync(503).ConfigureAwait(false);
+            return;
+        }
+
         if (!_requests.Writer.TryWrite(request))
         {
+            request.OnDequeued();
             await request.RejectAsync(503).ConfigureAwait(false);
         }
     }
@@ -334,11 +576,16 @@ public sealed class WebTransportListener : IAsyncDisposable
 
         while (_requests.Reader.TryRead(out var request))
         {
+            request.OnDequeued();
             try
             {
                 await request.RejectAsync(503).ConfigureAwait(false);
             }
-            catch (InvalidOperationException) { }
+            catch (InvalidOperationException)
+            {
+                // The application answered the request before the listener was disposed
+                WebTransportDiagnostics.Dropped("reject-pending-request");
+            }
         }
 
         _disposeCancellation.Dispose();

@@ -72,16 +72,29 @@ internal readonly record struct Capsule(long Type, ReadOnlyMemory<byte> Value)
         return (BinaryPrimitives.ReadUInt32BigEndian(value), reason);
     }
 
-    // Reads the complete capsules at the start of the buffer, and returns the number of bytes they use
+    // Reads the complete capsules at the start of the buffer, and returns the number of bytes they use. A capsule of a type that
+    // nobody here defines is skipped (RFC 9297, section 3.2) whatever its size: only its header is read, and skipRemaining counts
+    // the bytes of its value that are still to come, so the next call goes on where this one stopped and nothing of it is
+    // buffered. A capsule that is defined here and larger than maxCapsuleSize is refused.
     public static int ReadCapsules(
         ReadOnlySpan<byte> buffer,
         List<Capsule> capsules,
-        int maxCapsuleSize
+        int maxCapsuleSize,
+        ref long skipRemaining
     )
     {
         var position = 0;
         while (true)
         {
+            if (skipRemaining > 0)
+            {
+                var skipped = (int)Math.Min(skipRemaining, buffer.Length - position);
+                position += skipped;
+                skipRemaining -= skipped;
+                if (skipRemaining > 0)
+                    return position;
+            }
+
             var remaining = buffer[position..];
             if (!VariableLengthInteger.TryRead(remaining, out var type, out var typeLength))
                 return position;
@@ -95,13 +108,25 @@ internal readonly record struct Capsule(long Type, ReadOnlyMemory<byte> Value)
             )
                 return position;
 
+            var headerLength = typeLength + lengthLength;
+            // A DATAGRAM capsule longer than a QUIC datagram would be dropped by the session: it is skipped like one of a type
+            // nobody defines, and never buffered
+            if (
+                type is not (Datagram or CloseWebTransportSession or DrainWebTransportSession)
+                || (type == Datagram && length > Http3Connection.MaxDatagramLength)
+            )
+            {
+                position += headerLength;
+                skipRemaining = length;
+                continue;
+            }
+
             if (length > maxCapsuleSize)
                 throw new Http3ProtocolException(
                     Http3ErrorCode.ExcessiveLoad,
                     "The capsule is too large."
                 );
 
-            var headerLength = typeLength + lengthLength;
             if (remaining.Length - headerLength < length)
                 return position;
 

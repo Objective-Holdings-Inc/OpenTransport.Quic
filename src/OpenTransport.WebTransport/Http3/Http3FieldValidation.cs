@@ -75,6 +75,93 @@ internal static class Http3FieldValidation
             );
     }
 
+    // The authority of a request (RFC 9114 section 4.3.1, RFC 3986 section 3.2): a host and an optional port, without user
+    // information. The host is a name of unreserved characters, sub-delimiters and percent-encoded bytes (an international name
+    // arrives as punycode), an IPv4 address (which is such a name) or an IPv6 address in brackets.
+    public static bool IsValidAuthority(string authority)
+    {
+        if (authority.Length == 0)
+            return false;
+
+        if (authority[0] == '[')
+        {
+            var end = authority.IndexOf(']', StringComparison.Ordinal);
+            if (end < 0)
+                return false;
+
+            var literal = authority.AsSpan(1, end - 1);
+            if (
+                literal.Contains('%')
+                || !System.Net.IPAddress.TryParse(literal, out var address)
+                || address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6
+            )
+                return false;
+
+            var rest = authority.AsSpan(end + 1);
+            return rest.IsEmpty || (rest[0] == ':' && IsValidPort(rest[1..]));
+        }
+
+        var colon = authority.IndexOf(':', StringComparison.Ordinal);
+        if (colon < 0)
+            return IsValidRegisteredName(authority);
+
+        // A second colon is no host and no port
+        return authority.IndexOf(':', colon + 1, StringComparison.Ordinal) < 0
+            && IsValidRegisteredName(authority.AsSpan(0, colon))
+            && IsValidPort(authority.AsSpan(colon + 1));
+    }
+
+    private static bool IsValidPort(ReadOnlySpan<char> port) =>
+        port.Length is >= 1 and <= 5
+        && port.IndexOfAnyExceptInRange('0', '9') < 0
+        && int.Parse(port, System.Globalization.CultureInfo.InvariantCulture) <= ushort.MaxValue;
+
+    private static bool IsValidRegisteredName(ReadOnlySpan<char> name)
+    {
+        if (name.IsEmpty)
+            return false;
+
+        for (var i = 0; i < name.Length; i++)
+        {
+            var c = name[i];
+            if (c == '%')
+            {
+                if (
+                    i + 2 >= name.Length
+                    || !char.IsAsciiHexDigit(name[i + 1])
+                    || !char.IsAsciiHexDigit(name[i + 2])
+                )
+                    return false;
+
+                i += 2;
+            }
+            else if (
+                !(
+                    char.IsAsciiLetterOrDigit(c)
+                    || c
+                        is '-'
+                            or '.'
+                            or '_'
+                            or '~'
+                            or '!'
+                            or '$'
+                            or '&'
+                            or '\''
+                            or '('
+                            or ')'
+                            or '*'
+                            or '+'
+                            or ','
+                            or ';'
+                            or '='
+                )
+            )
+                return false;
+        }
+
+        return true;
+    }
+
     // RFC 9110 section 5.6.2: token = 1*tchar
     private static bool IsTokenCharacter(char c) =>
         char.IsAsciiLetterOrDigit(c)

@@ -23,7 +23,16 @@ namespace OpenTransport.WebTransport;
 /// </remarks>
 public sealed class WebTransportSession : IAsyncDisposable
 {
-    private const int MaxCapsuleSize = 64 * 1024;
+    // The memory of a queued datagram beyond its payload: the entry of the channel and the header of the array
+    private const int DatagramEntryOverhead = 48;
+
+    // The smallest queue that can hold a datagram of one byte
+    internal const int MinDatagramQueueMaxBytes = DatagramEntryOverhead + 1;
+
+    // The largest capsule that is buffered: CLOSE is at most 4 + 1,024 bytes, DATAGRAM at most a QUIC datagram. A DATAGRAM capsule
+    // above that is skipped by its length, and so is a capsule of an unknown type.
+    private const int MaxCapsuleSize = 2 * 1024;
+    private const int MaxInterimResponses = 8;
     private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(5);
     private static readonly SslApplicationProtocol Http3Protocol = SslApplicationProtocol.Http3;
 
@@ -34,7 +43,8 @@ public sealed class WebTransportSession : IAsyncDisposable
     private readonly Channel<WebTransportStream> _incomingStreams;
     private readonly Channel<ReadOnlyMemory<byte>> _datagrams;
     private readonly int _datagramQueueMaxBytes;
-    private long _datagramQueueBytes; // guarded by _datagramLock
+    private long _datagramQueueBytes; // guarded by _datagramLock: queued, and reserved from the budget of the connection
+    private bool _datagramBytesReleased; // guarded by _datagramLock: the session ended and gave its queue back to the budget
     private readonly Lock _datagramLock = new();
     private readonly TaskCompletionSource<WebTransportCloseInfo> _closed = new(
         TaskCreationOptions.RunContinuationsAsynchronously
@@ -48,6 +58,7 @@ public sealed class WebTransportSession : IAsyncDisposable
     private WebTransportException? _closeException;
     private bool _isEstablished;
     private bool _isTerminated;
+    private int _inboundStreamCount; // guarded by _lock: the streams the peer opened and the application did not dispose yet
     private int _disposed;
 
     internal WebTransportSession(
@@ -80,9 +91,8 @@ public sealed class WebTransportSession : IAsyncDisposable
             {
                 FullMode = BoundedChannelFullMode.DropOldest,
             },
-            dropped => _datagramQueueBytes -= dropped.Length
+            dropped => UncountDatagram(dropped.Length)
         );
-        _ = _closed.Task.Exception;
     }
 
     /// <summary>Gets the identifier of the session: the identifier of its CONNECT stream.</summary>
@@ -124,6 +134,8 @@ public sealed class WebTransportSession : IAsyncDisposable
 
     internal WebTransportException? CloseException => _closeException;
 
+    internal Http3Connection Connection => _connection;
+
     /// <summary>Opens a WebTransport session to a server.</summary>
     /// <param name="uri">The <c>https</c> URL of the session.</param>
     /// <param name="options">The options.</param>
@@ -149,8 +161,14 @@ public sealed class WebTransportSession : IAsyncDisposable
         options ??= new WebTransportClientOptions();
 
         // Everything is checked before the handshake: a refused option costs no connection
-        var certificateHashes = ValidateOptions(options);
+        var (certificateHashes, limits) = ValidateOptions(options);
         var fields = BuildRequestFields(uri, options);
+
+        // What is read after the handshake is read now: the options object is not looked at again (finding F17)
+        var offeredProtocols = options.Protocols.ToArray();
+        var datagramQueueCapacity = options.ReceivedDatagramQueueCapacity;
+        var datagramQueueMaxBytes = options.ReceivedDatagramQueueMaxBytes;
+        var pendingStreamCapacity = options.MaxPendingIncomingStreams;
 
         // The host of the URL is already in ASCII (punycode) when the URL comes from a URL parser; IPv6 hosts lose their brackets
         var host = uri.Host.Trim('[', ']');
@@ -159,7 +177,7 @@ public sealed class WebTransportSession : IAsyncDisposable
         {
             RemoteEndPoint = new DnsEndPoint(host, uri.Port),
             DatagramReceiveEnabled = true,
-            DatagramMaxReceiveLength = Http3Connection.MaxDatagramLength + 8,
+            DatagramMaxReceiveLength = Http3Connection.MaxDatagramReceiveLength,
             MaxInboundBidirectionalStreams = options.MaxIncomingStreams,
 
             // The control stream and the QPACK streams of the server
@@ -177,7 +195,11 @@ public sealed class WebTransportSession : IAsyncDisposable
                 RemoteCertificateValidationCallback =
                     certificateHashes.Length > 0
                         ? (_, certificate, _, _) =>
-                            IsCertificateHashAllowed(certificate, certificateHashes)
+                            IsCertificateHashAllowed(
+                                certificate,
+                                certificateHashes,
+                                limits.TimeProvider.GetUtcNow()
+                            )
                         : options.RemoteCertificateValidationCallback,
             },
         };
@@ -201,7 +223,7 @@ public sealed class WebTransportSession : IAsyncDisposable
         }
 
         // The server does not open sessions: the value only says that the client supports WebTransport
-        var connection = new Http3Connection(quic, onRequest: null, maxSessions: 1);
+        var connection = new Http3Connection(quic, limits, onRequest: null);
         WebTransportSession? session = null;
         try
         {
@@ -227,9 +249,9 @@ public sealed class WebTransportSession : IAsyncDisposable
                 connection,
                 stream,
                 reader,
-                options.ReceivedDatagramQueueCapacity,
-                options.ReceivedDatagramQueueMaxBytes,
-                options.MaxPendingIncomingStreams,
+                datagramQueueCapacity,
+                datagramQueueMaxBytes,
+                pendingStreamCapacity,
                 ownsConnection: true
             );
             connection.RegisterSession(session);
@@ -240,10 +262,10 @@ public sealed class WebTransportSession : IAsyncDisposable
 
             List<QPackField> response;
             int status;
+            var interimResponses = 0;
             while (true)
             {
-                response = await Http3Connection
-                    .ReadHeadersAsync(reader, firstFrameType: null, cancellationToken)
+                response = await ReadResponseHeadersAsync(stream, reader, limits, cancellationToken)
                     .ConfigureAwait(false);
                 if (!response.TrueForAll(Http3FieldValidation.IsValid))
                     throw new Http3ProtocolException(
@@ -265,9 +287,15 @@ public sealed class WebTransportSession : IAsyncDisposable
                         "The response has no valid :status."
                     );
 
-                // Interim responses are skipped
+                // Interim responses are skipped, a few of them (finding F11)
                 if (status is >= 200 or 101)
                     break;
+
+                if (++interimResponses > MaxInterimResponses)
+                    throw new Http3ProtocolException(
+                        Http3ErrorCode.MessageError,
+                        "The server sent too many interim responses."
+                    );
             }
 
             if (status is < 200 or > 299)
@@ -283,10 +311,7 @@ public sealed class WebTransportSession : IAsyncDisposable
                 .Where(field => field.Name is not [':', ..])
                 .Select(field => KeyValuePair.Create(field.Name, field.Value))
                 .ToArray();
-            var protocolValue = headers.FirstOrDefault(header => header.Key == "wt-protocol").Value;
-            session.Protocol = protocolValue is null
-                ? null
-                : StructuredFieldStrings.ParseItem(protocolValue);
+            session.Protocol = SelectedProtocol(headers, offeredProtocols);
             session.ResponseHeaders = headers;
             session.Start();
             return session;
@@ -324,13 +349,88 @@ public sealed class WebTransportSession : IAsyncDisposable
         }
     }
 
+    // The protocol the server picked: one string, and one of the protocols the client offered (draft-ietf-webtrans-http3,
+    // application protocol negotiation). A response that has none, or a value the client cannot use, is refused.
+    private static string? SelectedProtocol(
+        KeyValuePair<string, string>[] headers,
+        string[] offeredProtocols
+    )
+    {
+        string? value = null;
+        foreach (var header in headers)
+        {
+            if (header.Key != "wt-protocol")
+                continue;
+
+            if (value is not null)
+                throw new Http3ProtocolException(
+                    Http3ErrorCode.MessageError,
+                    "The response has more than one wt-protocol field."
+                );
+
+            value = header.Value;
+        }
+
+        if (value is null)
+            return null;
+
+        var selected =
+            StructuredFieldStrings.ParseItem(value)
+            ?? throw new Http3ProtocolException(
+                Http3ErrorCode.MessageError,
+                "The wt-protocol field of the response is not a string."
+            );
+        if (!offeredProtocols.Contains(selected, StringComparer.Ordinal))
+            throw new Http3ProtocolException(
+                Http3ErrorCode.MessageError,
+                "The server picked a protocol the client did not offer."
+            );
+
+        return selected;
+    }
+
+    // The wait for the first byte of a response has no deadline of its own: the application of the server decides how long it
+    // takes to answer, and the token of the caller bounds it. The rest of the HEADERS frame has one (finding F10).
+    private static async Task<List<QPackField>> ReadResponseHeadersAsync(
+        QuicStream stream,
+        Http3FrameReader reader,
+        Http3Limits limits,
+        CancellationToken cancellationToken
+    )
+    {
+        await reader.WaitForDataAsync(cancellationToken).ConfigureAwait(false);
+        using var deadline = new ReadDeadline(
+            limits.StreamPrefaceTimeout,
+            limits.TimeProvider,
+            () => stream.Abort(QuicAbortDirection.Both, Http3ErrorCode.RequestIncomplete)
+        );
+        try
+        {
+            return await Http3Connection
+                .ReadHeadersAsync(reader, firstFrameType: null, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (QuicException)
+            when (deadline.IsExpired && !cancellationToken.IsCancellationRequested)
+        {
+            WebTransportDiagnostics.Refused("response-timeout");
+            throw new Http3ProtocolException(
+                Http3ErrorCode.RequestIncomplete,
+                "The server did not finish its response in time."
+            );
+        }
+    }
+
     // The limits of a request the client will send: a peer of this library accepts at most MaxFieldSectionSize of fields
-    private const int MaxProtocols = 32;
-    private const int MaxProtocolLength = 256;
+    internal const int MaxProtocols = 32;
+    internal const int MaxProtocolLength = 256;
     private const int Sha256Length = 32;
 
-    // Throws ArgumentException (or a subclass) for an option that cannot work; returns the certificate hashes, copied
-    private static byte[][] ValidateOptions(WebTransportClientOptions options)
+    // Throws ArgumentException (or a subclass) for an option that cannot work; returns the certificate hashes, copied, and the
+    // limits of the connection: the options are not read again after this call (finding F17)
+    private static (byte[][] CertificateHashes, Http3Limits Limits) ValidateOptions(
+        WebTransportClientOptions options
+    )
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxIncomingStreams, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(
@@ -339,8 +439,25 @@ public sealed class WebTransportSession : IAsyncDisposable
         );
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxPendingIncomingStreams, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.ReceivedDatagramQueueCapacity, 1);
-        ArgumentOutOfRangeException.ThrowIfLessThan(options.ReceivedDatagramQueueMaxBytes, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(
+            options.ReceivedDatagramQueueMaxBytes,
+            MinDatagramQueueMaxBytes
+        );
         Http3Connection.ThrowIfInvalidIdleTimeout(options.IdleTimeout);
+
+        // The server does not open sessions: the session count and the request queue of the limits are not used by a client
+        var limits = Http3Limits.Create(
+            options.TimeProvider,
+            options.SettingsTimeout,
+            options.StreamPrefaceTimeout,
+            options.BufferedStreamTimeout,
+            options.CapsuleReadTimeout,
+            Http3Limits.DefaultNoSessionTimeout,
+            maxSessions: 1,
+            maxPendingRequests: 1,
+            options.MaxStreamsPerSession,
+            options.MaxConnectionMemory
+        );
 
         if (options.Protocols.Count > MaxProtocols)
             throw new ArgumentException(
@@ -372,7 +489,7 @@ public sealed class WebTransportSession : IAsyncDisposable
             hashes[i] = hash;
         }
 
-        return hashes;
+        return (hashes, limits);
     }
 
     private static List<QPackField> BuildRequestFields(Uri uri, WebTransportClientOptions options)
@@ -424,12 +541,15 @@ public sealed class WebTransportSession : IAsyncDisposable
 
     // The serverCertificateHashes rules of the WebTransport specification: the SHA-256 hash of the certificate is in the
     // list, the certificate is valid now, and its validity period is at most 14 days.
-    private static bool IsCertificateHashAllowed(X509Certificate? certificate, byte[][] hashes)
+    private static bool IsCertificateHashAllowed(
+        X509Certificate? certificate,
+        byte[][] hashes,
+        DateTimeOffset now
+    )
     {
         if (certificate is not X509Certificate2 certificate2)
             return false;
 
-        var now = DateTime.UtcNow;
         var notBefore = certificate2.NotBefore.ToUniversalTime();
         var notAfter = certificate2.NotAfter.ToUniversalTime();
         if (now < notBefore || now > notAfter || notAfter - notBefore > TimeSpan.FromDays(14))
@@ -447,7 +567,7 @@ public sealed class WebTransportSession : IAsyncDisposable
             _isEstablished = true;
         }
 
-        _ = ReadConnectStreamAsync();
+        _connection.Observe(ReadConnectStreamAsync());
     }
 
     /// <summary>Queues a datagram for sending. Datagrams are not retransmitted and their fate is not reported: the peer may not receive it.</summary>
@@ -493,11 +613,7 @@ public sealed class WebTransportSession : IAsyncDisposable
             var datagram = await _datagrams
                 .Reader.ReadAsync(cancellationToken)
                 .ConfigureAwait(false);
-            lock (_datagramLock)
-            {
-                _datagramQueueBytes -= datagram.Length;
-            }
-
+            UncountDatagram(datagram.Length);
             return datagram;
         }
         catch (ChannelClosedException)
@@ -618,7 +734,11 @@ public sealed class WebTransportSession : IAsyncDisposable
             await WriteCapsuleAsync(capsule, completeWrites: true, cancellationToken)
                 .ConfigureAwait(false);
             await _connectStream
-                .WritesClosed.WaitAsync(CloseTimeout, cancellationToken)
+                .WritesClosed.WaitAsync(
+                    CloseTimeout,
+                    _connection.Limits.TimeProvider,
+                    cancellationToken
+                )
                 .ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -627,7 +747,11 @@ public sealed class WebTransportSession : IAsyncDisposable
                         or TimeoutException
                         or ObjectDisposedException
                         or InvalidOperationException
-            ) { }
+            )
+        {
+            // The peer is gone or does not answer: the session is closed here all the same
+            WebTransportDiagnostics.Dropped("close-session");
+        }
 
         await CloseOwnedConnectionAsync().ConfigureAwait(false);
     }
@@ -659,6 +783,7 @@ public sealed class WebTransportSession : IAsyncDisposable
             );
         }
 
+        _connectReader.Release();
         await _connectStream.DisposeAsync().ConfigureAwait(false);
         if (_ownsConnection)
         {
@@ -701,20 +826,73 @@ public sealed class WebTransportSession : IAsyncDisposable
     {
         WebTransportCloseInfo? closeInfo = null;
         var closeHandled = false;
+
+        // Armed while a frame header or a capsule is half read (finding F10): a stream that idles between frames is not slow
+        ReadDeadline? deadline = null;
+        long skipRemaining = 0;
+
+        // What the assembly buffer holds in the budget: its capacity, not its count, because a list keeps what it grew to
+        long chargedCapacity = 0;
         try
         {
             var capsuleBuffer = new List<byte>();
             var capsules = new List<Capsule>();
-            var chunk = new byte[16 * 1024];
+
+            void ChargeCapacity()
+            {
+                // An empty buffer gives its array back: the next capsule is a few hundred bytes
+                if (capsuleBuffer.Count == 0)
+                {
+                    capsuleBuffer.Capacity = 0;
+                }
+
+                var capacity = capsuleBuffer.Capacity;
+                if (capacity > chargedCapacity)
+                {
+                    _connection.Budget.Reserve(capacity - chargedCapacity);
+                }
+                else if (capacity < chargedCapacity)
+                {
+                    _connection.Budget.Release(chargedCapacity - capacity);
+                }
+
+                chargedCapacity = capacity;
+            }
+
             while (true)
             {
-                var header = await _connectReader
-                    .ReadFrameHeaderAsync(CancellationToken.None)
-                    .ConfigureAwait(false);
-                if (header is null)
+                if (
+                    !await _connectReader
+                        .WaitForDataAsync(CancellationToken.None)
+                        .ConfigureAwait(false)
+                )
                     break;
 
-                var (type, length) = header.Value;
+                // A header that arrived whole needs no deadline; one that is half there has one
+                if (!_connectReader.TryReadFrameHeader(out var type, out var length))
+                {
+                    // A capsule that is half read has its deadline already: it is not replaced by one for the header (the
+                    // one it replaced would stay armed and end a session that is well)
+                    if (deadline is null)
+                    {
+                        deadline = StartPartialReadDeadline();
+                    }
+
+                    var header = await _connectReader
+                        .ReadFrameHeaderAsync(CancellationToken.None)
+                        .ConfigureAwait(false);
+                    if (capsuleBuffer.Count == 0 && skipRemaining == 0)
+                    {
+                        deadline.Dispose();
+                        deadline = null;
+                    }
+
+                    if (header is null)
+                        break;
+
+                    (type, length) = header.Value;
+                }
+
                 if (type == Http3FrameType.Data)
                 {
                     if (closeInfo is not null && length > 0)
@@ -728,25 +906,27 @@ public sealed class WebTransportSession : IAsyncDisposable
                     var remaining = length;
                     while (remaining > 0)
                     {
-                        var read = await _connectReader
-                            .ReadPayloadChunkAsync(
-                                chunk.AsMemory(0, (int)Math.Min(chunk.Length, remaining)),
-                                CancellationToken.None
-                            )
+                        var segment = await _connectReader
+                            .ReadPayloadSegmentAsync(remaining, CancellationToken.None)
                             .ConfigureAwait(false);
-                        remaining -= read;
-                        capsuleBuffer.AddRange(chunk.AsSpan(0, read));
+                        remaining -= segment.Length;
+
+                        // What is assembled here is held for the peer: it counts in the budget of the connection
+                        capsuleBuffer.AddRange(segment.Span);
+                        ChargeCapacity();
 
                         var consumed = Capsule.ReadCapsules(
                             System.Runtime.InteropServices.CollectionsMarshal.AsSpan(capsuleBuffer),
                             capsules,
-                            MaxCapsuleSize
+                            MaxCapsuleSize,
+                            ref skipRemaining
                         );
                         capsuleBuffer.RemoveRange(0, consumed);
+                        ChargeCapacity();
 
                         // CLOSE_WEBTRANSPORT_SESSION is the last capsule of the stream: nothing may follow it, not even the start of
                         // another capsule (draft-ietf-webtrans-http3, session termination)
-                        if (closeInfo is not null && capsuleBuffer.Count > 0)
+                        if (closeInfo is not null && (capsuleBuffer.Count > 0 || skipRemaining > 0))
                             throw new Http3ProtocolException(
                                 Http3ErrorCode.MessageError,
                                 "Data follows the CLOSE_WEBTRANSPORT_SESSION capsule."
@@ -780,6 +960,19 @@ public sealed class WebTransportSession : IAsyncDisposable
                         }
 
                         capsules.Clear();
+
+                        // A capsule that is not complete has a time to be, counted from its first byte (the stream may idle
+                        // between capsules)
+                        if (consumed > 0 || capsuleBuffer.Count == 0)
+                        {
+                            deadline?.Dispose();
+                            deadline = null;
+                        }
+
+                        if (capsuleBuffer.Count > 0 && deadline is null)
+                        {
+                            deadline = StartPartialReadDeadline();
+                        }
 
                         // The session ends when CLOSE is received, whether or not the peer ends the stream
                         if (closeInfo is not null && !closeHandled)
@@ -824,7 +1017,7 @@ public sealed class WebTransportSession : IAsyncDisposable
             }
 
             // A stream that ends inside a capsule is malformed (RFC 9297, section 3.3)
-            if (capsuleBuffer.Count != 0)
+            if (capsuleBuffer.Count != 0 || skipRemaining != 0)
                 throw new Http3ProtocolException(
                     Http3ErrorCode.MessageError,
                     "The CONNECT stream ends inside a capsule."
@@ -840,15 +1033,19 @@ public sealed class WebTransportSession : IAsyncDisposable
         }
         catch (Http3ProtocolException ex)
         {
-            _connectStream.Abort(QuicAbortDirection.Both, ex.ErrorCode);
-            // A peer that closed the session and then broke the rules still closed it
-            Terminate(
-                closeInfo,
-                closeInfo is null
-                    ? new WebTransportException(WebTransportError.ProtocolError, ex.Message, ex)
-                    : null
-            );
-            await CloseOwnedConnectionAsync().ConfigureAwait(false);
+            await FailConnectStreamAsync(ex, closeInfo).ConfigureAwait(false);
+        }
+        catch (QuicException) when (deadline is { IsExpired: true })
+        {
+            WebTransportDiagnostics.Refused("capsule-read-timeout");
+            await FailConnectStreamAsync(
+                    new Http3ProtocolException(
+                        Http3ErrorCode.MessageError,
+                        "The peer did not finish a frame or a capsule in time."
+                    ),
+                    closeInfo
+                )
+                .ConfigureAwait(false);
         }
         catch (Exception ex)
             when (ex is QuicException or ObjectDisposedException or InvalidOperationException)
@@ -873,6 +1070,42 @@ public sealed class WebTransportSession : IAsyncDisposable
                 await CloseOwnedConnectionAsync().ConfigureAwait(false);
             }
         }
+        finally
+        {
+            deadline?.Dispose();
+            _connection.Budget.Release(chargedCapacity);
+            _connectReader.Release();
+        }
+    }
+
+    // When it runs out the CONNECT stream is aborted with H3_MESSAGE_ERROR: the pending read throws and the session ends
+    private ReadDeadline StartPartialReadDeadline() =>
+        new(
+            _connection.Limits.CapsuleReadTimeout,
+            _connection.Limits.TimeProvider,
+            () => _connectStream.Abort(QuicAbortDirection.Both, Http3ErrorCode.MessageError)
+        );
+
+    // The peer broke the rules on the CONNECT stream: the stream is aborted with the error code, and the session ends
+    private async Task FailConnectStreamAsync(
+        Http3ProtocolException exception,
+        WebTransportCloseInfo? closeInfo
+    )
+    {
+        _connectStream.Abort(QuicAbortDirection.Both, exception.ErrorCode);
+
+        // A peer that closed the session and then broke the rules still closed it
+        Terminate(
+            closeInfo,
+            closeInfo is null
+                ? new WebTransportException(
+                    WebTransportError.ProtocolError,
+                    exception.Message,
+                    exception
+                )
+                : null
+        );
+        await CloseOwnedConnectionAsync().ConfigureAwait(false);
     }
 
     private async Task CompleteConnectStreamAsync()
@@ -881,10 +1114,19 @@ public sealed class WebTransportSession : IAsyncDisposable
         try
         {
             _connectStream.CompleteWrites();
-            await _connectStream.WritesClosed.WaitAsync(CloseTimeout).ConfigureAwait(false);
+            await _connectStream
+                .WritesClosed.WaitAsync(
+                    CloseTimeout,
+                    _connection.Limits.TimeProvider,
+                    CancellationToken.None
+                )
+                .ConfigureAwait(false);
         }
         catch (Exception ex)
-            when (ex is QuicException or TimeoutException or ObjectDisposedException) { }
+            when (ex is QuicException or TimeoutException or ObjectDisposedException)
+        {
+            WebTransportDiagnostics.Dropped("complete-connect-stream");
+        }
         finally
         {
             _connectStreamWriteLock.Release();
@@ -906,29 +1148,60 @@ public sealed class WebTransportSession : IAsyncDisposable
     internal void OnDrain() => _draining.TrySetResult();
 
     // A datagram of the QUIC connection or of a DATAGRAM capsule. Datagrams are unreliable (RFC 9297, section 3.5), so one
-    // that is too long for a path, or does not fit the queue, is dropped: the oldest ones go first to make room.
+    // that is too long for a path, or does not fit the queue or the budget of the connection, is dropped: the oldest ones of
+    // this session go first to make room.
     internal void OnDatagram(ReadOnlyMemory<byte> payload)
     {
         if (
             payload.Length > Http3Connection.MaxDatagramLength
-            || payload.Length > _datagramQueueMaxBytes
+            || payload.Length + DatagramEntryOverhead > _datagramQueueMaxBytes
         )
             return;
 
+        // A queued datagram holds its entry in the channel and its array header too, which a datagram of one byte would not pay
+        var charge = payload.Length + DatagramEntryOverhead;
+
         lock (_datagramLock)
         {
+            if (_datagramBytesReleased)
+                return;
+
             while (
-                _datagramQueueBytes + payload.Length > _datagramQueueMaxBytes
-                && _datagrams.Reader.TryRead(out var oldest)
+                _datagramQueueBytes + charge > _datagramQueueMaxBytes
+                || !_connection.Budget.TryReserveDroppable(charge)
             )
             {
-                _datagramQueueBytes -= oldest.Length;
+                if (!_datagrams.Reader.TryRead(out var oldest))
+                {
+                    WebTransportDiagnostics.Refused("datagram-budget");
+                    return;
+                }
+
+                UncountDatagram(oldest.Length);
             }
 
             if (_datagrams.Writer.TryWrite(payload))
             {
-                _datagramQueueBytes += payload.Length;
+                _datagramQueueBytes += charge;
             }
+            else
+            {
+                _connection.Budget.Release(charge);
+            }
+        }
+    }
+
+    // A datagram left the queue: its bytes go back to the budget of the connection (unless the session ended and already gave
+    // its queue back)
+    private void UncountDatagram(int length)
+    {
+        lock (_datagramLock)
+        {
+            if (_datagramBytesReleased)
+                return;
+
+            _datagramQueueBytes -= length + DatagramEntryOverhead;
+            _connection.Budget.Release(length + DatagramEntryOverhead);
         }
     }
 
@@ -937,13 +1210,35 @@ public sealed class WebTransportSession : IAsyncDisposable
 #pragma warning disable CA2000 // Dispose objects before losing scope: AcceptStreamAsync returns it, or it is disposed below
         var webTransportStream = new WebTransportStream(this, stream, isOutbound: false);
 #pragma warning restore CA2000
-        if (
-            !TryAddStream(webTransportStream)
-            || !_incomingStreams.Writer.TryWrite(webTransportStream)
-        )
+        long refusal;
+        lock (_lock)
         {
-            webTransportStream.AbortSessionGone();
-            _ = webTransportStream.DisposeAsync().AsTask();
+            if (_isTerminated)
+            {
+                refusal = Http3ErrorCode.WebTransportSessionGone;
+            }
+            else if (_inboundStreamCount >= _connection.Limits.MaxStreamsPerSession)
+            {
+                WebTransportDiagnostics.Refused("streams-per-session");
+                refusal = Http3ErrorCode.ExcessiveLoad;
+            }
+            else
+            {
+                _streams.Add(webTransportStream);
+                _inboundStreamCount++;
+                refusal = 0;
+            }
+        }
+
+        if (refusal == 0 && !_incomingStreams.Writer.TryWrite(webTransportStream))
+        {
+            refusal = Http3ErrorCode.WebTransportSessionGone;
+        }
+
+        if (refusal != 0)
+        {
+            webTransportStream.AbortWithHttp3Error(refusal);
+            _connection.Observe(webTransportStream.DisposeAsync().AsTask());
         }
     }
 
@@ -963,7 +1258,10 @@ public sealed class WebTransportSession : IAsyncDisposable
     {
         lock (_lock)
         {
-            _streams.Remove(stream);
+            if (_streams.Remove(stream) && !stream.IsOutbound)
+            {
+                _inboundStreamCount--;
+            }
         }
     }
 
@@ -979,6 +1277,7 @@ public sealed class WebTransportSession : IAsyncDisposable
             _isTerminated = true;
             streams = [.. _streams];
             _streams.Clear();
+            _inboundStreamCount = 0;
         }
 
         _closeException =
@@ -988,12 +1287,13 @@ public sealed class WebTransportSession : IAsyncDisposable
         {
             if (!stream.IsCompleted)
             {
-                stream.AbortSessionGone();
+                stream.AbortWithHttp3Error(Http3ErrorCode.WebTransportSessionGone);
             }
         }
 
         _incomingStreams.Writer.TryComplete();
         _datagrams.Writer.TryComplete();
+        ReleaseDatagramBudget();
         _connection.UnregisterSession(this);
         if (closeInfo is not null)
         {
@@ -1001,10 +1301,27 @@ public sealed class WebTransportSession : IAsyncDisposable
         }
         else
         {
+            // Closed is a task the application may never look at: its failure is reported to whoever awaits it, and is not
+            // left to the finalizer (finding F14)
             _closed.TrySetException(_closeException);
+            _ = _closed.Task.Exception;
         }
 
         return true;
+    }
+
+    // The session ended: what it queued is no longer held for the peer, the budget of the connection is free for the others
+    private void ReleaseDatagramBudget()
+    {
+        lock (_datagramLock)
+        {
+            if (_datagramBytesReleased)
+                return;
+
+            _datagramBytesReleased = true;
+            _connection.Budget.Release(_datagramQueueBytes);
+            _datagramQueueBytes = 0;
+        }
     }
 
     private void ThrowIfClosed()

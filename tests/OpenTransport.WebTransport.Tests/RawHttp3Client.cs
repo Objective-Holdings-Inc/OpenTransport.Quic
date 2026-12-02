@@ -27,7 +27,8 @@ internal sealed class RawHttp3Client : IAsyncDisposable
     internal static async Task<RawHttp3Client> ConnectAsync(
         IPEndPoint endpoint,
         byte[] pinnedSha256,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        int maxInboundUnidirectionalStreams = 16
     )
     {
         QuicConnection connection = await QuicConnection.ConnectAsync(
@@ -38,7 +39,7 @@ internal sealed class RawHttp3Client : IAsyncDisposable
                 DefaultCloseErrorCode = Http3ErrorCode.NoError,
                 DatagramReceiveEnabled = true,
                 // The server opens its control and QPACK streams (the client must allow them) and may open WebTransport streams
-                MaxInboundUnidirectionalStreams = 16,
+                MaxInboundUnidirectionalStreams = maxInboundUnidirectionalStreams,
                 MaxInboundBidirectionalStreams = 16,
                 ClientAuthenticationOptions = new SslClientAuthenticationOptions
                 {
@@ -102,6 +103,37 @@ internal sealed class RawHttp3Client : IAsyncDisposable
         _streams.Add(stream);
         await stream.WriteAsync(start, cancellationToken);
         return stream;
+    }
+
+    /// <summary>Opens a bidirectional stream that starts with the given bytes.</summary>
+    internal async Task<QuicStream> OpenBidirectionalAsync(
+        ReadOnlyMemory<byte> start,
+        CancellationToken cancellationToken
+    )
+    {
+        QuicStream stream = await Connection.OpenOutboundStreamAsync(
+            QuicStreamType.Bidirectional,
+            cancellationToken
+        );
+        _streams.Add(stream);
+        await stream.WriteAsync(start, cancellationToken);
+        return stream;
+    }
+
+    /// <summary>Opens the control stream and sends its stream type and the start of a frame, nothing more.</summary>
+    internal async Task OpenControlStreamAsync(
+        ReadOnlyMemory<byte> start,
+        CancellationToken cancellationToken
+    )
+    {
+        _control = await Connection.OpenOutboundStreamAsync(
+            QuicStreamType.Unidirectional,
+            cancellationToken
+        );
+        byte[] bytes = new byte[1 + start.Length];
+        bytes[0] = (byte)Http3StreamType.Control;
+        start.CopyTo(bytes.AsMemory(1));
+        await _control.WriteAsync(bytes, cancellationToken);
     }
 
     /// <summary>Reads the SETTINGS the server sends on its control stream (the first unidirectional stream of type 0).</summary>

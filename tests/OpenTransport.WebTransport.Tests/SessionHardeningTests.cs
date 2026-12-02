@@ -29,7 +29,7 @@ public sealed class SessionHardeningTests
     private static readonly TimeSpan s_refusal = TimeSpan.FromSeconds(10);
 
     /// <summary>The raw client, the CONNECT stream and the accepted server session after a completed CONNECT.</summary>
-    private static async Task<(
+    internal static async Task<(
         RawHttp3Client Raw,
         QuicStream Request,
         WebTransportSession Session

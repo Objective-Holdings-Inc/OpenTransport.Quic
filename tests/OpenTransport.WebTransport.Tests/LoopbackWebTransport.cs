@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
+using OpenTransport.Quic;
 using OpenTransport.Quic.Tests;
 
 namespace OpenTransport.WebTransport.Tests;
@@ -27,14 +28,22 @@ internal sealed class LoopbackWebTransport : IAsyncDisposable
     public X509Certificate2 Certificate { get; }
 
     public static async Task<LoopbackWebTransport> StartAsync(
-        WebTransportListenerOptions? options = null
+        WebTransportListenerOptions? options = null,
+        Func<
+            Func<CancellationToken, ValueTask<QuicConnection>>,
+            Func<CancellationToken, ValueTask<QuicConnection>>
+        >? decorateAccept = null
     )
     {
         X509Certificate2 certificate = LoopbackCertificate.Create();
         options ??= new WebTransportListenerOptions();
         options.ListenEndPoint = new IPEndPoint(IPAddress.Loopback, 0);
         options.ServerCertificate = certificate;
-        WebTransportListener listener = await WebTransportListener.ListenAsync(options);
+        WebTransportListener listener = await WebTransportListener.ListenAsync(
+            options,
+            decorateAccept,
+            CancellationToken.None
+        );
         return new LoopbackWebTransport(listener, certificate);
     }
 

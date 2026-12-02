@@ -52,7 +52,9 @@ internal static class StructuredFieldStrings
                 return null;
 
             result.Add(item);
-            SkipParameters(value, ref position);
+            if (!TrySkipParameters(value, ref position))
+                return null;
+
             SkipWhitespace(value, ref position);
             if (position == value.Length)
                 return result;
@@ -75,7 +77,9 @@ internal static class StructuredFieldStrings
         if (result is null)
             return null;
 
-        SkipParameters(value, ref position);
+        if (!TrySkipParameters(value, ref position))
+            return null;
+
         SkipWhitespace(value, ref position);
         return position == value.Length ? result : null;
     }
@@ -114,27 +118,218 @@ internal static class StructuredFieldStrings
         return null;
     }
 
-    private static void SkipParameters(string value, ref int position)
+    // The parameters of a member (RFC 9651, section 4.2.3.2): ";" key [ "=" bare-item ], any number of them. They are not used,
+    // but they are parsed: a value that is not a structured field is refused, and a comma or a quote inside a parameter value
+    // is part of the value.
+    private static bool TrySkipParameters(string value, ref int position)
     {
-        // ;key=value parameters: skipped up to the next list separator. A comma inside a quoted string value is not a
-        // separator, nor an escaped quote the end of the string.
         while (position < value.Length && value[position] == ';')
         {
-            var inString = false;
-            while (position < value.Length && (inString || value[position] is not ','))
+            position++;
+            while (position < value.Length && value[position] == ' ')
             {
-                var c = value[position++];
-                if (inString && c == '\\' && position < value.Length)
-                {
-                    position++;
-                }
-                else if (c == '"')
-                {
-                    inString = !inString;
-                }
+                position++;
+            }
+
+            // key = ( lcalpha / "*" ) *( lcalpha / DIGIT / "_" / "-" / "." / "*" )
+            if (
+                position >= value.Length
+                || !(char.IsAsciiLetterLower(value[position]) || value[position] == '*')
+            )
+                return false;
+
+            position++;
+            while (
+                position < value.Length
+                && (
+                    char.IsAsciiLetterLower(value[position])
+                    || char.IsAsciiDigit(value[position])
+                    || value[position] is '_' or '-' or '.' or '*'
+                )
+            )
+            {
+                position++;
+            }
+
+            if (position < value.Length && value[position] == '=')
+            {
+                position++;
+                if (!TrySkipBareItem(value, ref position))
+                    return false;
             }
         }
+
+        return true;
     }
+
+    private static bool TrySkipBareItem(string value, ref int position)
+    {
+        if (position >= value.Length)
+            return false;
+
+        switch (value[position])
+        {
+            case '"':
+                return ParseString(value, ref position) is not null;
+
+            case '?':
+                if (position + 1 >= value.Length || value[position + 1] is not ('0' or '1'))
+                    return false;
+
+                position += 2;
+                return true;
+
+            case ':':
+            {
+                // A byte sequence: base64 between two colons
+                var end = value.IndexOf(':', position + 1, StringComparison.Ordinal);
+                if (end < 0)
+                    return false;
+
+                for (var i = position + 1; i < end; i++)
+                {
+                    if (!(char.IsAsciiLetterOrDigit(value[i]) || value[i] is '+' or '/' or '='))
+                        return false;
+                }
+
+                position = end + 1;
+                return true;
+            }
+
+            case '@':
+                // A date: an integer of seconds
+                position++;
+                return TrySkipNumber(value, ref position, allowDecimal: false);
+
+            case '%':
+                return TrySkipDisplayString(value, ref position);
+
+            default:
+                if (value[position] is '-' || char.IsAsciiDigit(value[position]))
+                    return TrySkipNumber(value, ref position, allowDecimal: true);
+
+                return TrySkipToken(value, ref position);
+        }
+    }
+
+    // An integer of at most 15 digits, or a decimal of at most 12 digits, a point and 1 to 3 digits
+    private static bool TrySkipNumber(string value, ref int position, bool allowDecimal)
+    {
+        var index = position;
+        if (index < value.Length && value[index] == '-')
+        {
+            index++;
+        }
+
+        var integerStart = index;
+        while (index < value.Length && char.IsAsciiDigit(value[index]))
+        {
+            index++;
+        }
+
+        var integerDigits = index - integerStart;
+        if (integerDigits is 0 or > 15)
+            return false;
+
+        if (index < value.Length && value[index] == '.')
+        {
+            if (!allowDecimal || integerDigits > 12)
+                return false;
+
+            index++;
+            var fractionStart = index;
+            while (index < value.Length && char.IsAsciiDigit(value[index]))
+            {
+                index++;
+            }
+
+            if (index - fractionStart is 0 or > 3)
+                return false;
+        }
+
+        position = index;
+        return true;
+    }
+
+    // A token: ( ALPHA / "*" ) *( tchar / ":" / "/" )
+    private static bool TrySkipToken(string value, ref int position)
+    {
+        if (!(char.IsAsciiLetter(value[position]) || value[position] == '*'))
+            return false;
+
+        position++;
+        while (
+            position < value.Length
+            && (
+                char.IsAsciiLetterOrDigit(value[position])
+                || value[position]
+                    is '!'
+                        or '#'
+                        or '$'
+                        or '%'
+                        or '&'
+                        or '\''
+                        or '*'
+                        or '+'
+                        or '-'
+                        or '.'
+                        or '^'
+                        or '_'
+                        or '`'
+                        or '|'
+                        or '~'
+                        or ':'
+                        or '/'
+            )
+        )
+        {
+            position++;
+        }
+
+        return true;
+    }
+
+    // A display string: %"...", printable ASCII except % and ", or % and two lowercase hexadecimal digits (RFC 9651)
+    private static bool TrySkipDisplayString(string value, ref int position)
+    {
+        if (position + 1 >= value.Length || value[position + 1] != '"')
+            return false;
+
+        var index = position + 2;
+        while (index < value.Length)
+        {
+            var c = value[index];
+            if (c == '"')
+            {
+                position = index + 1;
+                return true;
+            }
+
+            if (c == '%')
+            {
+                if (
+                    index + 2 >= value.Length
+                    || !IsLowerHex(value[index + 1])
+                    || !IsLowerHex(value[index + 2])
+                )
+                    return false;
+
+                index += 3;
+            }
+            else if (c is < ' ' or > '~')
+            {
+                return false;
+            }
+            else
+            {
+                index++;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsLowerHex(char c) => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f';
 
     private static void SkipWhitespace(string value, ref int position)
     {

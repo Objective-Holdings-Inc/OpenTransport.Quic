@@ -151,12 +151,13 @@ public sealed class WebTransportStream : Stream
     public void Abort(QuicAbortDirection abortDirection, uint errorCode) =>
         _stream.Abort(abortDirection, Http3ErrorCode.FromWebTransportErrorCode(errorCode));
 
-    // When the session ends, its streams are reset with WT_SESSION_GONE
-    internal void AbortSessionGone()
+    // The library resets a stream with an HTTP/3 error code: WT_SESSION_GONE when the session ends, H3_EXCESSIVE_LOAD when
+    // the session has more streams than it allows
+    internal void AbortWithHttp3Error(long http3ErrorCode)
     {
         if (_disposed == 0)
         {
-            _stream.Abort(QuicAbortDirection.Both, Http3ErrorCode.WebTransportSessionGone);
+            _stream.Abort(QuicAbortDirection.Both, http3ErrorCode);
         }
     }
 

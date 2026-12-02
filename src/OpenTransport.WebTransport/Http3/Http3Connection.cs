@@ -12,10 +12,16 @@ internal sealed class Http3Connection : IAsyncDisposable
 {
     public const int MaxFieldSectionSize = 64 * 1024;
 
+    // The SETTINGS of a peer are a few dozen bytes (the largest capture is 40): a frame beyond this is H3_EXCESSIVE_LOAD
+    public const int MaxSettingsPayloadSize = 4 * 1024;
+
     // The largest datagram this endpoint accepts, on QUIC and in a DATAGRAM capsule: msquic sends packets of at most 1,500
     // bytes, so no QUIC datagram is longer; a longer capsule payload is dropped as a datagram too large for the path
     // (RFC 9297, section 3.5: a receiver may drop it)
     public const int MaxDatagramLength = 1500;
+
+    // QuicConnectionOptions.DatagramMaxReceiveLength of every connection: the datagram and the quarter stream identifier before it
+    public const int MaxDatagramReceiveLength = MaxDatagramLength + 8;
 
     // The QUIC layer accepts zero (its default), a positive time and Timeout.InfiniteTimeSpan (idle timeout off), and no other
     // negative value; the same rule here, so a refused option costs no connection
@@ -38,7 +44,7 @@ internal sealed class Http3Connection : IAsyncDisposable
     private readonly CancellationTokenSource _disposeCancellation = new();
     private readonly Lock _lock = new();
     private readonly Dictionary<long, WebTransportSession> _sessions = [];
-    private readonly Dictionary<long, List<QuicStream>> _bufferedStreams = [];
+    private readonly Dictionary<long, List<BufferedStream>> _bufferedStreams = [];
     private readonly TaskCompletionSource _closed = new(
         TaskCreationOptions.RunContinuationsAsynchronously
     );
@@ -54,29 +60,47 @@ internal sealed class Http3Connection : IAsyncDisposable
         Http3Connection,
         QuicStream,
         Http3FrameReader,
-        List<QPackField>
+        List<QPackField>,
+        Http3Settings
     >? _onRequest;
     private int _bufferedStreamCount;
     private int _hasPeerControlStream;
     private int _hasPeerQPackEncoderStream;
     private int _hasPeerQPackDecoderStream;
     private long _lastGoAwayId = VariableLengthInteger.MaxValue;
+
+    // The largest push identifier the client allowed (RFC 9114, section 7.2.7); -1 until it sent MAX_PUSH_ID, and always for a client
+    private long _maxPushId = -1;
     private QuicStream? _controlStream;
     private Exception? _closeException;
-    private readonly int _maxSessions;
+    private readonly Http3Limits _limits;
+    private int _pendingRequests;
+    private ITimer? _noSessionTimer; // guarded by _lock
+    private bool _closingForIdle; // guarded by _lock: the no-session timeout closes the connection
     private int _disposed;
 
-    // maxSessions is the number of sessions the peer can open on the connection (SETTINGS_WEBTRANSPORT_MAX_SESSIONS)
+    // limits.MaxSessions is the number of sessions the peer can open on the connection (SETTINGS_WEBTRANSPORT_MAX_SESSIONS)
     public Http3Connection(
         QuicConnection connection,
-        Action<Http3Connection, QuicStream, Http3FrameReader, List<QPackField>>? onRequest,
-        int maxSessions
+        Http3Limits limits,
+        Action<
+            Http3Connection,
+            QuicStream,
+            Http3FrameReader,
+            List<QPackField>,
+            Http3Settings
+        >? onRequest
     )
     {
         Quic = connection;
+        _limits = limits;
         _onRequest = onRequest;
-        _maxSessions = maxSessions;
+        Budget = new ByteBudget(limits.MaxConnectionMemory);
     }
+
+    public ByteBudget Budget { get; }
+
+    public Http3Limits Limits => _limits;
 
     public QuicConnection Quic { get; }
 
@@ -97,28 +121,223 @@ internal sealed class Http3Connection : IAsyncDisposable
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        _controlStream = await Quic.OpenOutboundStreamAsync(
-                QuicStreamType.Unidirectional,
-                cancellationToken
-            )
-            .ConfigureAwait(false);
-        var settings = Http3Settings.EncodeLocalSettings(MaxFieldSectionSize, _maxSessions);
-        var buffer = new byte[1 + settings.Length];
-        buffer[0] = (byte)Http3StreamType.Control;
-        settings.CopyTo(buffer, 1);
+        // The streams of the peer are read before this endpoint opens its own control stream: a peer that grants no stream
+        // credit (finding F18) must not leave the connection without a reader. The peer has a time to send its SETTINGS and
+        // this endpoint has the same time to get the credit for its control stream; a connection that fails either is closed.
+        if (IsServer)
+        {
+            StartNoSessionTimer();
+        }
 
-        // The control stream stays open for the lifetime of the connection: closing it is a connection error
-        await _controlStream.WriteAsync(buffer, cancellationToken).ConfigureAwait(false);
-
-        _ = AcceptStreamsAsync();
-        _ = ReceiveDatagramsAsync();
+        Observe(AcceptStreamsAsync());
+        Observe(ReceiveDatagramsAsync());
+        Observe(EnforceSettingsDeadlineAsync());
+        await OpenControlStreamAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public void RegisterSession(WebTransportSession session)
+    // A server connection that has no session and no request waiting for NoSessionTimeout is closed with H3_NO_ERROR: one host
+    // could otherwise hold every place of MaxConnections with connections that only send QUIC PINGs, which the idle timeout
+    // of QUIC does not end. The timer runs only while the connection is idle.
+    private void StartNoSessionTimer()
     {
-        List<QuicStream>? buffered;
         lock (_lock)
         {
+            _noSessionTimer = _limits.TimeProvider.CreateTimer(
+                static state => ((Http3Connection)state!).OnNoSessionTimeout(),
+                this,
+                _limits.NoSessionTimeout,
+                Timeout.InfiniteTimeSpan
+            );
+        }
+    }
+
+    private bool IsIdle()
+    {
+        lock (_lock)
+        {
+            return _sessions.Count == 0 && Volatile.Read(ref _pendingRequests) == 0;
+        }
+    }
+
+    // Called whenever a session or a waiting request starts or ends
+    private void UpdateNoSessionTimer()
+    {
+        lock (_lock)
+        {
+            _noSessionTimer?.Change(
+                IsIdle() ? _limits.NoSessionTimeout : Timeout.InfiniteTimeSpan,
+                Timeout.InfiniteTimeSpan
+            );
+        }
+    }
+
+    private void OnNoSessionTimeout()
+    {
+        // The decision is made under the lock that a request takes to be reserved: a request is either seen here, and the
+        // connection stays, or it finds the connection closing and is answered 503, which tells the client it was not processed
+        lock (_lock)
+        {
+            if (!IsIdle())
+                return;
+
+            _closingForIdle = true;
+        }
+
+        WebTransportDiagnostics.Refused("no-session-timeout");
+        CloseOnProtocolError(
+            new Http3ProtocolException(
+                Http3ErrorCode.NoError,
+                "The connection had no session for too long."
+            )
+        );
+    }
+
+    private void DisposeNoSessionTimer()
+    {
+        lock (_lock)
+        {
+            _noSessionTimer?.Dispose();
+            _noSessionTimer = null;
+        }
+    }
+
+    private async Task OpenControlStreamAsync(CancellationToken cancellationToken)
+    {
+        using var deadline = new CancellationTokenSource(
+            _limits.SettingsTimeout,
+            _limits.TimeProvider
+        );
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            deadline.Token
+        );
+        try
+        {
+            _controlStream = await Quic.OpenOutboundStreamAsync(
+                    QuicStreamType.Unidirectional,
+                    linked.Token
+                )
+                .ConfigureAwait(false);
+            var settings = Http3Settings.EncodeLocalSettings(
+                MaxFieldSectionSize,
+                _limits.MaxSessions
+            );
+            var buffer = new byte[1 + settings.Length];
+            buffer[0] = (byte)Http3StreamType.Control;
+            settings.CopyTo(buffer, 1);
+
+            // The control stream stays open for the lifetime of the connection: closing it is a connection error
+            await _controlStream.WriteAsync(buffer, linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+            when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            WebTransportDiagnostics.Refused("control-stream-timeout");
+            CloseOnProtocolError(
+                new Http3ProtocolException(
+                    Http3ErrorCode.StreamCreationError,
+                    "The peer did not allow this endpoint to open its control stream in time."
+                )
+            );
+        }
+    }
+
+    // null when the connection ended before the SETTINGS arrived
+    private async Task<Http3Settings?> WaitForPeerSettingsAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _peerSettings.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (WebTransportException)
+        {
+            return null;
+        }
+    }
+
+    private async Task EnforceSettingsDeadlineAsync()
+    {
+        try
+        {
+            await _peerSettings
+                .Task.WaitAsync(
+                    _limits.SettingsTimeout,
+                    _limits.TimeProvider,
+                    _disposeCancellation.Token
+                )
+                .ConfigureAwait(false);
+        }
+        catch (TimeoutException ex)
+        {
+            WebTransportDiagnostics.Refused("settings-timeout");
+            CloseOnProtocolError(
+                new Http3ProtocolException(
+                    Http3ErrorCode.MissingSettings,
+                    "The peer did not send its SETTINGS in time.",
+                    ex
+                )
+            );
+        }
+        catch (Exception ex) when (ex is WebTransportException or OperationCanceledException)
+        {
+            // The connection ended before the SETTINGS arrived: its closing is reported elsewhere
+        }
+    }
+
+    // A task nobody awaits (finding F14): what it throws is observed here, never left unobserved. The end of a connection or
+    // a stream is counted as a dropped exception. Anything else is a defect of this library, no peer input needs to reach
+    // it: it is counted, kept as the reason the connection closed, and the connection is closed with H3_INTERNAL_ERROR.
+    internal void Observe(Task task) =>
+        _ = task.ContinueWith(
+            static (completed, state) =>
+                ((Http3Connection)state!).OnBackgroundFault(completed.Exception!.InnerException!),
+            this,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
+
+    private void OnBackgroundFault(Exception exception)
+    {
+        if (exception is QuicException or OperationCanceledException or ObjectDisposedException)
+        {
+            WebTransportDiagnostics.Dropped("background");
+            return;
+        }
+
+        Fault(exception);
+    }
+
+    public void Fault(Exception exception)
+    {
+        WebTransportDiagnostics.Unexpected(exception.GetType().Name);
+
+        // A connection that is already closing has its reason: a failure of the closing itself must not start it again
+        if (_closeException is not null)
+            return;
+
+        CloseOnProtocolError(
+            new Http3ProtocolException(
+                Http3ErrorCode.InternalError,
+                "An unexpected error closed the connection.",
+                exception
+            )
+        );
+    }
+
+    // Returns false when this endpoint is a server and the peer has as many sessions as the SETTINGS allowed (the request is
+    // then answered with 503 and the session is not registered)
+    public bool RegisterSession(WebTransportSession session)
+    {
+        List<BufferedStream>? buffered;
+        lock (_lock)
+        {
+            if (IsServer && _sessions.Count >= _limits.MaxSessions)
+            {
+                WebTransportDiagnostics.Refused("sessions-per-connection");
+                return false;
+            }
+
             _sessions[session.SessionId] = session;
             if (_bufferedStreams.Remove(session.SessionId, out buffered))
             {
@@ -126,13 +345,73 @@ internal sealed class Http3Connection : IAsyncDisposable
             }
         }
 
+        UpdateNoSessionTimer();
+
         if (buffered is not null)
         {
-            foreach (var stream in buffered)
+            foreach (var entry in buffered)
             {
-                session.OnIncomingStream(stream);
+                entry.Timer?.Dispose();
+                session.OnIncomingStream(entry.Stream);
             }
         }
+
+        return true;
+    }
+
+    // What the decoded fields of a request hold in memory: the characters of the names and values are UTF-16, and each field is a
+    // few objects (the strings and an entry of the list)
+    public static long HeldSize(List<QPackField> fields)
+    {
+        const int FieldOverhead = 64;
+        var size = 0L;
+        foreach (var field in fields)
+        {
+            size += 2L * (field.Name.Length + field.Value.Length) + FieldOverhead;
+        }
+
+        return size;
+    }
+
+    // A request holds its decoded fields and one of the places the connection has for waiting requests from the moment its HEADERS
+    // frame is read (it waits for the SETTINGS of the peer, then for the application in the queue of the listener) until it is
+    // taken or refused
+    public bool TryReservePendingRequest(long bytes)
+    {
+        bool admitted;
+        lock (_lock)
+        {
+            admitted =
+                !_closingForIdle
+                && Interlocked.Increment(ref _pendingRequests) <= _limits.MaxPendingRequests;
+            if (!admitted && !_closingForIdle)
+            {
+                Interlocked.Decrement(ref _pendingRequests);
+            }
+        }
+
+        if (!admitted)
+        {
+            WebTransportDiagnostics.Refused("pending-requests-per-connection");
+            return false;
+        }
+
+        if (!Budget.TryReserve(bytes))
+        {
+            Interlocked.Decrement(ref _pendingRequests);
+            WebTransportDiagnostics.Refused("connection-memory");
+            return false;
+        }
+
+        UpdateNoSessionTimer();
+        return true;
+    }
+
+    public void ReleasePendingRequest(long bytes)
+    {
+        Interlocked.Decrement(ref _pendingRequests);
+        Budget.Release(bytes);
+        UpdateNoSessionTimer();
     }
 
     public void UnregisterSession(WebTransportSession session)
@@ -148,6 +427,7 @@ internal sealed class Http3Connection : IAsyncDisposable
             }
         }
 
+        UpdateNoSessionTimer();
         CloseSessionId(session.SessionId);
     }
 
@@ -176,6 +456,10 @@ internal sealed class Http3Connection : IAsyncDisposable
         await stream.WriteAsync(frame, completeWrites, cancellationToken).ConfigureAwait(false);
     }
 
+    // The frames of a type nobody knows that a request or response may carry before its HEADERS frame, headers included: no
+    // more than a field section (finding F11)
+    public const int MaxSkippedFrameBytes = MaxFieldSectionSize;
+
     // Reads the frames of a request or response up to its HEADERS frame (RFC 9114, section 4.1)
     public static async Task<List<QPackField>> ReadHeadersAsync(
         Http3FrameReader reader,
@@ -183,6 +467,7 @@ internal sealed class Http3Connection : IAsyncDisposable
         CancellationToken cancellationToken
     )
     {
+        var skipped = 0L;
         while (true)
         {
             long type;
@@ -235,7 +520,19 @@ internal sealed class Http3Connection : IAsyncDisposable
                             $"Unexpected frame 0x{type:X}."
                         );
 
-                    // Unknown frame types are ignored (RFC 9114, section 9)
+                    // Unknown frame types are ignored (RFC 9114, section 9), but not without a limit: each costs a few bytes
+                    // of header even when it is empty
+                    const int FrameHeaderCost = 8;
+                    if (length > MaxSkippedFrameBytes - skipped - FrameHeaderCost)
+                    {
+                        WebTransportDiagnostics.Refused("skipped-frames");
+                        throw new Http3ProtocolException(
+                            Http3ErrorCode.ExcessiveLoad,
+                            "Too many frames of an unknown type before the HEADERS frame."
+                        );
+                    }
+
+                    skipped += length + FrameHeaderCost;
                     await reader.SkipAsync(length, cancellationToken).ConfigureAwait(false);
                     break;
             }
@@ -248,14 +545,20 @@ internal sealed class Http3Connection : IAsyncDisposable
         {
             await Quic.CloseAsync(errorCode).ConfigureAwait(false);
         }
-        catch (ObjectDisposedException) { }
+        catch (ObjectDisposedException)
+        {
+            WebTransportDiagnostics.Dropped("close-connection");
+        }
     }
 
     private void CloseOnProtocolError(Http3ProtocolException exception)
     {
         _closeException ??= exception;
-        _ = CloseAsync(exception.ErrorCode).AsTask();
+        Observe(CloseAsync(exception.ErrorCode).AsTask());
     }
+
+    // A stream nobody uses anymore: it is disposed in the background and what the disposal throws is observed (finding F14)
+    private void DisposeInObserve(QuicStream stream) => Observe(stream.DisposeAsync().AsTask());
 
     private async Task AcceptStreamsAsync()
     {
@@ -265,7 +568,7 @@ internal sealed class Http3Connection : IAsyncDisposable
             {
                 var stream = await Quic.AcceptInboundStreamAsync(_disposeCancellation.Token)
                     .ConfigureAwait(false);
-                _ = HandleInboundStreamAsync(stream);
+                Observe(HandleInboundStreamAsync(stream));
             }
         }
         catch (Exception ex)
@@ -273,10 +576,16 @@ internal sealed class Http3Connection : IAsyncDisposable
         {
             OnConnectionClosed(ex);
         }
+        finally
+        {
+            // Whatever ended the loop, the connection is over: whoever waits for it is told (finding N3 of round 2)
+            _closed.TrySetResult();
+        }
     }
 
     private void OnConnectionClosed(Exception exception)
     {
+        DisposeNoSessionTimer();
         _closeException ??= exception;
         _peerSettings.TrySetException(
             new WebTransportException(
@@ -289,7 +598,7 @@ internal sealed class Http3Connection : IAsyncDisposable
         _closed.TrySetResult();
 
         WebTransportSession[] sessions;
-        List<QuicStream> buffered = [];
+        List<BufferedStream> buffered = [];
         lock (_lock)
         {
             sessions = [.. _sessions.Values];
@@ -307,19 +616,41 @@ internal sealed class Http3Connection : IAsyncDisposable
             session.OnConnectionClosed(exception);
         }
 
-        foreach (var stream in buffered)
+        foreach (var entry in buffered)
         {
-            _ = stream.DisposeAsync().AsTask();
+            entry.Timer?.Dispose();
+            DisposeInObserve(entry.Stream);
         }
     }
 
     private async Task HandleInboundStreamAsync(QuicStream stream)
     {
-        var cancellationToken = _disposeCancellation.Token;
+        var cancellationToken = CancellationToken.None;
         var keepStream = false;
         var isCriticalStream = false;
+        Http3FrameReader? reader = null;
+        ReadDeadline? preface = null;
         try
         {
+            // The token and the deadline are taken inside the try: a stream accepted while DisposeAsync disposes the source of
+            // the token must still be disposed (finding N4 of round 2)
+            cancellationToken = _disposeCancellation.Token;
+
+            // The first bytes of a stream say what it is: a peer that sends them too slowly is reset (finding F10). The
+            // deadline ends with the preface; what a stream does afterwards is bounded elsewhere.
+            preface = new ReadDeadline(
+                _limits.StreamPrefaceTimeout,
+                _limits.TimeProvider,
+                () =>
+                    stream.Abort(
+                        stream.Type is QuicStreamType.Bidirectional
+                            ? QuicAbortDirection.Both
+                            : QuicAbortDirection.Read,
+                        stream.Type is QuicStreamType.Bidirectional
+                            ? Http3ErrorCode.RequestIncomplete
+                            : Http3ErrorCode.StreamCreationError
+                    )
+            );
             var first = await VariableLengthInteger
                 .ReadAsync(stream, cancellationToken)
                 .ConfigureAwait(false);
@@ -339,6 +670,7 @@ internal sealed class Http3Connection : IAsyncDisposable
 
                         keepStream = true;
                         isCriticalStream = true;
+                        preface.Dispose();
                         await ReadControlStreamAsync(stream, cancellationToken)
                             .ConfigureAwait(false);
                         return;
@@ -360,9 +692,13 @@ internal sealed class Http3Connection : IAsyncDisposable
                         // streams are critical, so they are read until the connection ends
                         keepStream = true;
                         isCriticalStream = true;
-                        await stream
-                            .CopyToAsync(Stream.Null, cancellationToken)
-                            .ConfigureAwait(false);
+                        preface.Dispose();
+                        // Read with a small buffer: CopyToAsync would rent 80 KiB for the life of the connection
+                        var ignored = new byte[256];
+                        while (
+                            await stream.ReadAsync(ignored, cancellationToken).ConfigureAwait(false)
+                            > 0
+                        ) { }
 
                         // The end of a QPACK stream is a connection error (RFC 9204, section 4.2), unless it is our own shutdown
                         if (!cancellationToken.IsCancellationRequested)
@@ -377,6 +713,7 @@ internal sealed class Http3Connection : IAsyncDisposable
                     {
                         var sessionId = await ReadSessionIdAsync(stream, cancellationToken)
                             .ConfigureAwait(false);
+                        preface.Dispose();
                         keepStream = RouteStream(sessionId, stream);
                         return;
                     }
@@ -399,6 +736,7 @@ internal sealed class Http3Connection : IAsyncDisposable
             {
                 var sessionId = await ReadSessionIdAsync(stream, cancellationToken)
                     .ConfigureAwait(false);
+                preface.Dispose();
                 keepStream = RouteStream(sessionId, stream);
                 return;
             }
@@ -410,7 +748,7 @@ internal sealed class Http3Connection : IAsyncDisposable
                 );
 
             // A request stream: the first integer is the type of its first frame
-            var reader = new Http3FrameReader(stream);
+            reader = new Http3FrameReader(stream, Budget);
             List<QPackField> fields;
             try
             {
@@ -428,8 +766,49 @@ internal sealed class Http3Connection : IAsyncDisposable
                 return;
             }
 
+            preface.Dispose();
+
+            // The decoded fields are held from here until the application has taken or refused the request (the
+            // listener, or the end of the wait below, gives them back): they count in the budget, and the request is one of the
+            // few a connection may have waiting. A request that does not fit is answered 503 at once.
+            var heldBytes = HeldSize(fields);
+            if (!TryReservePendingRequest(heldBytes))
+            {
+                await WriteHeadersAsync(
+                        stream,
+                        [new(":status", "503")],
+                        completeWrites: true,
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+                stream.Abort(QuicAbortDirection.Read, Http3ErrorCode.NoError);
+                CloseSessionId(stream.Id);
+                return;
+            }
+
+            // A request is not processed before the SETTINGS of the peer arrived (draft-ietf-webtrans-http3, finding F9). The
+            // wait ends when they do, or when the connection is closed: the deadline of the SETTINGS is the one of
+            // EnforceSettingsDeadlineAsync.
+            var settings = await WaitForPeerSettingsAsync(cancellationToken).ConfigureAwait(false);
+            if (settings is null)
+            {
+                ReleasePendingRequest(heldBytes);
+                reader.Release();
+                return;
+            }
+
             keepStream = true;
-            _onRequest!(this, stream, reader, fields);
+            _onRequest!(this, stream, reader, fields, settings);
+        }
+        catch (QuicException)
+            when (preface is { IsExpired: true } && !cancellationToken.IsCancellationRequested)
+        {
+            // A peer too slow to say what its stream is: the callback of the deadline reset the stream, the connection stays
+            WebTransportDiagnostics.Refused("stream-preface-timeout");
+            if (stream.Type is QuicStreamType.Bidirectional)
+            {
+                CloseSessionId(stream.Id);
+            }
         }
         catch (Http3ProtocolException ex)
         {
@@ -462,8 +841,10 @@ internal sealed class Http3Connection : IAsyncDisposable
         }
         finally
         {
+            preface?.Dispose();
             if (!keepStream)
             {
+                reader?.Release();
                 await stream.DisposeAsync().ConfigureAwait(false);
             }
         }
@@ -520,7 +901,15 @@ internal sealed class Http3Connection : IAsyncDisposable
                     _bufferedStreams.Add(sessionId, list);
                 }
 
-                list.Add(stream);
+                // The stream waits for its CONNECT request for a limited time (finding F10)
+                var entry = new BufferedStream(sessionId, stream);
+                entry.Timer = _limits.TimeProvider.CreateTimer(
+                    _ => ExpireBufferedStream(entry),
+                    null,
+                    _limits.BufferedStreamTimeout,
+                    Timeout.InfiniteTimeSpan
+                );
+                list.Add(entry);
                 _bufferedStreamCount++;
                 return true;
             }
@@ -534,7 +923,7 @@ internal sealed class Http3Connection : IAsyncDisposable
     // rejected or malformed): the streams buffered for it, and the ones that arrive later, are reset with WT_SESSION_GONE
     public void CloseSessionId(long sessionId)
     {
-        List<QuicStream>? buffered;
+        List<BufferedStream>? buffered;
         lock (_lock)
         {
             if (_closedSessionIds.Add(sessionId))
@@ -554,12 +943,47 @@ internal sealed class Http3Connection : IAsyncDisposable
 
         if (buffered is not null)
         {
-            foreach (var stream in buffered)
+            foreach (var entry in buffered)
             {
-                stream.Abort(QuicAbortDirection.Both, Http3ErrorCode.WebTransportSessionGone);
-                _ = stream.DisposeAsync().AsTask();
+                entry.Timer?.Dispose();
+                entry.Stream.Abort(QuicAbortDirection.Both, Http3ErrorCode.WebTransportSessionGone);
+                DisposeInObserve(entry.Stream);
             }
         }
+    }
+
+    // The timer of a buffered stream ran out: its session never came
+    private void ExpireBufferedStream(BufferedStream entry)
+    {
+        lock (_lock)
+        {
+            if (!_bufferedStreams.TryGetValue(entry.SessionId, out var list) || !list.Remove(entry))
+                return;
+
+            _bufferedStreamCount--;
+            if (list.Count == 0)
+            {
+                _bufferedStreams.Remove(entry.SessionId);
+            }
+        }
+
+        WebTransportDiagnostics.Refused("buffered-stream-timeout");
+        entry.Timer?.Dispose();
+        entry.Stream.Abort(
+            QuicAbortDirection.Both,
+            Http3ErrorCode.WebTransportBufferedStreamRejected
+        );
+        DisposeInObserve(entry.Stream);
+    }
+
+    // A WebTransport stream whose session is not known yet, and the timer that bounds its wait
+    private sealed class BufferedStream(long sessionId, QuicStream stream)
+    {
+        public long SessionId { get; } = sessionId;
+
+        public QuicStream Stream { get; } = stream;
+
+        public ITimer? Timer { get; set; }
     }
 
     private async Task ReadControlStreamAsync(
@@ -567,7 +991,22 @@ internal sealed class Http3Connection : IAsyncDisposable
         CancellationToken cancellationToken
     )
     {
-        var reader = new Http3FrameReader(stream);
+        var reader = new Http3FrameReader(stream, Budget);
+        try
+        {
+            await ReadControlFramesAsync(reader, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            reader.Release();
+        }
+    }
+
+    private async Task ReadControlFramesAsync(
+        Http3FrameReader reader,
+        CancellationToken cancellationToken
+    )
+    {
         var first = true;
         while (true)
         {
@@ -588,7 +1027,7 @@ internal sealed class Http3Connection : IAsyncDisposable
                     );
 
                 var payload = await reader
-                    .ReadPayloadAsync(length, MaxFieldSectionSize, cancellationToken)
+                    .ReadPayloadAsync(length, MaxSettingsPayloadSize, cancellationToken)
                     .ConfigureAwait(false);
                 _peerSettings.TrySetResult(Http3Settings.Parse(payload));
                 first = false;
@@ -599,22 +1038,21 @@ internal sealed class Http3Connection : IAsyncDisposable
             {
                 case Http3FrameType.GoAway:
                 {
-                    // The payload is one variable-length integer (RFC 9114, section 7.2.6), and the identifiers
-                    // of the successive GOAWAY frames do not grow (section 5.2)
-                    var payload = await reader
-                        .ReadPayloadAsync(length, 8, cancellationToken)
-                        .ConfigureAwait(false);
-                    if (
-                        !VariableLengthInteger.TryRead(
-                            payload,
-                            out var goAwayId,
-                            out var goAwayLength
+                    // The payload is one variable-length integer (RFC 9114, section 7.2.6), and the identifiers of the
+                    // successive GOAWAY frames do not grow (section 5.2). The GOAWAY of a server names the first request
+                    // stream of the client it will not process, a multiple of four; the GOAWAY of a client names a push, so
+                    // that rule is not asked of it.
+                    var goAwayId = await ReadIntegerFrameAsync(
+                            reader,
+                            length,
+                            "GOAWAY",
+                            cancellationToken
                         )
-                        || goAwayLength != payload.Length
-                    )
+                        .ConfigureAwait(false);
+                    if (!IsServer && (goAwayId & 0x3) != 0)
                         throw new Http3ProtocolException(
-                            Http3ErrorCode.FrameError,
-                            "The GOAWAY frame is not one variable-length integer."
+                            Http3ErrorCode.IdError,
+                            "The identifier of a GOAWAY frame is not a request stream of the client."
                         );
 
                     if (goAwayId > _lastGoAwayId)
@@ -624,16 +1062,67 @@ internal sealed class Http3Connection : IAsyncDisposable
                         );
 
                     _lastGoAwayId = goAwayId;
-                    WebTransportSession[] sessions;
-                    lock (_lock)
+
+                    // The sessions of a client drain when its server says it is going away; a client has no sessions here
+                    if (!IsServer)
                     {
-                        sessions = [.. _sessions.Values];
+                        WebTransportSession[] sessions;
+                        lock (_lock)
+                        {
+                            sessions = [.. _sessions.Values];
+                        }
+
+                        foreach (var session in sessions)
+                        {
+                            session.OnDrain();
+                        }
                     }
 
-                    foreach (var session in sessions)
-                    {
-                        session.OnDrain();
-                    }
+                    break;
+                }
+
+                case Http3FrameType.MaxPushId:
+                {
+                    // Only a client sends it (RFC 9114, section 7.2.7), and the maximum does not decrease
+                    if (!IsServer)
+                        throw new Http3ProtocolException(
+                            Http3ErrorCode.FrameUnexpected,
+                            "A server sent MAX_PUSH_ID."
+                        );
+
+                    var maxPushId = await ReadIntegerFrameAsync(
+                            reader,
+                            length,
+                            "MAX_PUSH_ID",
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false);
+                    if (maxPushId < _maxPushId)
+                        throw new Http3ProtocolException(
+                            Http3ErrorCode.IdError,
+                            "MAX_PUSH_ID decreased."
+                        );
+
+                    _maxPushId = maxPushId;
+                    break;
+                }
+
+                case Http3FrameType.CancelPush:
+                {
+                    // This endpoint never pushes (RFC 9114, section 7.2.3): a push identifier is valid only up to the maximum a
+                    // client sent, and a client is never sent one
+                    var pushId = await ReadIntegerFrameAsync(
+                            reader,
+                            length,
+                            "CANCEL_PUSH",
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false);
+                    if (pushId > _maxPushId)
+                        throw new Http3ProtocolException(
+                            Http3ErrorCode.IdError,
+                            "CANCEL_PUSH names a push beyond the maximum push identifier."
+                        );
 
                     break;
                 }
@@ -661,12 +1150,41 @@ internal sealed class Http3Connection : IAsyncDisposable
         }
     }
 
+    // The payload of a frame that is one variable-length integer, and nothing else
+    private static async Task<long> ReadIntegerFrameAsync(
+        Http3FrameReader reader,
+        long length,
+        string frame,
+        CancellationToken cancellationToken
+    )
+    {
+        if (length is < 1 or > 8)
+            throw new Http3ProtocolException(
+                Http3ErrorCode.FrameError,
+                $"The {frame} frame is not one variable-length integer."
+            );
+
+        var payload = await reader
+            .ReadPayloadAsync(length, 8, cancellationToken)
+            .ConfigureAwait(false);
+        if (
+            !VariableLengthInteger.TryRead(payload, out var value, out var read)
+            || read != payload.Length
+        )
+            throw new Http3ProtocolException(
+                Http3ErrorCode.FrameError,
+                $"The {frame} frame is not one variable-length integer."
+            );
+
+        return value;
+    }
+
     private async Task ReceiveDatagramsAsync()
     {
         try
         {
-            // A buffer of ushort.MaxValue bytes always holds the next datagram (the maximum the QUIC layer advertises)
-            var buffer = new byte[ushort.MaxValue];
+            // The QUIC layer drops a datagram longer than DatagramMaxReceiveLength, so this buffer always holds the next one
+            var buffer = new byte[MaxDatagramReceiveLength];
             while (true)
             {
                 var received = await Quic.ReceiveDatagramAsync(buffer, _disposeCancellation.Token)

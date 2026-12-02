@@ -251,20 +251,15 @@ public sealed class ListenerHardeningTests
             requests.Add(await raw.SendRequestAsync(ConnectFields(), cancellationToken));
         }
 
-        // Requests are handled in the order they arrive: the first two are queued, the other three are answered at once
-        int rejected = 0;
-        foreach (QuicStream request in requests.Skip(2))
-        {
-            List<QPackField> response = await RawHttp3Client
-                .ReadResponseAsync(request, cancellationToken)
-                .WaitAsync(s_refusal, cancellationToken);
-            await Assert
-                .That(response.Single(field => field.Name == ":status").Value)
-                .IsEqualTo("503");
-            rejected++;
-        }
-
-        await Assert.That(rejected).IsEqualTo(3);
+        // The requests are held until the SETTINGS arrive and then handled together, so which two are queued is not fixed:
+        // three of the five are answered at once with 503 and two wait for the application
+        (List<string> statuses, List<QuicStream> unanswered) = await CapTests.ReadRefusalsAsync(
+            requests,
+            expected: 3,
+            cancellationToken
+        );
+        await Assert.That(statuses).IsEquivalentTo(["503", "503", "503"]);
+        await Assert.That(unanswered.Count).IsEqualTo(2);
         for (int i = 0; i < 2; i++)
         {
             WebTransportSessionRequest queued = await server
@@ -428,11 +423,13 @@ public sealed class ListenerHardeningTests
 
     internal static Task<RawHttp3Client> ConnectAsync(
         LoopbackWebTransport server,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        int maxInboundUnidirectionalStreams = 16
     ) =>
         RawHttp3Client.ConnectAsync(
             server.Listener.LocalEndPoint,
             System.Security.Cryptography.SHA256.HashData(server.Certificate.RawData),
-            cancellationToken
+            cancellationToken,
+            maxInboundUnidirectionalStreams
         );
 }

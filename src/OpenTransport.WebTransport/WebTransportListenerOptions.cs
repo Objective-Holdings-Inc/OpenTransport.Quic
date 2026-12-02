@@ -3,6 +3,7 @@
 // See THIRD-PARTY-NOTICES.md.
 using System.Net;
 using System.Security.Cryptography.X509Certificates;
+using OpenTransport.WebTransport.Http3;
 
 namespace OpenTransport.WebTransport;
 
@@ -21,7 +22,7 @@ public sealed class WebTransportListenerOptions
     /// <summary>Gets or sets the number of received datagrams kept per session until <see cref="WebTransportSession.ReceiveDatagramAsync"/> reads them. The default is 1024.</summary>
     public int ReceivedDatagramQueueCapacity { get; set; } = 1024;
 
-    /// <summary>Gets or sets the number of payload bytes the received datagrams of a session may hold until <see cref="WebTransportSession.ReceiveDatagramAsync"/> reads them; when a datagram does not fit, the oldest datagrams are dropped. The default is 1 MiB (1,048,576 bytes). A session holds at most this many bytes and at most <see cref="ReceivedDatagramQueueCapacity"/> datagrams, whichever limit is reached first (1,024 datagrams of 1,500 bytes would be 1.5 MB, so for full-size datagrams the byte limit decides); a datagram longer than 1,500 bytes is never queued. A peer cannot make a session hold more, whatever it sends on the QUIC connection or in capsules on the CONNECT stream. Must be at least 1.</summary>
+    /// <summary>Gets or sets the number of payload bytes the received datagrams of a session may hold until <see cref="WebTransportSession.ReceiveDatagramAsync"/> reads them; when a datagram does not fit, the oldest datagrams are dropped. The default is 1 MiB (1,048,576 bytes). Each queued datagram counts its payload and 48 bytes for its entry. A session holds at most this many bytes and at most <see cref="ReceivedDatagramQueueCapacity"/> datagrams, whichever limit is reached first (1,024 datagrams of 1,500 bytes would be 1.5 MB, so for full-size datagrams the byte limit decides); a datagram longer than 1,500 bytes is never queued. A peer cannot make a session hold more, whatever it sends on the QUIC connection or in capsules on the CONNECT stream. Must be at least 49 (a datagram of one byte and its entry).</summary>
     public int ReceivedDatagramQueueMaxBytes { get; set; } = 1024 * 1024;
 
     /// <summary>Gets or sets the number of streams a client can open at the same time, of each type. The default is 100. Values below 1 (including 0, which would leave the peer unable to open a stream) are refused with an <see cref="ArgumentOutOfRangeException"/> before anything is sent or bound; the largest value is 65,532.</summary>
@@ -32,4 +33,41 @@ public sealed class WebTransportListenerOptions
 
     /// <summary>Gets or sets the number of streams a peer opened that a session holds until <see cref="WebTransportSession.AcceptStreamAsync"/> returns them; a stream that finds the queue full is reset. The default is 100.</summary>
     public int MaxPendingIncomingStreams { get; set; } = 100;
+
+    /// <summary>Gets or sets the number of QUIC connections the listener serves at the same time; a connection that finds the limit reached is closed with H3_EXCESSIVE_LOAD. The default is 256. Must be at least 1.</summary>
+    public int MaxConnections { get; set; } = Http3Limits.DefaultMaxConnections;
+
+    /// <summary>Gets or sets the number of sessions one connection can have open, which is also the value the listener advertises in its SETTINGS (<c>SETTINGS_WEBTRANSPORT_MAX_SESSIONS</c>); a CONNECT request beyond it is answered with 503. The default is 100. From 1 to <see cref="MaxIncomingStreams"/>, because each session is a request stream.</summary>
+    public int MaxSessionsPerConnection { get; set; } = 100;
+
+    /// <summary>Gets or sets the number of requests of one connection that wait in the queue of <see cref="MaxPendingRequests"/> for <see cref="WebTransportListener.AcceptAsync"/>; a request beyond it is answered with 503, so a few connections cannot take every slot of the queue. The default is 16. Must be at least 1.</summary>
+    public int MaxPendingRequestsPerConnection { get; set; } =
+        Http3Limits.DefaultMaxPendingRequestsPerConnection;
+
+    /// <summary>Gets or sets the number of streams a peer can have open in one session (accepted or still waiting for <see cref="WebTransportSession.AcceptStreamAsync"/>); a stream beyond it is reset with H3_EXCESSIVE_LOAD. The default is 100. Must be at least 1.</summary>
+    public int MaxStreamsPerSession { get; set; } = Http3Limits.DefaultMaxStreamsPerSession;
+
+    /// <summary>Gets or sets the number of bytes one connection can hold for its peer at the same time: the buffers of its frames, the field sections of requests nobody accepted, the queued datagrams of all its sessions and the capsules being assembled. What does not fit is refused: a datagram is dropped, a request is answered with 503, a frame closes the connection with H3_EXCESSIVE_LOAD. The default is 8 MiB; at least 256 KiB. What the QUIC layer holds for a connection (its receive windows, about 12 MiB at the defaults) is not counted in it.</summary>
+    public int MaxConnectionMemory { get; set; } = Http3Limits.DefaultMaxConnectionMemory;
+
+    /// <summary>Gets or sets the time a peer has to open its control stream and send its SETTINGS, from the start of the connection; a peer that does not is closed with H3_MISSING_SETTINGS. A request is held until the SETTINGS arrive. It is also the time the listener waits for the stream credit it needs to open its own control stream: a peer that grants none is closed with H3_STREAM_CREATION_ERROR. The default is 10 seconds; greater than zero and at most one hour.</summary>
+    public TimeSpan SettingsTimeout { get; set; } = Http3Limits.DefaultSettingsTimeout;
+
+    /// <summary>Gets or sets the time a peer has to send the first bytes of a stream that say what it is: the stream type, the session identifier of a WebTransport stream, the HEADERS frame of a request. A stream that takes longer is reset (H3_REQUEST_INCOMPLETE on a bidirectional stream, H3_STREAM_CREATION_ERROR on a unidirectional one). The default is 10 seconds; greater than zero and at most one hour.</summary>
+    public TimeSpan StreamPrefaceTimeout { get; set; } = Http3Limits.DefaultStreamPrefaceTimeout;
+
+    /// <summary>Gets or sets how long a WebTransport stream may wait for its session when the session is not known yet (its CONNECT request is not processed). A stream that waits longer is reset with WT_BUFFERED_STREAM_REJECTED. The default is 10 seconds; greater than zero and at most one hour.</summary>
+    public TimeSpan BufferedStreamTimeout { get; set; } = Http3Limits.DefaultBufferedStreamTimeout;
+
+    /// <summary>Gets or sets the time a peer has to finish a frame or a capsule on the CONNECT stream of a session once its first byte arrived; a session whose peer does not is ended with H3_MESSAGE_ERROR. An idle stream is not affected. The default is 10 seconds; greater than zero and at most one hour.</summary>
+    public TimeSpan CapsuleReadTimeout { get; set; } = Http3Limits.DefaultCapsuleReadTimeout;
+
+    /// <summary>Gets or sets the time a connection may have no session, no request waiting and no WebTransport stream waiting for its session before the listener closes it with H3_NO_ERROR. Without it one host could hold every place of <see cref="MaxConnections"/> with connections that send nothing but QUIC PINGs, which the idle timeout of QUIC does not end. The default is 30 seconds; greater than zero and at most one hour.</summary>
+    public TimeSpan NoSessionTimeout { get; set; } = Http3Limits.DefaultNoSessionTimeout;
+
+    /// <summary>Gets or sets the number of connections one remote IP address may have at the same time; a connection beyond it is closed with H3_EXCESSIVE_LOAD. 0, the default, is no limit, because many clients can share an address (NAT, a proxy): set it from what the deployment knows. It is a lever against one host that takes every place of <see cref="MaxConnections"/>, and a lever against the clients that share its address. Must not be negative.</summary>
+    public int MaxConnectionsPerAddress { get; set; }
+
+    /// <summary>Gets or sets the time source of the deadlines and of the validity check of certificates. The default is <see cref="TimeProvider.System"/>.</summary>
+    public TimeProvider TimeProvider { get; set; } = TimeProvider.System;
 }

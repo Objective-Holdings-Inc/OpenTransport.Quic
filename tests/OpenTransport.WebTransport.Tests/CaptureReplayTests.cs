@@ -96,28 +96,50 @@ public sealed class CaptureReplayTests
 
     [Test]
     [Timeout(TimeoutMs)]
-    public async Task ARequestBeforeTheClientSettingsIsAnsweredToday(
+    [Arguments("chrome-all-1.json")]
+    [Arguments("firefox-all-1.json")]
+    [Arguments("rust-wtransport-all-1.json")]
+    [Arguments("mac-dart-all-1.json")]
+    [Arguments("apple2-safari-d07-1.json")]
+    [Arguments("apple2-safari-d02+07+13-1.json")]
+    public async Task ARequestIsHeldUntilTheSettingsOfTheCapturedClientArrive(
+        string file,
         CancellationToken cancellationToken
     )
     {
         // spec/draft-matrix.md section 6, rule 5: "A request is not processed before the peer's SETTINGS arrive (all
-        // drafts)". The listener hands the request to the application without them.
-        Capture capture = Capture.Load("chrome-all-1.json");
+        // drafts)". The request of the capture goes first; the application does not see it until the SETTINGS of the same
+        // capture are in, and then it is a session like any other (finding F9; this test pinned the gap before).
+        Capture capture = Capture.Load(file);
         await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync();
         await using RawHttp3Client raw = await ConnectAsync(server, cancellationToken);
 
         QuicStream request = await raw.SendRequestAsync(capture.RequestFields, cancellationToken);
-        WebTransportSessionRequest sessionRequest = await server
+        Task<WebTransportSessionRequest> accepting = server
             .Listener.AcceptAsync(cancellationToken)
             .AsTask()
-            .WaitAsync(LoopbackWebTransport.Timeout, cancellationToken);
+            .Observed();
 
-        await ExpectedGapAsync(
-            "spec/draft-matrix.md section 6, rule 5: a request is not processed before the peer's SETTINGS arrive",
-            async () => await Assert.That(sessionRequest).IsNull()
+        // Nothing is handed over while the SETTINGS are missing. The request needs a few milliseconds to be read; a request
+        // that was not held would be handed over in that time, and the gate below would pass it without waiting.
+        await Task.WhenAny(accepting, Task.Delay(300, cancellationToken));
+        await Assert.That(accepting.IsCompleted).IsFalse();
+
+        await raw.SendSettingsAsync(capture.SettingsPayload, cancellationToken);
+        WebTransportSessionRequest sessionRequest = await accepting.WaitAsync(
+            LoopbackWebTransport.Timeout,
+            cancellationToken
         );
-        await sessionRequest.RejectAsync(404, cancellationToken: cancellationToken);
-        await request.DisposeAsync();
+        await using WebTransportSession session = await sessionRequest.AcceptAsync(
+            cancellationToken: cancellationToken
+        );
+        List<QPackField> response = await RawHttp3Client.ReadResponseAsync(
+            request,
+            cancellationToken
+        );
+
+        await Assert.That(response.Single(field => field.Name == ":status").Value).IsEqualTo("200");
+        await Assert.That(sessionRequest.Path).IsEqualTo("/capture");
     }
 
     [Test]

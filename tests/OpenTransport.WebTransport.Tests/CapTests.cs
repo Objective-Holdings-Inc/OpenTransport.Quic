@@ -1,0 +1,506 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using OpenTransport.Quic;
+using OpenTransport.WebTransport.Http3;
+using TUnit.Assertions;
+using TUnit.Assertions.Extensions;
+using TUnit.Core;
+
+namespace OpenTransport.WebTransport.Tests;
+
+/// <summary>
+/// Finding F12: the listener, a connection and a session each have a cap, and each cap is a named refusal. Every test is an
+/// abuse test over loopback: a peer that goes past the cap is refused (503 for a request, H3_EXCESSIVE_LOAD for a connection or
+/// a stream) while a well-behaved client of the same listener is served.
+/// </summary>
+[NotInParallel]
+public sealed class CapTests
+{
+    private const int TimeoutMs = 120_000;
+    private static readonly TimeSpan s_refusal = TimeSpan.FromSeconds(10);
+
+    private static async Task<WebTransportSessionRequest> AcceptRequestAsync(
+        LoopbackWebTransport server,
+        CancellationToken cancellationToken
+    ) =>
+        await server
+            .Listener.AcceptAsync(cancellationToken)
+            .AsTask()
+            .WaitAsync(LoopbackWebTransport.Timeout, cancellationToken);
+
+    /// <summary>
+    /// Waits until this many of the requests were answered, and returns the statuses with the requests nobody answered. The
+    /// requests are handled concurrently, so which ones are refused is not asserted, only how many and with what.
+    /// </summary>
+    internal static async Task<(
+        List<string> Statuses,
+        List<QuicStream> Unanswered
+    )> ReadRefusalsAsync(
+        List<QuicStream> requests,
+        int expected,
+        CancellationToken cancellationToken
+    )
+    {
+        Dictionary<Task<List<QPackField>>, QuicStream> pending = requests.ToDictionary(
+            request => RawHttp3Client.ReadResponseAsync(request, cancellationToken).Observed(),
+            request => request
+        );
+        List<string> statuses = [];
+        while (statuses.Count < expected)
+        {
+            Task<List<QPackField>> done = await Task.WhenAny(pending.Keys)
+                .WaitAsync(s_refusal, cancellationToken);
+            pending.Remove(done);
+            statuses.Add((await done).Single(field => field.Name == ":status").Value);
+        }
+
+        return (statuses, [.. pending.Values]);
+    }
+
+    /// <summary>The session of a well-behaved client echoes a stream: the listener still serves it.</summary>
+    private static async Task AssertServedAsync(
+        WebTransportSession client,
+        WebTransportSession serverSession,
+        CancellationToken cancellationToken
+    )
+    {
+        await using WebTransportStream opened = await client.OpenBidirectionalStreamAsync(
+            cancellationToken
+        );
+        await opened.WriteAsync("served"u8.ToArray(), completeWrites: true, cancellationToken);
+        await using WebTransportStream accepted = await serverSession
+            .AcceptStreamAsync(cancellationToken)
+            .AsTask()
+            .WaitAsync(LoopbackWebTransport.Timeout, cancellationToken);
+        byte[] buffer = new byte[6];
+        await accepted.ReadExactlyAsync(buffer, cancellationToken);
+        await Assert.That(Encoding.ASCII.GetString(buffer)).IsEqualTo("served");
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task ConnectionsBeyondTheLimitAreClosedWithExcessiveLoad(
+        CancellationToken cancellationToken
+    )
+    {
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
+            new WebTransportListenerOptions { MaxConnections = 3 }
+        );
+        (WebTransportSession client, WebTransportSession serverSession) = await server.ConnectAsync(
+            cancellationToken
+        );
+        await using WebTransportSession goodClient = client;
+        await using WebTransportSession goodServer = serverSession;
+
+        // Five more connections for the two places that are left: three are closed
+        List<RawHttp3Client> abusers = [];
+        try
+        {
+            List<Task<QuicException>> closes = [];
+            for (int i = 0; i < 5; i++)
+            {
+                RawHttp3Client abuser = await ListenerHardeningTests.ConnectAsync(
+                    server,
+                    cancellationToken
+                );
+                abusers.Add(abuser);
+                try
+                {
+                    await abuser.SendSettingsAsync(
+                        ListenerHardeningTests.s_settings,
+                        cancellationToken
+                    );
+                }
+                catch (QuicException exception)
+                    when (exception.QuicError is QuicError.ConnectionAborted)
+                {
+                    // Closed before it could send: the refusal under test
+                }
+                closes.Add(abuser.WaitForCloseAsync(cancellationToken).Observed());
+            }
+
+            List<Task<QuicException>> pending = [.. closes];
+            for (int closed = 0; closed < 3; closed++)
+            {
+                Task<QuicException> done = await Task.WhenAny(pending)
+                    .WaitAsync(s_refusal, cancellationToken);
+                pending.Remove(done);
+                await Assert
+                    .That((await done).ApplicationErrorCode)
+                    .IsEqualTo(Http3ErrorCode.ExcessiveLoad);
+            }
+
+            await Assert.That(pending.Count(task => task.IsCompleted)).IsEqualTo(0);
+            await AssertServedAsync(goodClient, goodServer, cancellationToken);
+        }
+        finally
+        {
+            foreach (RawHttp3Client abuser in abusers)
+            {
+                await abuser.DisposeAsync();
+            }
+        }
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task SessionsBeyondTheAdvertisedMaximumAreAnsweredWith503(
+        CancellationToken cancellationToken
+    )
+    {
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
+            new WebTransportListenerOptions { MaxSessionsPerConnection = 2 }
+        );
+        (WebTransportSession client, WebTransportSession serverSession) = await server.ConnectAsync(
+            cancellationToken
+        );
+        await using WebTransportSession goodClient = client;
+        await using WebTransportSession goodServer = serverSession;
+
+        // The listener advertises what it enforces
+        await using RawHttp3Client raw = await ListenerHardeningTests.ConnectAsync(
+            server,
+            cancellationToken
+        );
+        await raw.SendSettingsAsync(ListenerHardeningTests.s_settings, cancellationToken);
+        Http3Settings advertised = await raw.ReadServerSettingsAsync(cancellationToken);
+        await Assert
+            .That(advertised.Get(Http3SettingsIdentifier.WebTransportMaxSessionsDraft07))
+            .IsEqualTo(2);
+
+        List<QuicStream> requests = [];
+        for (int i = 0; i < 5; i++)
+        {
+            requests.Add(
+                await raw.SendRequestAsync(
+                    ListenerHardeningTests.ConnectFields(),
+                    cancellationToken
+                )
+            );
+        }
+
+        (List<string> statuses, List<QuicStream> unanswered) = await ReadRefusalsAsync(
+            requests,
+            expected: 3,
+            cancellationToken
+        );
+        await Assert.That(statuses.All(status => status == "503")).IsTrue();
+        await Assert.That(unanswered.Count).IsEqualTo(2);
+
+        // A session that ends makes room: the cap counts the sessions that are open
+        WebTransportSessionRequest first = await AcceptRequestAsync(server, cancellationToken);
+        await first.RejectAsync(404, cancellationToken: cancellationToken);
+        QuicStream again = await raw.SendRequestAsync(
+            ListenerHardeningTests.ConnectFields(),
+            cancellationToken
+        );
+        WebTransportSessionRequest second = await AcceptRequestAsync(server, cancellationToken);
+        WebTransportSessionRequest third = await AcceptRequestAsync(server, cancellationToken);
+        await second.RejectAsync(404, cancellationToken: cancellationToken);
+        await third.RejectAsync(404, cancellationToken: cancellationToken);
+        await Assert.That(again).IsNotNull();
+
+        // Another connection has its own sessions
+        await AssertServedAsync(goodClient, goodServer, cancellationToken);
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task RequestsBeyondThePerConnectionPendingLimitAreAnsweredWith503(
+        CancellationToken cancellationToken
+    )
+    {
+        // The queue of the listener has room for 128, but one connection may have 2 of them in it: a few connections cannot
+        // take every slot
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
+            new WebTransportListenerOptions { MaxPendingRequestsPerConnection = 2 }
+        );
+        await using RawHttp3Client raw = await ListenerHardeningTests.ConnectAsync(
+            server,
+            cancellationToken
+        );
+        await raw.SendSettingsAsync(ListenerHardeningTests.s_settings, cancellationToken);
+
+        List<QuicStream> requests = [];
+        for (int i = 0; i < 5; i++)
+        {
+            requests.Add(
+                await raw.SendRequestAsync(
+                    ListenerHardeningTests.ConnectFields(),
+                    cancellationToken
+                )
+            );
+        }
+
+        (List<string> statuses, List<QuicStream> unanswered) = await ReadRefusalsAsync(
+            requests,
+            expected: 3,
+            cancellationToken
+        );
+        await Assert.That(statuses.All(status => status == "503")).IsTrue();
+        await Assert.That(unanswered.Count).IsEqualTo(2);
+
+        // Another connection is served while the abuser's two requests wait
+        Task<WebTransportSession> connecting = WebTransportSession
+            .ConnectAsync(server.GetUri("/"), server.CreateClientOptions(), cancellationToken)
+            .AsTask();
+        List<WebTransportSessionRequest> accepted = [];
+        for (int i = 0; i < 3; i++)
+        {
+            accepted.Add(await AcceptRequestAsync(server, cancellationToken));
+        }
+
+        // The raw requests are for "localhost"; the client of the library asks for the address
+        WebTransportSessionRequest good = accepted.Single(request =>
+            request.Authority != "localhost"
+        );
+        await using WebTransportSession goodServer = await good.AcceptAsync(
+            cancellationToken: cancellationToken
+        );
+        await using WebTransportSession goodClient = await connecting.WaitAsync(
+            LoopbackWebTransport.Timeout,
+            cancellationToken
+        );
+        foreach (WebTransportSessionRequest request in accepted.Where(request => request != good))
+        {
+            await request.RejectAsync(404, cancellationToken: cancellationToken);
+        }
+
+        await AssertServedAsync(goodClient, goodServer, cancellationToken);
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task RequestsThatPinMoreThanTheBudgetAreRefused(
+        CancellationToken cancellationToken
+    )
+    {
+        // Ten requests of about 40 KB of fields each, nobody accepts: the 256 KiB budget of the connection holds six at most.
+        // The refusal is a 503 for a request that arrives when the queue has no room left, or H3_EXCESSIVE_LOAD for the
+        // connection when its readers have none: both are named, neither is the silence of the old code.
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
+            new WebTransportListenerOptions { MaxConnectionMemory = 256 * 1024 }
+        );
+        await using RawHttp3Client raw = await ListenerHardeningTests.ConnectAsync(
+            server,
+            cancellationToken
+        );
+        await raw.SendSettingsAsync(ListenerHardeningTests.s_settings, cancellationToken);
+
+        Task<QuicException> closed = raw.WaitForCloseAsync(cancellationToken).Observed();
+        List<QuicStream> requests = [];
+        try
+        {
+            for (int i = 0; i < 10; i++)
+            {
+                requests.Add(
+                    await raw.SendRequestAsync(
+                        [
+                            .. ListenerHardeningTests.ConnectFields(),
+                            new QPackField("x-padding", new string('a', 40_000)),
+                        ],
+                        cancellationToken
+                    )
+                );
+            }
+        }
+        catch (QuicException exception) when (exception.QuicError is QuicError.ConnectionAborted)
+        {
+            // Closed while sending: the refusal under test
+        }
+
+        Task<(List<string> Statuses, List<QuicStream> Unanswered)> refused = ReadRefusalsAsync(
+            requests,
+            expected: 1,
+            cancellationToken
+        );
+        Task first = await Task.WhenAny(closed, refused).WaitAsync(s_refusal, cancellationToken);
+        if (first == closed)
+        {
+            await Assert
+                .That((await closed).ApplicationErrorCode)
+                .IsEqualTo(Http3ErrorCode.ExcessiveLoad);
+        }
+        else
+        {
+            await Assert.That((await refused).Statuses.Single()).IsEqualTo("503");
+        }
+
+        await Assert.That(server.Listener.InFlightBytes).IsLessThanOrEqualTo(256 * 1024);
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task APendingRequestHoldsItsFieldsInTheBudgetUntilTheApplicationTakesIt(
+        CancellationToken cancellationToken
+    )
+    {
+        // Room for one waiting request: of two requests of 40 KB, one is answered with 503, so the other one waits
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
+            new WebTransportListenerOptions { MaxPendingRequestsPerConnection = 1 }
+        );
+        await using RawHttp3Client raw = await ListenerHardeningTests.ConnectAsync(
+            server,
+            cancellationToken
+        );
+        await raw.SendSettingsAsync(ListenerHardeningTests.s_settings, cancellationToken);
+        List<QuicStream> requests = [];
+        for (int i = 0; i < 2; i++)
+        {
+            requests.Add(
+                await raw.SendRequestAsync(
+                    [
+                        .. ListenerHardeningTests.ConnectFields(),
+                        new QPackField("x-padding", new string('a', 40_000)),
+                    ],
+                    cancellationToken
+                )
+            );
+        }
+
+        (List<string> statuses, List<QuicStream> unanswered) = await ReadRefusalsAsync(
+            requests,
+            expected: 1,
+            cancellationToken
+        );
+        await Assert.That(statuses.Single()).IsEqualTo("503");
+        await Assert.That(unanswered.Count).IsEqualTo(1);
+
+        // The fields of the waiting request are in the budget: a request that waits is memory the peer pinned. When the
+        // application takes it, its fields go back (what stays is the buffers of its CONNECT stream).
+        await Assert.That(server.Listener.InFlightBytes).IsGreaterThanOrEqualTo(40_000);
+        WebTransportSessionRequest waiting = await AcceptRequestAsync(server, cancellationToken);
+        // The refused request gives its reader back a moment after its answer
+        await ClaimedLengthTests.WaitUntilAsync(
+            () => server.Listener.InFlightBytes < 20_000,
+            cancellationToken
+        );
+        await waiting.RejectAsync(404, cancellationToken: cancellationToken);
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task StreamsBeyondThePerSessionLimitAreResetWithExcessiveLoad(
+        CancellationToken cancellationToken
+    )
+    {
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
+            new WebTransportListenerOptions { MaxStreamsPerSession = 3 }
+        );
+        (RawHttp3Client raw, QuicStream request, WebTransportSession session) =
+            await SessionHardeningTests.OpenSessionAsync(server, cancellationToken);
+        await using RawHttp3Client rawClient = raw;
+        await using WebTransportSession serverSession = session;
+
+        byte[] start = RawHttp3Client.WebTransportStreamStart(
+            Http3StreamType.WebTransport,
+            request.Id,
+            "x"u8
+        );
+        List<QuicStream> streams = [];
+        for (int i = 0; i < 6; i++)
+        {
+            streams.Add(await raw.OpenUnidirectionalAsync(start, cancellationToken));
+        }
+
+        // Three are reset with H3_EXCESSIVE_LOAD, three are held for the application
+        List<Task> pending = [.. streams.Select(stream => stream.WritesClosed)];
+        for (int reset = 0; reset < 3; reset++)
+        {
+            Task done = await Task.WhenAny(pending).WaitAsync(s_refusal, cancellationToken);
+            pending.Remove(done);
+            QuicException? exception = await Assert
+                .That(async () => await done)
+                .Throws<QuicException>();
+            await Assert
+                .That(exception!.ApplicationErrorCode)
+                .IsEqualTo(Http3ErrorCode.ExcessiveLoad);
+        }
+
+        await Assert.That(pending.Count(task => task.IsCompleted)).IsEqualTo(0);
+
+        // A stream the application is done with makes room for the next one
+        WebTransportStream first = await session.AcceptStreamAsync(cancellationToken);
+        await first.DisposeAsync();
+        QuicStream next = await raw.OpenUnidirectionalAsync(start, cancellationToken);
+        await using WebTransportStream second = await session.AcceptStreamAsync(cancellationToken);
+        await using WebTransportStream third = await session.AcceptStreamAsync(cancellationToken);
+        await using WebTransportStream fourth = await session
+            .AcceptStreamAsync(cancellationToken)
+            .AsTask()
+            .WaitAsync(LoopbackWebTransport.Timeout, cancellationToken);
+        await Assert.That(next.WritesClosed.IsFaulted).IsFalse();
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task DatagramsBeyondTheConnectionBudgetAreDropped(
+        CancellationToken cancellationToken
+    )
+    {
+        // The session queue alone would hold 1 MiB; datagrams may take half of the 256 KiB budget of the connection, and the other
+        // half stays for the frames and capsules, so the flood is dropped and the session lives
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
+            new WebTransportListenerOptions { MaxConnectionMemory = 256 * 1024 }
+        );
+        (RawHttp3Client raw, QuicStream request, WebTransportSession session) =
+            await SessionHardeningTests.OpenSessionAsync(server, cancellationToken);
+        await using RawHttp3Client rawClient = raw;
+        await using WebTransportSession serverSession = session;
+
+        byte[] frame = Http3FrameReader.EncodeFrame(
+            Http3FrameType.Data,
+            Capsule.Encode(Capsule.Datagram, new byte[1_400])
+        );
+        for (int i = 0; i < 1_100; i++)
+        {
+            await request.WriteAsync(frame, cancellationToken);
+        }
+
+        await request.WriteAsync(
+            Http3FrameReader.EncodeFrame(
+                Http3FrameType.Data,
+                Capsule.Encode(Capsule.DrainWebTransportSession, [])
+            ),
+            cancellationToken
+        );
+        await session.Draining.WaitAsync(LoopbackWebTransport.Timeout, cancellationToken);
+
+        long held = server.Listener.InFlightBytes;
+        await Assert.That(held).IsLessThanOrEqualTo(128 * 1024 + 16 * 1024);
+        await Assert.That(serverSession.Closed.IsCompleted).IsFalse();
+
+        // What is queued is what the budget allows, and reading it gives the bytes back
+        long total = 0;
+        int datagrams = 0;
+        using CancellationTokenSource stop = new();
+        while (true)
+        {
+            ValueTask<ReadOnlyMemory<byte>> read = serverSession.ReceiveDatagramAsync(stop.Token);
+            if (!read.IsCompletedSuccessfully)
+            {
+                await stop.CancelAsync();
+                try
+                {
+                    total += (await read).Length;
+                    datagrams++;
+                }
+                catch (OperationCanceledException) { }
+
+                break;
+            }
+
+            total += read.Result.Length;
+            datagrams++;
+        }
+
+        await Assert.That(total).IsLessThanOrEqualTo(128 * 1024);
+        await Assert.That(total).IsGreaterThan(0);
+        // The queue is empty: reading gave back the payload and the 48 bytes of each entry, and what is left is the readers
+        await Assert.That(server.Listener.InFlightBytes).IsEqualTo(held - total - 48L * datagrams);
+    }
+}

@@ -1,12 +1,20 @@
 #nullable enable
 OpenTransport.WebTransport.WebTransportClientOptions
+OpenTransport.WebTransport.WebTransportClientOptions.BufferedStreamTimeout.get -> System.TimeSpan
+OpenTransport.WebTransport.WebTransportClientOptions.BufferedStreamTimeout.set -> void
+OpenTransport.WebTransport.WebTransportClientOptions.CapsuleReadTimeout.get -> System.TimeSpan
+OpenTransport.WebTransport.WebTransportClientOptions.CapsuleReadTimeout.set -> void
 OpenTransport.WebTransport.WebTransportClientOptions.Headers.get -> System.Collections.Generic.IList<System.Collections.Generic.KeyValuePair<string!, string!>>!
 OpenTransport.WebTransport.WebTransportClientOptions.IdleTimeout.get -> System.TimeSpan
 OpenTransport.WebTransport.WebTransportClientOptions.IdleTimeout.set -> void
+OpenTransport.WebTransport.WebTransportClientOptions.MaxConnectionMemory.get -> int
+OpenTransport.WebTransport.WebTransportClientOptions.MaxConnectionMemory.set -> void
 OpenTransport.WebTransport.WebTransportClientOptions.MaxIncomingStreams.get -> int
 OpenTransport.WebTransport.WebTransportClientOptions.MaxIncomingStreams.set -> void
 OpenTransport.WebTransport.WebTransportClientOptions.MaxPendingIncomingStreams.get -> int
 OpenTransport.WebTransport.WebTransportClientOptions.MaxPendingIncomingStreams.set -> void
+OpenTransport.WebTransport.WebTransportClientOptions.MaxStreamsPerSession.get -> int
+OpenTransport.WebTransport.WebTransportClientOptions.MaxStreamsPerSession.set -> void
 OpenTransport.WebTransport.WebTransportClientOptions.Protocols.get -> System.Collections.Generic.IList<string!>!
 OpenTransport.WebTransport.WebTransportClientOptions.ReceivedDatagramQueueCapacity.get -> int
 OpenTransport.WebTransport.WebTransportClientOptions.ReceivedDatagramQueueCapacity.set -> void
@@ -15,6 +23,12 @@ OpenTransport.WebTransport.WebTransportClientOptions.ReceivedDatagramQueueMaxByt
 OpenTransport.WebTransport.WebTransportClientOptions.RemoteCertificateValidationCallback.get -> System.Net.Security.RemoteCertificateValidationCallback?
 OpenTransport.WebTransport.WebTransportClientOptions.RemoteCertificateValidationCallback.set -> void
 OpenTransport.WebTransport.WebTransportClientOptions.ServerCertificateHashes.get -> System.Collections.Generic.IList<byte[]!>!
+OpenTransport.WebTransport.WebTransportClientOptions.SettingsTimeout.get -> System.TimeSpan
+OpenTransport.WebTransport.WebTransportClientOptions.SettingsTimeout.set -> void
+OpenTransport.WebTransport.WebTransportClientOptions.StreamPrefaceTimeout.get -> System.TimeSpan
+OpenTransport.WebTransport.WebTransportClientOptions.StreamPrefaceTimeout.set -> void
+OpenTransport.WebTransport.WebTransportClientOptions.TimeProvider.get -> System.TimeProvider!
+OpenTransport.WebTransport.WebTransportClientOptions.TimeProvider.set -> void
 OpenTransport.WebTransport.WebTransportClientOptions.WebTransportClientOptions() -> void
 OpenTransport.WebTransport.WebTransportCloseInfo
 OpenTransport.WebTransport.WebTransportCloseInfo.<Clone>$() -> OpenTransport.WebTransport.WebTransportCloseInfo!
@@ -50,22 +64,46 @@ OpenTransport.WebTransport.WebTransportListener.AcceptAsync(System.Threading.Can
 OpenTransport.WebTransport.WebTransportListener.DisposeAsync() -> System.Threading.Tasks.ValueTask
 OpenTransport.WebTransport.WebTransportListener.LocalEndPoint.get -> System.Net.IPEndPoint!
 OpenTransport.WebTransport.WebTransportListenerOptions
+OpenTransport.WebTransport.WebTransportListenerOptions.BufferedStreamTimeout.get -> System.TimeSpan
+OpenTransport.WebTransport.WebTransportListenerOptions.BufferedStreamTimeout.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.CapsuleReadTimeout.get -> System.TimeSpan
+OpenTransport.WebTransport.WebTransportListenerOptions.CapsuleReadTimeout.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.IdleTimeout.get -> System.TimeSpan
 OpenTransport.WebTransport.WebTransportListenerOptions.IdleTimeout.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.ListenEndPoint.get -> System.Net.IPEndPoint!
 OpenTransport.WebTransport.WebTransportListenerOptions.ListenEndPoint.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.MaxConnectionMemory.get -> int
+OpenTransport.WebTransport.WebTransportListenerOptions.MaxConnectionMemory.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.MaxConnections.get -> int
+OpenTransport.WebTransport.WebTransportListenerOptions.MaxConnections.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.MaxConnectionsPerAddress.get -> int
+OpenTransport.WebTransport.WebTransportListenerOptions.MaxConnectionsPerAddress.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.MaxIncomingStreams.get -> int
 OpenTransport.WebTransport.WebTransportListenerOptions.MaxIncomingStreams.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.MaxPendingIncomingStreams.get -> int
 OpenTransport.WebTransport.WebTransportListenerOptions.MaxPendingIncomingStreams.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.MaxPendingRequests.get -> int
 OpenTransport.WebTransport.WebTransportListenerOptions.MaxPendingRequests.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.MaxPendingRequestsPerConnection.get -> int
+OpenTransport.WebTransport.WebTransportListenerOptions.MaxPendingRequestsPerConnection.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.MaxSessionsPerConnection.get -> int
+OpenTransport.WebTransport.WebTransportListenerOptions.MaxSessionsPerConnection.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.MaxStreamsPerSession.get -> int
+OpenTransport.WebTransport.WebTransportListenerOptions.MaxStreamsPerSession.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.NoSessionTimeout.get -> System.TimeSpan
+OpenTransport.WebTransport.WebTransportListenerOptions.NoSessionTimeout.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.ReceivedDatagramQueueCapacity.get -> int
 OpenTransport.WebTransport.WebTransportListenerOptions.ReceivedDatagramQueueCapacity.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.ReceivedDatagramQueueMaxBytes.get -> int
 OpenTransport.WebTransport.WebTransportListenerOptions.ReceivedDatagramQueueMaxBytes.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.ServerCertificate.get -> System.Security.Cryptography.X509Certificates.X509Certificate2?
 OpenTransport.WebTransport.WebTransportListenerOptions.ServerCertificate.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.SettingsTimeout.get -> System.TimeSpan
+OpenTransport.WebTransport.WebTransportListenerOptions.SettingsTimeout.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.StreamPrefaceTimeout.get -> System.TimeSpan
+OpenTransport.WebTransport.WebTransportListenerOptions.StreamPrefaceTimeout.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.TimeProvider.get -> System.TimeProvider!
+OpenTransport.WebTransport.WebTransportListenerOptions.TimeProvider.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.WebTransportListenerOptions() -> void
 OpenTransport.WebTransport.WebTransportSession
 OpenTransport.WebTransport.WebTransportSession.AcceptStreamAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<OpenTransport.WebTransport.WebTransportStream!>
