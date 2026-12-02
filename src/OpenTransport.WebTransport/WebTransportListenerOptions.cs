@@ -37,7 +37,7 @@ public sealed class WebTransportListenerOptions
     /// <summary>Gets or sets the number of QUIC connections the listener serves at the same time; a connection that finds the limit reached is closed with H3_EXCESSIVE_LOAD. The default is 256. Must be at least 1.</summary>
     public int MaxConnections { get; set; } = Http3Limits.DefaultMaxConnections;
 
-    /// <summary>Gets or sets the number of sessions one connection can have open, which is also the value the listener advertises in its SETTINGS (<c>SETTINGS_WEBTRANSPORT_MAX_SESSIONS</c>); a CONNECT request beyond it is answered with 503. The default is 100. From 1 to <see cref="MaxIncomingStreams"/>, because each session is a request stream.</summary>
+    /// <summary>Gets or sets the number of sessions one connection can have open, which is also the value the listener advertises in the session-limit settings of the drafts a peer announced (for example <c>SETTINGS_WEBTRANSPORT_MAX_SESSIONS</c>); a CONNECT request beyond it is answered with 503. A connection whose peer announced <see cref="WebTransportDraft.Draft13"/> is held to one session, including the sessions it opens on other lines, because flow control is not implemented; with that line in <see cref="Drafts"/> the session-limit settings the listener sends say 1. The default is 100. From 1 to <see cref="MaxIncomingStreams"/>, because each session is a request stream.</summary>
     public int MaxSessionsPerConnection { get; set; } = 100;
 
     /// <summary>Gets or sets the number of requests of one connection that wait in the queue of <see cref="MaxPendingRequests"/> for <see cref="WebTransportListener.AcceptAsync"/>; a request beyond it is answered with 503, so a few connections cannot take every slot of the queue. The default is 16. Must be at least 1.</summary>
@@ -67,6 +67,24 @@ public sealed class WebTransportListenerOptions
 
     /// <summary>Gets or sets the number of connections one remote IP address may have at the same time; a connection beyond it is closed with H3_EXCESSIVE_LOAD. 0, the default, is no limit, because many clients can share an address (NAT, a proxy): set it from what the deployment knows. It is a lever against one host that takes every place of <see cref="MaxConnections"/>, and a lever against the clients that share its address. Must not be negative.</summary>
     public int MaxConnectionsPerAddress { get; set; }
+
+    /// <summary>
+    /// Gets or sets the WebTransport drafts the listener speaks, in its order of preference. The default is <see cref="WebTransportDraft.Draft13"/>,
+    /// <see cref="WebTransportDraft.Draft07"/> and <see cref="WebTransportDraft.Draft02"/>, the lines a capture of a real client covers.
+    /// <see cref="WebTransportDraft.Draft04"/> and <see cref="WebTransportDraft.Draft06"/> are opt-in (their settings <c>0x2b603743</c> and
+    /// <c>0x3c48d522</c> are in no capture of any client, and no captured browser speaks them; open point Q2-Q25).
+    /// <see cref="WebTransportDraft.Draft15"/> and <see cref="WebTransportDraft.Draft17"/> are opt-in too:
+    /// this library does not hold its sends and stream opens to the limits a peer announces (open point Q2-Q20) and sends no
+    /// <c>reset_stream_at</c> transport parameter (Q2-Q21), so a session of those lines can end with a flow-control error.
+    /// Without such a line the listener sends one SETTINGS frame at once, the union of the settings of its lines. With one, it
+    /// answers each peer after the peer's SETTINGS, with the settings of the lines that peer announced (a peer such as Safari refuses
+    /// the flow-control settings), which deviates from RFC 9114 section 7.2.4.2 for at most <see cref="SettingsTimeout"/> (open point
+    /// Q2-Q25). The listener speaks the first of its lines whose request the peer sent: the draft-02 header and the CONNECT token
+    /// decide. A peer that announces none of them gets a 400 for its CONNECT. The list is copied when the listener starts; it is not
+    /// empty and has no draft twice. Safari 27.2 needs <see cref="WebTransportDraft.Draft07"/> in the list to connect.
+    /// </summary>
+    public IReadOnlyList<WebTransportDraft> Drafts { get; set; } =
+        WebTransportDraftProfiles.DefaultDrafts;
 
     /// <summary>Gets or sets the time source of the deadlines and of the validity check of certificates. The default is <see cref="TimeProvider.System"/>.</summary>
     public TimeProvider TimeProvider { get; set; } = TimeProvider.System;

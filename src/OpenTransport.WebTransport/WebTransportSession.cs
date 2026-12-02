@@ -65,6 +65,7 @@ public sealed class WebTransportSession : IAsyncDisposable
         Http3Connection connection,
         QuicStream connectStream,
         Http3FrameReader connectReader,
+        WebTransportDraft draft,
         int datagramQueueCapacity,
         int datagramQueueMaxBytes,
         int pendingStreamCapacity,
@@ -74,6 +75,7 @@ public sealed class WebTransportSession : IAsyncDisposable
         _connection = connection;
         _connectStream = connectStream;
         _connectReader = connectReader;
+        Draft = draft;
         _ownsConnection = ownsConnection;
 
         // A stream the application does not accept is not held for ever: when the queue is full the stream is reset
@@ -97,6 +99,18 @@ public sealed class WebTransportSession : IAsyncDisposable
 
     /// <summary>Gets the identifier of the session: the identifier of its CONNECT stream.</summary>
     public long SessionId => _connectStream.Id;
+
+    /// <summary>Gets the draft line this session speaks: the line the peer announced in its SETTINGS and the request used (see <see cref="WebTransportDraft"/>).</summary>
+    public WebTransportDraft Draft { get; }
+
+    /// <summary>
+    /// Gets the HTTP/3 SETTINGS the peer sent, identifier to value, unknown and GREASE identifiers included. For diagnostics and
+    /// interoperability reports; the library has read them already (see <see cref="Draft"/>).
+    /// </summary>
+    public IReadOnlyDictionary<long, long> PeerSettings =>
+        _connection.PeerSettings.IsCompletedSuccessfully
+            ? _connection.PeerSettings.Result.Values
+            : System.Collections.ObjectModel.ReadOnlyDictionary<long, long>.Empty;
 
     /// <summary>Gets the application protocol the server picked from the protocols the client offered (<c>wt-protocol</c>), if any.</summary>
     public string? Protocol { get; private set; }
@@ -229,15 +243,43 @@ public sealed class WebTransportSession : IAsyncDisposable
         {
             await connection.StartAsync(cancellationToken).ConfigureAwait(false);
 
-            // The client waits for the SETTINGS of the server before sending a WebTransport request
+            // The client waits for the SETTINGS of the server before sending a WebTransport request, and speaks the first draft of
+            // its list that the server announced
             var settings = await connection
                 .PeerSettings.WaitAsync(cancellationToken)
                 .ConfigureAwait(false);
-            if (!settings.SupportsWebTransport)
+            // The lines up to 06 do not need the server to enable extended CONNECT (Chrome does not ask, open point Q2-Q26)
+            var connectProtocol = settings.Get(Http3SettingsIdentifier.EnableConnectProtocol) == 1;
+            WebTransportDraftProfile? line = null;
+            foreach (var announced in connection.PeerDrafts)
+            {
+                if (connectProtocol || !announced.RequiresConnectProtocol)
+                {
+                    line = announced;
+                    break;
+                }
+            }
+
+            if (line is null)
+            {
                 throw new WebTransportException(
                     WebTransportError.NotSupported,
-                    "The server does not support WebTransport over HTTP/3."
+                    connection.PeerDrafts.Count > 0
+                        ? "The server does not support WebTransport over HTTP/3: its SETTINGS do not enable extended CONNECT."
+                        : "The server announces none of the WebTransport drafts the client offers. Offered: "
+                            + DraftNames(limits.Drafts)
+                            + ". Announced by the server: "
+                            + DraftNames(
+                                WebTransportDraftProfiles.Announced(
+                                    settings,
+                                    WebTransportDraftProfiles.All
+                                )
+                            )
+                            + "."
                 );
+            }
+
+            fields = WithDraft(fields, line);
 
             var stream = await quic.OpenOutboundStreamAsync(
                     QuicStreamType.Bidirectional,
@@ -249,6 +291,7 @@ public sealed class WebTransportSession : IAsyncDisposable
                 connection,
                 stream,
                 reader,
+                line.Draft,
                 datagramQueueCapacity,
                 datagramQueueMaxBytes,
                 pendingStreamCapacity,
@@ -311,6 +354,7 @@ public sealed class WebTransportSession : IAsyncDisposable
                 .Where(field => field.Name is not [':', ..])
                 .Select(field => KeyValuePair.Create(field.Name, field.Value))
                 .ToArray();
+            CheckDraftHeader(headers, line);
             session.Protocol = SelectedProtocol(headers, offeredProtocols);
             session.ResponseHeaders = headers;
             session.Start();
@@ -456,7 +500,8 @@ public sealed class WebTransportSession : IAsyncDisposable
             maxSessions: 1,
             maxPendingRequests: 1,
             options.MaxStreamsPerSession,
-            options.MaxConnectionMemory
+            options.MaxConnectionMemory,
+            WebTransportDraftProfiles.Resolve(options.Drafts, nameof(options))
         );
 
         if (options.Protocols.Count > MaxProtocols)
@@ -492,12 +537,12 @@ public sealed class WebTransportSession : IAsyncDisposable
         return (hashes, limits);
     }
 
+    // The request without what the draft decides (the CONNECT token and the draft-02 header, see WithDraft)
     private static List<QPackField> BuildRequestFields(Uri uri, WebTransportClientOptions options)
     {
         var fields = new List<QPackField>
         {
             new(":method", "CONNECT"),
-            new(":protocol", "webtransport"),
             new(":scheme", "https"),
             new(":authority", uri.Authority),
             new(":path", string.IsNullOrEmpty(uri.PathAndQuery) ? "/" : uri.PathAndQuery),
@@ -530,13 +575,72 @@ public sealed class WebTransportSession : IAsyncDisposable
             fields.Add(new(name, header.Value));
         }
 
-        if (fields.Sum(field => field.Size) > Http3Connection.MaxFieldSectionSize)
+        // The fields the draft adds are counted at their largest, so the request cannot grow past the limit once the draft is known
+        if (
+            fields.Sum(field => field.Size) + s_draftFieldsSize
+            > Http3Connection.MaxFieldSectionSize
+        )
             throw new ArgumentException(
                 $"The request fields are larger than {Http3Connection.MaxFieldSectionSize} bytes.",
                 nameof(options)
             );
 
         return fields;
+    }
+
+    private static string DraftNames(IReadOnlyList<WebTransportDraftProfile> lines) =>
+        lines.Count == 0 ? "none" : string.Join(", ", lines.Select(line => line.Draft));
+
+    private static readonly int s_draftFieldsSize =
+        new QPackField(":protocol", "webtransport-h3").Size
+        + new QPackField(
+            WebTransportDraftProfiles.RequestHeaderName,
+            WebTransportDraftProfiles.RequestHeaderValue
+        ).Size;
+
+    // The request of the draft the client speaks: its CONNECT token after :method, and its header after the pseudo-header fields
+    private static List<QPackField> WithDraft(
+        List<QPackField> fields,
+        WebTransportDraftProfile line
+    )
+    {
+        fields.Insert(1, new(":protocol", line.ProtocolToken));
+        if (line.RequestHeader == DraftHeaderRule.Required)
+        {
+            fields.Insert(
+                fields.FindLastIndex(field => field.Name is [':', ..]) + 1,
+                new(
+                    WebTransportDraftProfiles.RequestHeaderName,
+                    WebTransportDraftProfiles.RequestHeaderValue
+                )
+            );
+        }
+
+        return fields;
+    }
+
+    // The draft-02 line may answer with sec-webtransport-http3-draft: draft02; the browsers connect without it, so it is not required
+    // (open point Q2-Q22), but a reply that has it says draft02 once
+    private static void CheckDraftHeader(
+        KeyValuePair<string, string>[] headers,
+        WebTransportDraftProfile line
+    )
+    {
+        if (line.RequestHeader == DraftHeaderRule.Forbidden)
+            return;
+
+        var count = 0;
+        foreach (var header in headers)
+        {
+            if (header.Key != WebTransportDraftProfiles.ResponseHeaderName)
+                continue;
+
+            if (++count > 1 || header.Value != WebTransportDraftProfiles.ResponseHeaderValue)
+                throw new Http3ProtocolException(
+                    Http3ErrorCode.MessageError,
+                    "The response has a draft header that is not draft02, or more than one."
+                );
+        }
     }
 
     // The serverCertificateHashes rules of the WebTransport specification: the SHA-256 hash of the certificate is in the

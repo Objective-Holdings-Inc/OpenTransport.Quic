@@ -13,6 +13,7 @@ public sealed class WebTransportSessionRequest
 {
     private readonly WebTransportSession _session;
     private readonly QuicStream _connectStream;
+    private readonly bool _echoDraftHeader;
     private int _responded;
     private int _dequeued;
 
@@ -24,10 +25,12 @@ public sealed class WebTransportSessionRequest
         string path,
         IReadOnlyList<string> protocols,
         IPEndPoint? remoteEndPoint,
-        long pendingBytes
+        long pendingBytes,
+        bool echoDraftHeader
     )
     {
         PendingBytes = pendingBytes;
+        _echoDraftHeader = echoDraftHeader;
         _session = session;
         _connectStream = connectStream;
         Headers = headers;
@@ -68,6 +71,9 @@ public sealed class WebTransportSessionRequest
     /// <summary>Gets the address of the client.</summary>
     public IPEndPoint? RemoteEndPoint { get; }
 
+    /// <summary>Gets the draft line the client speaks, detected from its SETTINGS and its request (see <see cref="WebTransportDraft"/>).</summary>
+    public WebTransportDraft Draft => _session.Draft;
+
     /// <summary>Accepts the session with a 200 response.</summary>
     /// <param name="protocol">The application protocol picked from <see cref="Protocols"/>, sent in <c>wt-protocol</c>; <see cref="ArgumentException"/> when it is not one of them.</param>
     /// <param name="headers">Additional response headers.</param>
@@ -88,6 +94,18 @@ public sealed class WebTransportSessionRequest
 
         // The response is built first: an invalid protocol throws while the request can still be answered
         var fields = new List<QPackField> { new(":status", "200") };
+
+        // A client of the draft-02 line sent its request header and expects the draft header in the answer (matrix section 2, row 02)
+        if (_echoDraftHeader)
+        {
+            fields.Add(
+                new(
+                    WebTransportDraftProfiles.ResponseHeaderName,
+                    WebTransportDraftProfiles.ResponseHeaderValue
+                )
+            );
+        }
+
         if (protocol is not null)
         {
             fields.Add(new("wt-protocol", StructuredFieldStrings.SerializeString(protocol)));

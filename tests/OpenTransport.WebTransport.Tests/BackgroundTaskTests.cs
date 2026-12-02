@@ -141,16 +141,18 @@ public sealed class BackgroundTaskTests
             100,
             16,
             100,
-            Http3Limits.DefaultMaxConnectionMemory
+            Http3Limits.DefaultMaxConnectionMemory,
+            WebTransportDraftProfiles.All
         );
         await using Http3Connection connection = new(
             quic,
             limits,
             (_, _, _, _, _) => throw new InvalidOperationException("boom")
         );
-        await connection.StartAsync(cancellationToken);
 
+        // A server connection answers the SETTINGS of the peer, so StartAsync returns once they arrived
         await raw.SendSettingsAsync(ListenerHardeningTests.s_settings, cancellationToken);
+        await connection.StartAsync(cancellationToken);
         _ = await raw.SendRequestAsync(ListenerHardeningTests.ConnectFields(), cancellationToken);
 
         QuicException close = await raw.WaitForCloseAsync(cancellationToken)

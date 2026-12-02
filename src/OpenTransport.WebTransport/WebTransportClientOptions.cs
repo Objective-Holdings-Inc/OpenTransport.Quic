@@ -58,6 +58,22 @@ public sealed class WebTransportClientOptions
     /// <summary>Gets or sets the time the server has to finish a frame or a capsule on the CONNECT stream once its first byte arrived; a session whose server does not is ended with H3_MESSAGE_ERROR. An idle stream is not affected. The default is 10 seconds; greater than zero and at most one hour.</summary>
     public TimeSpan CapsuleReadTimeout { get; set; } = Http3Limits.DefaultCapsuleReadTimeout;
 
+    /// <summary>
+    /// Gets or sets the WebTransport drafts the client speaks, in its order of preference. The default is <see cref="WebTransportDraft.Draft13"/>,
+    /// <see cref="WebTransportDraft.Draft07"/> and <see cref="WebTransportDraft.Draft02"/>, the lines a capture of a real client covers.
+    /// <see cref="WebTransportDraft.Draft04"/> and <see cref="WebTransportDraft.Draft06"/> are opt-in (their settings <c>0x2b603743</c> and
+    /// <c>0x3c48d522</c> are in no capture of any client, and no captured browser speaks them; open point Q2-Q25).
+    /// <see cref="WebTransportDraft.Draft15"/> and <see cref="WebTransportDraft.Draft17"/> are opt-in too:
+    /// this library does not hold its sends and stream opens to the limits a server announces (open point Q2-Q20) and sends no
+    /// <c>reset_stream_at</c> transport parameter (Q2-Q21), so a session of those lines can end with a flow-control error. The client
+    /// sends the settings of every draft in the list, reads the SETTINGS of the server, and speaks the first draft of the list that the
+    /// server announced, with the request of that draft; the lines from draft 07 on also need the server to enable extended CONNECT.
+    /// When the server announces none of them, <see cref="WebTransportSession.ConnectAsync"/> fails with
+    /// <see cref="WebTransportError.NotSupported"/>. The list is copied when the connection starts; it is not empty and has no draft twice.
+    /// </summary>
+    public IReadOnlyList<WebTransportDraft> Drafts { get; set; } =
+        WebTransportDraftProfiles.DefaultDrafts;
+
     /// <summary>Gets or sets the time source of the deadlines and of the validity check of the certificate hashes. The default is <see cref="TimeProvider.System"/>.</summary>
     public TimeProvider TimeProvider { get; set; } = TimeProvider.System;
 }

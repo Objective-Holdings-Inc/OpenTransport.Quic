@@ -457,8 +457,12 @@ public sealed class ParserFuzzTests
         [
             .. s_captures.Select(file => CaptureReplayTests.Capture.Load(file).SettingsPayload),
             [
-                .. Http3Settings
-                    .EncodeLocalSettings(Http3Connection.MaxFieldSectionSize, 100)
+                .. WebTransportDraftProfiles
+                    .EncodeSettings(
+                        Http3Connection.MaxFieldSectionSize,
+                        WebTransportDraftProfiles.All,
+                        100
+                    )
                     .Skip(2),
             ],
         ];
@@ -469,8 +473,7 @@ public sealed class ParserFuzzTests
             input =>
             {
                 Http3Settings settings = Http3Settings.Parse(input);
-                _ = settings.IndicatesWebTransport;
-                _ = settings.SupportsWebTransport;
+                _ = WebTransportDraftProfiles.Announced(settings, WebTransportDraftProfiles.All);
                 return Task.FromResult(true);
             },
             SyncLimit

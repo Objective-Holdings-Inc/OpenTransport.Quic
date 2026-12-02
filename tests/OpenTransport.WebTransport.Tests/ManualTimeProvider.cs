@@ -56,6 +56,13 @@ internal sealed class ManualTimeProvider : TimeProvider
         CancellationToken cancellationToken
     ) => WaitUntilAsync(() => PendingTimersLocked(dueTime) == count, cancellationToken);
 
+    /// <summary>Waits until at least this many timers were armed for this duration, pending or not.</summary>
+    public Task WaitForTimersCreatedAsync(
+        TimeSpan dueTime,
+        int count,
+        CancellationToken cancellationToken
+    ) => WaitUntilAsync(() => _created.GetValueOrDefault(dueTime) >= count, cancellationToken);
+
     /// <summary>Waits until a timer of this duration was armed and none is pending anymore: what armed it is done.</summary>
     public Task WaitForTimersToEndAsync(TimeSpan dueTime, CancellationToken cancellationToken) =>
         WaitUntilAsync(

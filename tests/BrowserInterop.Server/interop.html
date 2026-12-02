@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebTransport interop</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { margin: 1rem auto; max-width: 52rem; padding: 0 1rem; }
+  label { display: block; margin: .6rem 0 .2rem; font-weight: 600; }
+  input { width: 100%; box-sizing: border-box; padding: .4rem; font-family: ui-monospace, monospace; }
+  button { margin: .8rem 0; padding: .5rem 1.2rem; }
+  pre { padding: .8rem; border: 1px solid #8884; overflow: auto; white-space: pre-wrap; }
+  .pass { color: #0a7d2c; } .fail { color: #c0182a; }
+</style>
+</head>
+<body>
+<h1>WebTransport interop</h1>
+<p>Runs one session against <code>BrowserInterop.Server</code>: connect, a bidirectional stream, a unidirectional stream, a datagram, close.
+The server prints the draft line it detected and the SETTINGS of this browser.</p>
+<label for="url">URL of the session</label>
+<input id="url" placeholder="https://127.0.0.1:4433/echo">
+<label for="hash">Certificate SHA-256 (base64)</label>
+<input id="hash" placeholder="printed by the server">
+<label for="protocols">Application protocols to offer (comma separated, optional)</label>
+<input id="protocols" placeholder="proto-a,proto-b">
+<button id="run">Run</button>
+<pre id="log"></pre>
+<script>
+"use strict";
+const q = new URLSearchParams(location.search);
+const $ = (id) => document.getElementById(id);
+$("url").value = q.get("url") ?? "";
+$("hash").value = q.get("hash") ?? "";
+$("protocols").value = q.get("protocols") ?? "";
+
+const logEl = $("log");
+function log(text, cls) {
+  const line = document.createElement("div");
+  line.textContent = text;
+  if (cls) line.className = cls;
+  logEl.appendChild(line);
+}
+
+const withTimeout = (promise, ms, what) =>
+  Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error("timeout: " + what)), ms))]);
+
+async function readAll(readable) {
+  const reader = readable.getReader();
+  const chunks = [];
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+  }
+  const total = chunks.reduce((n, c) => n + c.length, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) { out.set(c, offset); offset += c.length; }
+  return out;
+}
+
+async function run() {
+  logEl.textContent = "";
+  document.title = "RUNNING";
+  const results = [];
+  const step = async (name, action) => {
+    try {
+      const detail = await action();
+      results.push(true);
+      log("PASS " + name + (detail ? ": " + detail : ""), "pass");
+    } catch (error) {
+      results.push(false);
+      log("FAIL " + name + ": " + error, "fail");
+    }
+  };
+
+  let transport;
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  const protocols = $("protocols").value.split(",").map((p) => p.trim()).filter(Boolean);
+  const options = {};
+  if (protocols.length) options.protocols = protocols;
+  log("user agent: " + navigator.userAgent);
+
+  await step("connect", async () => {
+    // A malformed hash or URL is a failed step (and a FAIL title), not an exception nobody sees
+    const hash = $("hash").value.trim();
+    if (hash) {
+      const bytes = Uint8Array.from(atob(hash), (c) => c.charCodeAt(0));
+      options.serverCertificateHashes = [{ algorithm: "sha-256", value: bytes }];
+    }
+    transport = new WebTransport($("url").value.trim(), options);
+    await withTimeout(transport.ready, 10000, "ready");
+    return "protocol=" + (transport.protocol ?? "") + " reliability=" + (transport.reliability ?? "?");
+  });
+
+  if (transport && results[0]) {
+    await step("bidirectional stream echo", async () => {
+      const stream = await transport.createBidirectionalStream();
+      const writer = stream.writable.getWriter();
+      await writer.write(encoder.encode("hello-bidi"));
+      await writer.close();
+      const echoed = decoder.decode(await withTimeout(readAll(stream.readable), 10000, "bidi echo"));
+      if (echoed !== "hello-bidi") throw new Error("echoed " + JSON.stringify(echoed));
+    });
+
+    await step("unidirectional stream send", async () => {
+      const stream = await transport.createUnidirectionalStream();
+      const writer = stream.getWriter();
+      await writer.write(encoder.encode("hello-uni"));
+      await writer.close();
+    });
+
+    await step("datagram echo", async () => {
+      const writer = transport.datagrams.writable.getWriter();
+      const reader = transport.datagrams.readable.getReader();
+      // A datagram can be lost: send a few until one comes back
+      let received = null;
+      const pending = withTimeout(reader.read(), 8000, "datagram");
+      for (let i = 0; i < 5 && received === null; i++) {
+        await writer.write(encoder.encode("hello-datagram"));
+        received = await Promise.race([pending, new Promise((r) => setTimeout(() => r(null), 1000))]);
+      }
+      if (received === null) received = await pending;
+      const echoed = decoder.decode(received.value);
+      if (echoed !== "hello-datagram") throw new Error("echoed " + JSON.stringify(echoed));
+      return "max size " + transport.datagrams.maxDatagramSize;
+    });
+
+    await step("close", async () => {
+      transport.close({ closeCode: 7, reason: "done" });
+      const info = await withTimeout(transport.closed, 10000, "closed");
+      return "closeCode=" + info.closeCode + " reason=" + info.reason;
+    });
+  }
+
+  const ok = results.length > 0 && results.every(Boolean);
+  log(ok ? "RESULT: PASS" : "RESULT: FAIL", ok ? "pass" : "fail");
+  document.title = ok ? "PASS" : "FAIL";
+}
+
+// Whatever else goes wrong, the title says so: a headless run polls it
+function failed(error) {
+  log("FAIL unexpected: " + error, "fail");
+  document.title = "FAIL";
+}
+window.addEventListener("unhandledrejection", (event) => failed(event.reason));
+window.addEventListener("error", (event) => failed(event.message));
+const start = () => run().catch(failed);
+$("run").addEventListener("click", start);
+if (q.get("autorun") === "1") start();
+</script>
+</body>
+</html>

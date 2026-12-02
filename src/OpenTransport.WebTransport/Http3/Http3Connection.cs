@@ -61,7 +61,7 @@ internal sealed class Http3Connection : IAsyncDisposable
         QuicStream,
         Http3FrameReader,
         List<QPackField>,
-        Http3Settings
+        IReadOnlyList<WebTransportDraftProfile>
     >? _onRequest;
     private int _bufferedStreamCount;
     private int _hasPeerControlStream;
@@ -75,6 +75,12 @@ internal sealed class Http3Connection : IAsyncDisposable
     private Exception? _closeException;
     private readonly Http3Limits _limits;
     private int _pendingRequests;
+
+    // What the SETTINGS of the peer announced: the lines of Limits.Drafts the peer speaks, in the order of preference, and the number
+    // of sessions the connection allows for them. Both are set before the SETTINGS are published (PeerSettings completes), so
+    // whoever awaited them reads them.
+    private IReadOnlyList<WebTransportDraftProfile> _peerDrafts = [];
+    private int _sessionLimit;
     private ITimer? _noSessionTimer; // guarded by _lock
     private bool _closingForIdle; // guarded by _lock: the no-session timeout closes the connection
     private int _disposed;
@@ -88,12 +94,13 @@ internal sealed class Http3Connection : IAsyncDisposable
             QuicStream,
             Http3FrameReader,
             List<QPackField>,
-            Http3Settings
+            IReadOnlyList<WebTransportDraftProfile>
         >? onRequest
     )
     {
         Quic = connection;
         _limits = limits;
+        _sessionLimit = limits.MaxSessions;
         _onRequest = onRequest;
         Budget = new ByteBudget(limits.MaxConnectionMemory);
     }
@@ -107,6 +114,9 @@ internal sealed class Http3Connection : IAsyncDisposable
     public bool IsServer => _onRequest is not null;
 
     public Task<Http3Settings> PeerSettings => _peerSettings.Task;
+
+    // The lines the peer announced and this endpoint speaks, best first: valid once PeerSettings completed
+    public IReadOnlyList<WebTransportDraftProfile> PeerDrafts => _peerDrafts;
 
     public Exception? CloseException => _closeException;
 
@@ -203,6 +213,40 @@ internal sealed class Http3Connection : IAsyncDisposable
 
     private async Task OpenControlStreamAsync(CancellationToken cancellationToken)
     {
+        // A client announces everything it speaks and does not wait. A server whose lines need no flow-control settings sends one
+        // static frame, the union of its lines, at once (RFC 9114 section 7.2.4.2: an endpoint does not wait for data from the peer
+        // before it sends its SETTINGS). A server with a line that sends flow-control settings (15 and 17, opt-in) answers each peer
+        // after the peer's SETTINGS, so that a peer that refuses those settings (Safari) does not get them: that is a deviation from
+        // the RFC, bounded by the deadline of EnforceSettingsDeadlineAsync, and open point Q2-Q25 asks the owner to confirm it.
+        byte[] settings;
+        if (!IsServer)
+        {
+            settings = WebTransportDraftProfiles.EncodeSettings(
+                MaxFieldSectionSize,
+                _limits.Drafts,
+                sessionLimit: 1
+            );
+        }
+        else if (!WebTransportDraftProfiles.AnswersPerPeer(_limits.Drafts))
+        {
+            settings = WebTransportDraftProfiles.EncodeSettings(
+                MaxFieldSectionSize,
+                _limits.Drafts,
+                WebTransportDraftProfiles.SessionLimit(_limits.Drafts, _limits.MaxSessions)
+            );
+        }
+        else
+        {
+            if (await WaitForPeerSettingsAsync(cancellationToken).ConfigureAwait(false) is null)
+                return;
+
+            settings = WebTransportDraftProfiles.EncodeSettings(
+                MaxFieldSectionSize,
+                _peerDrafts,
+                _sessionLimit
+            );
+        }
+
         using var deadline = new CancellationTokenSource(
             _limits.SettingsTimeout,
             _limits.TimeProvider
@@ -218,10 +262,6 @@ internal sealed class Http3Connection : IAsyncDisposable
                     linked.Token
                 )
                 .ConfigureAwait(false);
-            var settings = Http3Settings.EncodeLocalSettings(
-                MaxFieldSectionSize,
-                _limits.MaxSessions
-            );
             var buffer = new byte[1 + settings.Length];
             buffer[0] = (byte)Http3StreamType.Control;
             settings.CopyTo(buffer, 1);
@@ -332,7 +372,7 @@ internal sealed class Http3Connection : IAsyncDisposable
         List<BufferedStream>? buffered;
         lock (_lock)
         {
-            if (IsServer && _sessions.Count >= _limits.MaxSessions)
+            if (IsServer && _sessions.Count >= _sessionLimit)
             {
                 WebTransportDiagnostics.Refused("sessions-per-connection");
                 return false;
@@ -789,8 +829,7 @@ internal sealed class Http3Connection : IAsyncDisposable
             // A request is not processed before the SETTINGS of the peer arrived (draft-ietf-webtrans-http3, finding F9). The
             // wait ends when they do, or when the connection is closed: the deadline of the SETTINGS is the one of
             // EnforceSettingsDeadlineAsync.
-            var settings = await WaitForPeerSettingsAsync(cancellationToken).ConfigureAwait(false);
-            if (settings is null)
+            if (await WaitForPeerSettingsAsync(cancellationToken).ConfigureAwait(false) is null)
             {
                 ReleasePendingRequest(heldBytes);
                 reader.Release();
@@ -798,7 +837,7 @@ internal sealed class Http3Connection : IAsyncDisposable
             }
 
             keepStream = true;
-            _onRequest!(this, stream, reader, fields, settings);
+            _onRequest!(this, stream, reader, fields, _peerDrafts);
         }
         catch (QuicException)
             when (preface is { IsExpired: true } && !cancellationToken.IsCancellationRequested)
@@ -1029,7 +1068,13 @@ internal sealed class Http3Connection : IAsyncDisposable
                 var payload = await reader
                     .ReadPayloadAsync(length, MaxSettingsPayloadSize, cancellationToken)
                     .ConfigureAwait(false);
-                _peerSettings.TrySetResult(Http3Settings.Parse(payload));
+                var settings = Http3Settings.Parse(payload);
+                _peerDrafts = WebTransportDraftProfiles.Announced(settings, _limits.Drafts);
+                _sessionLimit = WebTransportDraftProfiles.SessionLimit(
+                    _peerDrafts,
+                    _limits.MaxSessions
+                );
+                _peerSettings.TrySetResult(settings);
                 first = false;
                 continue;
             }

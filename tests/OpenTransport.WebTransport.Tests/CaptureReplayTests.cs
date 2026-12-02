@@ -18,8 +18,9 @@ namespace OpenTransport.WebTransport.Tests;
 /// Replays what real clients sent (the capture files under <c>Captures</c>, taken by the draft capture tool of the spec
 /// repository) against the listener: the captured SETTINGS payload byte for byte, then the captured CONNECT field
 /// section, encoded by the lifted QPACK encoder. The listener must answer 200 and give a usable session (a stream of each
-/// kind and a datagram in each direction). What the listener does not do yet is pinned as an expected gap that cites its
-/// cell in <c>spec/draft-matrix.md</c>; closing a gap makes its test fail until the marker is removed (work package Q2-2).
+/// kind and a datagram in each direction), speak the draft line the client speaks, answer the SETTINGS with the codepoints of
+/// that line only, and echo the draft-02 header to the clients that send it (work package Q2-2 closed the gaps the first version
+/// of these tests pinned).
 /// </summary>
 [NotInParallel]
 public sealed class CaptureReplayTests
@@ -31,15 +32,22 @@ public sealed class CaptureReplayTests
     // checked against the rule before the request is sent.
     [Test]
     [Timeout(TimeoutMs)]
-    [Arguments("chrome-all-1.json", "chrome-158")]
-    [Arguments("firefox-all-1.json", "firefox-161")]
-    [Arguments("rust-wtransport-all-1.json", "wtransport-0.7.2")]
-    [Arguments("mac-dart-all-1.json", "dart-0.1.0")]
-    [Arguments("apple2-safari-d07-1.json", "safari-27.2-d07")]
-    [Arguments("apple2-safari-d02+07+13-1.json", "safari-27.2-d02+07+13")]
+    [Arguments("chrome-all-1.json", "chrome-158", WebTransportDraft.Draft02, true)]
+    [Arguments("firefox-all-1.json", "firefox-161", WebTransportDraft.Draft02, true)]
+    [Arguments("rust-wtransport-all-1.json", "wtransport-0.7.2", WebTransportDraft.Draft07, false)]
+    [Arguments("mac-dart-all-1.json", "dart-0.1.0", WebTransportDraft.Draft02, true)]
+    [Arguments("apple2-safari-d07-1.json", "safari-27.2-d07", WebTransportDraft.Draft13, false)]
+    [Arguments(
+        "apple2-safari-d02+07+13-1.json",
+        "safari-27.2-d02+07+13",
+        WebTransportDraft.Draft13,
+        false
+    )]
     public async Task TheListenerAcceptsTheCapturedClient(
         string file,
         string client,
+        WebTransportDraft expectedDraft,
+        bool expectsDraftHeader,
         CancellationToken cancellationToken
     )
     {
@@ -55,6 +63,12 @@ public sealed class CaptureReplayTests
             .That(Accepts(client, serverSettings, raw.Connection.DatagramSendEnabled))
             .IsTrue()
             .Because($"{client} would refuse the SETTINGS of the listener");
+
+        // The listener sends its static frame: no flow-control setting (Safari refuses them, matrix section 9) and no setting of the
+        // opt-in lines 15 and 17
+        await Assert
+            .That(PresentWebTransportSettings(serverSettings))
+            .IsEquivalentTo(SettingsOf(expectedDraft, client));
 
         QuicStream request = await raw.SendRequestAsync(capture.RequestFields, cancellationToken);
         WebTransportSessionRequest sessionRequest = await server
@@ -75,23 +89,24 @@ public sealed class CaptureReplayTests
         // The session is usable in both directions: a bidirectional and a unidirectional stream, and a datagram each way
         await ExerciseSessionAsync(raw, request.Id, session, cancellationToken);
 
-        // The gap every draft-02 client meets: the draft-02 reply header (matrix section 2, row 02, "Request header") is
-        // not sent. Chrome, Firefox and the Dart client sent the request header and connected in the captures
-        // without the reply (`draft02-no-response-header`), so the session works; the header is part of that draft.
+        // The line the client speaks is the line of the session
+        await Assert.That(sessionRequest.Draft).IsEqualTo(expectedDraft);
+        await Assert.That(session.Draft).IsEqualTo(expectedDraft);
+
+        // The draft-02 reply header (matrix section 2, row 02, "Request header") goes to the clients that sent the request header
+        // and to nobody else
         bool sentDraft02Header = capture.RequestFields.Any(field =>
             field.Name == "sec-webtransport-http3-draft02"
         );
-        bool answeredWithDraft02Header = response.Any(field =>
-            field.Name == "sec-webtransport-http3-draft"
-        );
-        await Assert.That(answeredWithDraft02Header).IsFalse();
-        if (sentDraft02Header)
-        {
-            await ExpectedGapAsync(
-                "spec/draft-matrix.md section 2, row 02, 'Request header': the server replies sec-webtransport-http3-draft: draft02",
-                async () => await Assert.That(answeredWithDraft02Header).IsTrue()
-            );
-        }
+        await Assert.That(sentDraft02Header).IsEqualTo(expectsDraftHeader);
+        string[] replyHeaders =
+        [
+            .. response
+                .Where(field => field.Name == "sec-webtransport-http3-draft")
+                .Select(field => field.Value),
+        ];
+        string[] expectedReply = expectsDraftHeader ? ["draft02"] : [];
+        await Assert.That(replyHeaders).IsEquivalentTo(expectedReply);
     }
 
     [Test]
@@ -142,42 +157,7 @@ public sealed class CaptureReplayTests
         await Assert.That(sessionRequest.Path).IsEqualTo("/capture");
     }
 
-    [Test]
-    [Timeout(TimeoutMs)]
-    public async Task TheDraft15ProtocolTokenIsAnsweredWith501Today(
-        CancellationToken cancellationToken
-    )
-    {
-        // spec/draft-matrix.md section 2, rows 15 to 17: the CONNECT token is `webtransport-h3`. The listener serves
-        // `webtransport` only and says 501 to anything else (work package Q2-2 adds the later lines).
-        Capture capture = Capture.Load("chrome-all-1.json");
-        List<QPackField> fields =
-        [
-            .. capture.RequestFields.Select(field =>
-                field.Name == ":protocol" ? new QPackField(":protocol", "webtransport-h3") : field
-            ),
-        ];
-        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync();
-        await using RawHttp3Client raw = await ConnectAsync(server, cancellationToken);
-        await raw.SendSettingsAsync(capture.SettingsPayload, cancellationToken);
-
-        QuicStream request = await raw.SendRequestAsync(fields, cancellationToken);
-        List<QPackField> response = await RawHttp3Client.ReadResponseAsync(
-            request,
-            cancellationToken
-        );
-
-        await Assert.That(response.Single(field => field.Name == ":status").Value).IsEqualTo("501");
-        await ExpectedGapAsync(
-            "spec/draft-matrix.md section 2, rows 15 to 17: ':protocol' is webtransport-h3 from draft 15 and the server speaks it",
-            async () =>
-                await Assert
-                    .That(response.Single(field => field.Name == ":status").Value)
-                    .IsEqualTo("200")
-        );
-    }
-
-    private static async Task ExerciseSessionAsync(
+    internal static async Task ExerciseSessionAsync(
         RawHttp3Client raw,
         long sessionId,
         WebTransportSession session,
@@ -258,6 +238,42 @@ public sealed class CaptureReplayTests
         await Assert.That(Encoding.UTF8.GetString(buffer, read, count - read)).IsEqualTo("dg-down");
     }
 
+    private static readonly long[] s_webTransportSettings =
+    [
+        Http3SettingsIdentifier.H3Datagram,
+        Http3SettingsIdentifier.H3DatagramDraft04,
+        Http3SettingsIdentifier.EnableWebTransport,
+        Http3SettingsIdentifier.WebTransportMaxSessionsDraft04,
+        Http3SettingsIdentifier.WebTransportMaxSessionsDraft06,
+        Http3SettingsIdentifier.WebTransportMaxSessionsDraft07,
+        Http3SettingsIdentifier.WebTransportMaxSessions,
+        Http3SettingsIdentifier.WebTransportEnabledDraft15,
+        Http3SettingsIdentifier.WebTransportEnabledDraft17,
+        Http3SettingsIdentifier.WebTransportInitialMaxData,
+        Http3SettingsIdentifier.WebTransportInitialMaxStreamsUni,
+        Http3SettingsIdentifier.WebTransportInitialMaxStreamsBidi,
+    ];
+
+    // The datagram and WebTransport settings of the settings, as "id=value"
+    private static string[] PresentWebTransportSettings(Http3Settings settings) =>
+        [
+            .. s_webTransportSettings
+                .Where(identifier => settings.Get(identifier) is not null)
+                .Select(identifier => $"0x{identifier:x}={settings.Get(identifier)}"),
+        ];
+
+    // The listener sends the same static frame to every client (it has no flow-control line, so it does not wait for the SETTINGS of
+    // the peer, RFC 9114 section 7.2.4.2): the union of the settings of its three default lines (02, 07, 13), which are the
+    // codepoints of the captures. Each captured client accepts it by the matrix rules checked in Accepts: Chrome, Firefox and the Dart
+    // client need the draft-02 enable setting and a datagram setting, Safari needs 0x33 and 0xc671706a with a value of at least 1
+    // and no flow-control setting. The session-limit settings say 1 because the draft-13 line is on and flow control is not
+    // implemented; 1 and 1 is what Safari is captured accepting (`apple2-safari-d07+13`). The 04 and 06 lines are opt-in because
+    // their codepoints are in no capture (open point Q2-Q25).
+    private static string[] SettingsOf(WebTransportDraft draft, string client) =>
+        draft is WebTransportDraft.Draft02 or WebTransportDraft.Draft07 or WebTransportDraft.Draft13
+            ? ["0x33=1", "0xffd277=1", "0x2b603742=1", "0xc671706a=1", "0x14e9cd29=1"]
+            : throw new ArgumentOutOfRangeException(nameof(client), client, null);
+
     private static Task<RawHttp3Client> ConnectAsync(
         LoopbackWebTransport server,
         CancellationToken cancellationToken
@@ -294,24 +310,6 @@ public sealed class CaptureReplayTests
                 && server.Get(0x2B65) is null,
             _ => throw new ArgumentOutOfRangeException(nameof(client), client, null),
         };
-    }
-
-    /// <summary>
-    /// Runs the assertion of the behaviour the matrix asks for and expects it to fail today: the test passes while the gap
-    /// exists and fails when the gap is closed, so that the marker is removed together with the fix.
-    /// </summary>
-    internal static async Task ExpectedGapAsync(string matrixCell, Func<Task> desired)
-    {
-        try
-        {
-            await desired();
-        }
-        catch (TUnit.Assertions.Exceptions.AssertionException)
-        {
-            return;
-        }
-
-        throw new InvalidOperationException($"The gap is closed, remove its marker: {matrixCell}");
     }
 
     private static ReadOnlyMemory<byte> Concat(

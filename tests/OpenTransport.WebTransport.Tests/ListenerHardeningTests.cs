@@ -23,8 +23,9 @@ public sealed class ListenerHardeningTests
     // Refusals are answered at once; a missing refusal shows as this timeout
     private static readonly TimeSpan s_refusal = TimeSpan.FromSeconds(10);
 
+    // The SETTINGS of the client the shared request fields (ConnectFields: no draft header, `webtransport`) belong to: wtransport 0.7.2
     internal static readonly byte[] s_settings = CaptureReplayTests
-        .Capture.Load("chrome-all-1.json")
+        .Capture.Load("rust-wtransport-all-1.json")
         .SettingsPayload;
 
     [Test]

@@ -160,7 +160,8 @@ public sealed class ClockAndCounterTests
             100,
             16,
             100,
-            Http3Limits.DefaultMaxConnectionMemory
+            Http3Limits.DefaultMaxConnectionMemory,
+            WebTransportDraftProfiles.All
         );
         Http3Connection connection = new(quic, limits, onRequest: null);
         await connection.DisposeAsync();

@@ -71,6 +71,7 @@ Linux x64, msquic from the system package, `tests/OpenTransport.WebTransport.Tes
 | Hardening tests before the fixes | 24 of 86 fail, exactly the hardening tests: 5 GOAWAY and duplicate QPACK stream cases time out at 10 s (no close), 13 malformed-field cases time out (the request reaches the application; the uppercase-name case already passed), the request and stream pending limits, the truncated capsule, the outgoing field checks and the encoder check fail |
 | After the fixes | 86 of 86 pass in 3 s |
 | Q2-1 (hardening) | 260 tests in the WebTransport suite (the 114 of the spike, 146 new: deadlines, claimed length, caps, control stream credit, request gate, GOAWAY and push frames, request validation, protocol selection, background tasks, structured fields and capsules, skipped frames, clock and counters, 9 fuzz tests of 2,000 mutations, 3 option tests); 260 of 260 pass, twice in a row, with `--fail-on-unobserved-task-exceptions`, in about 8 s. The functional suite of the QUIC layer is unchanged: 483 tests, 478 passed, 5 skipped. Of the 128 tests committed before their fix (the commit messages give the count per commit), 100 failed against the head they were written on; the rest are controls that keep valid input valid |
+| Q2-2 (draft matrix) | 480 tests in the WebTransport suite (the 281 of Q2-1, adjusted where the SETTINGS content or order changed and one expected-gap test removed, and 199 new cases: `DraftMatrixTests` 16, `DraftProfileTests` 40, `DraftNegativeTests` 40, `DraftPairTests` 78 of which 49 are the pairs of one offered and one served line, `DraftDefaultTests` 6, `DraftKitTests` 19); 480 of 480 pass, twice in a row, with `--fail-on-unobserved-task-exceptions`, in about 30 s. Round 1 of the review (head `f9da601`) had 454. QUIC-layer source is unchanged, so the functional suite was not run. `tests/AotSmoke.WebTransport` and `tests/BrowserInterop.Server` publish with `PublishAot` with 0 warnings; the smoke program prints its three `OK:` lines. Headless Chrome 158 against the AOT kit on loopback: PASS, and FAIL (not a stuck title) for a malformed certificate hash ([runbook](../runbooks/browser-interop.md)) |
 
 The loopback tests need no polling: `MaxDatagramSize` is positive on both sides when connect and accept return, which is the
 guarantee of datagram-api.md section 3.3 (the upstream tests waited for it in a loop).
@@ -111,7 +112,7 @@ set of closed session ids (1 024).
 | F6 | `WebTransportSession.ReadConnectStreamAsync` | the CONNECT stream ends inside a capsule: the partial capsule is dropped and the session closes as if cleanly (RFC 9297 section 3.3) | a stream that ends with buffered capsule bytes is H3_MESSAGE_ERROR and the session faults with `WebTransportError.ProtocolError` | fixed for "ends inside a capsule"; data after CLOSE is N2 (round 2, fixed) |
 | F7 | `QPackEncoder.WriteString` | `Encoding.Latin1.GetBytes` replaces characters above U+00FF by `?` silently: a value is changed on the wire | refused with `ArgumentException` | fixed |
 | F8 | `StructuredFieldStrings.SkipParameters` | parameters after a member are skipped up to the next comma without being parsed, so `"a";;;==` is accepted as `a` (RFC 9651 section 4.2) | strict parameter grammar (RFC 9651 section 4.2.3.2): a key of lowercase letters, digits and `_ - . *`, an optional bare item (integer, decimal, string, token, byte sequence, boolean, date, display string); a field that breaks it is parsed as absent: the list of protocols is empty, and a client refuses a response whose `wt-protocol` does not parse | fixed in Q2-1 (`F8F13Tests`, `ProtocolSelectionTests`) |
-| F9 | `WebTransportListener.HandleRequestAsync` | the request is handed to the application before the peer's SETTINGS arrived (draft-matrix section 6, rule 5), and without checking that the peer's SETTINGS enable WebTransport | `Http3Connection` reads the HEADERS of a request and waits for the peer's SETTINGS before the listener sees it (the wait ends with the SETTINGS or the connection; the SETTINGS deadline closes a peer that never sends them with H3_MISSING_SETTINGS); a CONNECT of a peer whose SETTINGS say no HTTP datagrams or no WebTransport setting is answered 400. The draft-02 reply header and `webtransport-h3` stay with Q2-2 | fixed in Q2-1 (`RequestGateTests`, `CaptureReplayTests.ARequestIsHeldUntilTheSettingsOfTheCapturedClientArrive` for the six captures) |
+| F9 | `WebTransportListener.HandleRequestAsync` | the request is handed to the application before the peer's SETTINGS arrived (draft-matrix section 6, rule 5), and without checking that the peer's SETTINGS enable WebTransport | `Http3Connection` reads the HEADERS of a request and waits for the peer's SETTINGS before the listener sees it (the wait ends with the SETTINGS or the connection; the SETTINGS deadline closes a peer that never sends them with H3_MISSING_SETTINGS); a CONNECT of a peer whose SETTINGS say no HTTP datagrams or no WebTransport setting is answered 400. The draft-02 reply header and `webtransport-h3` were done in Q2-2 (section 5) | fixed in Q2-1 (`RequestGateTests`, `CaptureReplayTests.ARequestIsHeldUntilTheSettingsOfTheCapturedClientArrive` for the six captures) |
 | F10 | `Http3Connection` (every inbound stream) | no deadline: a stream that sends part of its first varint, or a request stream that never finishes HEADERS, holds a task and a QUIC stream for the life of the connection; the buffered streams of an unknown session (32) have no age limit either | `ReadDeadline` on a `TimeProvider`: `StreamPrefaceTimeout` (stream type, session id, request HEADERS), `BufferedStreamTimeout` (a stream of an unknown session), `SettingsTimeout` (control stream and SETTINGS), `CapsuleReadTimeout` (a frame header or a capsule left half-read on a CONNECT stream; an idle stream has none); the answer is a stream reset with H3_REQUEST_INCOMPLETE, H3_STREAM_CREATION_ERROR or WT_BUFFERED_STREAM_REJECTED, H3_MISSING_SETTINGS on the connection, H3_MESSAGE_ERROR on the CONNECT stream | fixed in Q2-1 (`DeadlineTests`, `ReadDeadlineTests`); a CONNECT request that waits in the queue of the listener has no deadline of its own, see open point Q2-Q11 |
 | F11 | `Http3Connection.ReadHeadersAsync`, `ReadControlStreamAsync`, `WebTransportSession.ReadConnectStreamAsync` | unknown frames are skipped without a cap on the number or total size (a peer sends 0-length frames or one 2^62 byte frame for ever, bounded only by its own bandwidth and by the idle timeout); `WebTransportSession.ConnectAsync` accepts any number of 1xx responses | unknown frames before a HEADERS frame may total `Http3Connection.MaxSkippedFrameBytes` (a field section, 64 KiB, each frame counting 8 bytes of header) and then are H3_EXCESSIVE_LOAD; a client skips at most 8 interim responses | fixed in Q2-1 (`SkippedFrameTests`) |
 | F12 | `WebTransportListener` | no limit on the number of connections or sessions per listener (the QUIC `ListenBacklog` and stream limits bound each connection only) | `MaxConnections` (H3_EXCESSIVE_LOAD on the connection), `MaxSessionsPerConnection` (the value advertised, enforced: 503), `MaxPendingRequestsPerConnection` (503), `MaxStreamsPerSession` (H3_EXCESSIVE_LOAD on the stream), `MaxConnectionMemory` (the budget of N1: frames, waiting requests, datagrams, capsules; a datagram is dropped, a request is answered 503, a frame closes the connection with H3_EXCESSIVE_LOAD) | fixed in Q2-1 (`CapTests`, `ClaimedLengthTests`) |
@@ -248,7 +249,7 @@ most 128 x about 130 KiB = 17 MiB, and the handshakes in flight are at most 512 
 by multiplying `MaxConnections` by the ceiling of one connection, and lower `MaxConnections` or `MaxConnectionMemory` on a small host.
 The windows of QUIC are an option of the QUIC layer, not of this one (open point Q2-Q15).
 
-## 5. Replay of the captured clients
+## 5. Replay of the captured clients, and the draft matrix (Q2-2)
 
 `CaptureReplayTests` sends, over a hand-written HTTP/3 client on our QUIC layer (`RawHttp3Client`), the captured SETTINGS
 payload byte for byte, reads the listener's SETTINGS, applies the client's accept rule from `spec/draft-matrix.md` section 4
@@ -256,32 +257,43 @@ to them, sends the captured CONNECT field section encoded by the lifted QPACK en
 uses the session: a bidirectional and a unidirectional WebTransport stream and a datagram each way. The capture files are
 copies (`tests/OpenTransport.WebTransport.Tests/Captures`, origin commit in its README; open point Q2-Q7).
 
-The listener's SETTINGS are `0x6` (max field section size 65 536), `0x8` = 1, `0x33` = 1, `0xffd277` = 1, `0x2b603742` = 1
-and `0xc671706a` = 100 (the number of sessions it accepts), plus the QUIC `max_datagram_frame_size` parameter.
+Since Q2-2 the listener detects the draft line each peer speaks ([draft-matrix-impl.md](draft-matrix-impl.md); open points Q2-Q17 to
+Q2-Q27). With the default lines (02, 07, 13) it sends one static SETTINGS frame at once, the union of their settings, to every
+peer (RFC 9114 section 7.2.4.2); only a listener that lists the opt-in lines 15 or 17 answers each peer after the peer's SETTINGS (Q2-Q25).
+The six replays assert, for each capture, the exact entries of the listener's SETTINGS, the detected line, the status and the draft-02
+reply header:
 
-| Client (capture) | SETTINGS replayed | CONNECT replayed | Listener's SETTINGS acceptable to the client | Result | Gap |
-| --- | --- | --- | --- | --- | --- |
-| Chrome 158.0.8127.88 (`chrome-all-1`) | 7 entries incl. GREASE | 7 fields, `sec-webtransport-http3-draft02: 1` | yes (`0x2b603742` and a datagram codepoint) | accepted, 200, streams and datagrams usable both ways | no `sec-webtransport-http3-draft: draft02` reply (matrix section 2, row 02; the captures `draft02-no-response-header` connected without it) |
-| Firefox 161.0 (`firefox-all-1`) | 6 entries | 17 fields (browser headers) | yes (adds `0x8` and QUIC datagrams) | accepted, 200, usable | the same reply header gap |
-| `wtransport` 0.7.2 (`rust-wtransport-all-1`) | 6 entries (reads none of ours) | 5 fields, no draft header, no origin | not read by the client | accepted, 200, usable | none |
-| Dart client 0.1.0 (`mac-dart-all-1`) | 6 entries | 6 fields, draft-02 header | yes (as Firefox, inferred rule) | accepted, 200, usable | the same reply header gap |
-| Safari 27.2, draft 07 line (`apple2-safari-d07-1`) | 9 entries incl. `0x14e9cd29`, `0xc671706a`, `0x2b61`, `0x2b64`, `0x2b65` | 7 fields, `wt-available-protocols: ""` (empty list) | yes (`0x33`, `0xc671706a`, `0x8`, none of the flow-control settings) | accepted, 200, usable | the value of `0xc671706a` is 100 where the capture used 1 (what Safari accepts is unknown, matrix section 8) |
-| Safari 27.2, drafts 02, 07 and 13 (`apple2-safari-d02+07+13-1`) | 9 entries | 7 fields | yes | accepted, 200, usable | as above |
+| Client (capture) | Detected line | Listener's SETTINGS (besides `0x6` and `0x8`=1) | Reply header | Result |
+| --- | --- | --- | --- | --- |
+| Chrome 158.0.8127.88 (`chrome-all-1`) | `Draft02` | the static frame: `0x33`=1, `0xffd277`=1, `0x2b603742`=1, `0xc671706a`=1, `0x14e9cd29`=1 | `sec-webtransport-http3-draft: draft02` | 200, streams and datagrams both ways |
+| Firefox 161.0 (`firefox-all-1`) | `Draft02` | the same frame | echoed | 200, usable |
+| `wtransport` 0.7.2 (`rust-wtransport-all-1`) | `Draft07` (it announces the 02 and the 07 line; its request has no draft header) | the same frame | none | 200, usable |
+| Dart client 0.1.0 (`mac-dart-all-1`) | `Draft02` | the same frame | echoed | 200, usable |
+| Safari 27.2, draft 07 line (`apple2-safari-d07-1`) | `Draft13` (it announces the 07 and the 13 line, and behaves as the 07 line; both requests are identical) | the same frame; no flow-control setting | none | 200, usable |
+| Safari 27.2, drafts 02, 07 and 13 (`apple2-safari-d02+07+13-1`) | `Draft13` | the same frame (the capture is the same SETTINGS of Safari) | none | 200, usable |
 
-Expected gaps pinned (each test passes while the gap exists and fails when it closes, so the marker is removed with the fix, in Q2-2). The gap of section 6, rule 5 (a request before the SETTINGS) was closed in Q2-1: `ARequestIsHeldUntilTheSettingsOfTheCapturedClientArrive` sends the request of each capture before its SETTINGS and asserts that the application sees it only after them.
+Each client accepts that frame by its rule of the matrix (the replay checks the rule): the draft-02 enable setting and a datagram
+setting for Chrome, Firefox and the Dart client; `0x33`, `0xc671706a` of at least 1, `0x8` and none of the flow-control settings for
+Safari. The frame is exactly the set of the Safari capture `apple2-safari-d02+07+13`. The 04 and 06 lines (`0x2b603743`, `0x3c48d522`, in no capture) are opt-in (Q2-Q25).
 
-| Gap | Test | Matrix cell |
-| --- | --- | --- |
-| the draft-02 reply header is not sent | `TheListenerAcceptsTheCapturedClient` (Chrome, Firefox, Dart) | section 2, row 02, "Request header" |
-| `:protocol webtransport-h3` (draft 15 and later) is answered 501 | `TheDraft15ProtocolTokenIsAnsweredWith501Today` | section 2, rows 15 to 17 |
+The two gaps this section pinned in Q2-1 are closed and their markers (`ExpectedGapAsync`) are removed: the reply header is sent to
+every client that sent the request header, and `:protocol webtransport-h3` is served for the 15 and 17 lines (opt-in).
 
-Not covered: draft 13 and 17 codepoints on the server side (no captured client needs them), per-peer SETTINGS, Firefox's second
-connection and its GREASE frame on the control stream (the capture holds the frame type, not its payload), Safari's CONNECT
-for drafts 13 and 15 (no passing capture), real browsers (Q2-2, run by the Mac and Ubuntu hosts).
+`DraftMatrixTests` runs one case for each draft number from 02 to 17 (16 cases): a raw client that sends the settings and the request
+the matrix gives for that draft; each asserts the detected line, the exact SETTINGS answer, the status and headers, a protocol
+negotiation, and the streams and datagrams. `DraftPairTests` runs every pair of one offered and one served line (49) over the library
+client and listener, the default client or listener against each single line (14 more), the request each line makes the client send,
+and the client's reading of the draft-02 reply header. `DraftNegativeTests` covers refused settings, requests that do not fit
+the announced line, two-line peers, restricted listeners and option validation, and `DraftProfileTests` the table.
+
+Not covered: real browsers (the kit for the hosts is `tests/BrowserInterop.Server` and
+[the runbook](../runbooks/browser-interop.md)), Firefox's second connection and its GREASE frame on the control stream, Safari's
+CONNECT for the draft 13 line beyond its captured request, flow-control capsules (Q2-Q20), the `reset_stream_at` transport
+parameter (Q2-Q21).
 
 ## 6. AOT
 
 `tests/AotSmoke.WebTransport` (a listener and a client session on loopback, a stream echo, a datagram echo, a clean close)
-published with `dotnet publish -c Release` and `PublishAot` on linux-x64 (re-run after Q2-1): 0 warnings, 0 errors, and the native binary
+published with `dotnet publish -c Release` and `PublishAot` on linux-x64 (re-run after Q2-1 and after Q2-2, and `tests/BrowserInterop.Server` published the same way): 0 warnings, 0 errors, and the native binary
 prints `OK: stream echo over loopback`, `OK: datagram echoed`, `OK: session closed` and exits 0. The project is not in
 `.github/workflows` (the spike touches no workflow): open point Q2-Q6.

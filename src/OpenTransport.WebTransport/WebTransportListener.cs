@@ -128,7 +128,8 @@ public sealed class WebTransportListener : IAsyncDisposable
             options.MaxSessionsPerConnection,
             options.MaxPendingRequestsPerConnection,
             options.MaxStreamsPerSession,
-            options.MaxConnectionMemory
+            options.MaxConnectionMemory,
+            WebTransportDraftProfiles.Resolve(options.Drafts, nameof(options))
         );
 
         var connectionOptions = new QuicServerConnectionOptions
@@ -351,10 +352,10 @@ public sealed class WebTransportListener : IAsyncDisposable
         QuicStream stream,
         Http3FrameReader reader,
         List<QPackField> fields,
-        Http3Settings peerSettings
+        IReadOnlyList<WebTransportDraftProfile> peerDrafts
     )
     {
-        connection.Observe(HandleRequestAsync(connection, stream, reader, fields, peerSettings));
+        connection.Observe(HandleRequestAsync(connection, stream, reader, fields, peerDrafts));
     }
 
     private async Task HandleRequestAsync(
@@ -362,11 +363,12 @@ public sealed class WebTransportListener : IAsyncDisposable
         QuicStream stream,
         Http3FrameReader reader,
         List<QPackField> fields,
-        Http3Settings peerSettings
+        IReadOnlyList<WebTransportDraftProfile> peerDrafts
     )
     {
         string? method = null;
         string? protocol = null;
+        WebTransportDraftProfile? draft = null;
         string? scheme = null;
         string? authority = null;
         string? path = null;
@@ -421,7 +423,11 @@ public sealed class WebTransportListener : IAsyncDisposable
                 // The fields an application reads as one value are not repeated: a proxy and the application would pick
                 // different ones (review finding N5)
                 if (
-                    field.Name is "host" or "origin" or "wt-available-protocols"
+                    field.Name
+                        is "host"
+                            or "origin"
+                            or "wt-available-protocols"
+                            or WebTransportDraftProfiles.RequestHeaderName
                     && headers.Exists(header => header.Key == field.Name)
                 )
                 {
@@ -445,6 +451,15 @@ public sealed class WebTransportListener : IAsyncDisposable
                 )
             )
         )
+        {
+            valid = false;
+        }
+
+        // The draft-02 request header says 1 or it is not a header of this protocol (matrix section 2, row 02)
+        var draftHeader = headers
+            .FirstOrDefault(header => header.Key == WebTransportDraftProfiles.RequestHeaderName)
+            .Value;
+        if (draftHeader is not null && draftHeader != WebTransportDraftProfiles.RequestHeaderValue)
         {
             valid = false;
         }
@@ -478,16 +493,27 @@ public sealed class WebTransportListener : IAsyncDisposable
                 return;
             }
 
-            // The listener serves WebTransport only, and only to a peer whose SETTINGS say that it speaks it
-            var isWebTransportConnect = method == "CONNECT" && protocol == "webtransport";
+            // The listener serves WebTransport only, and only to a peer whose SETTINGS announce a draft this listener speaks and whose
+            // request has the shape of that draft (matrix section 6, rules 2 and 4)
+            var isWebTransportConnect =
+                method == "CONNECT" && protocol is "webtransport" or "webtransport-h3";
+            draft = isWebTransportConnect
+                ? WebTransportDraftProfiles.Select(peerDrafts, protocol, draftHeader is not null)
+                : null;
             if (
-                !isWebTransportConnect
+                draft is null
                 || scheme != "https"
                 || string.IsNullOrEmpty(authority)
                 || string.IsNullOrEmpty(path)
-                || !peerSettings.IndicatesWebTransport
             )
             {
+                if (isWebTransportConnect && draft is null)
+                {
+                    WebTransportDiagnostics.Refused(
+                        peerDrafts.Count == 0 ? "no-draft" : "draft-mismatch"
+                    );
+                }
+
                 connection.CloseSessionId(stream.Id);
                 connection.ReleasePendingRequest(heldBytes);
                 var status = isWebTransportConnect ? "400" : "501";
@@ -520,6 +546,7 @@ public sealed class WebTransportListener : IAsyncDisposable
             connection,
             stream,
             reader,
+            draft!.Draft,
             _datagramQueueCapacity,
             _datagramQueueMaxBytes,
             _pendingStreamCapacity,
@@ -533,7 +560,8 @@ public sealed class WebTransportListener : IAsyncDisposable
             path,
             protocols,
             connection.Quic.RemoteEndPoint,
-            heldBytes
+            heldBytes,
+            echoDraftHeader: draftHeader is not null
         );
 
         // The caps: the sessions the SETTINGS allowed, the requests this connection may have waiting, the memory it may hold

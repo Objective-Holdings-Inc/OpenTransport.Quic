@@ -254,7 +254,11 @@ public sealed class Http3ProtocolTests
     [Test]
     public async Task SettingsParse()
     {
-        byte[] settings = Http3Settings.EncodeLocalSettings(1000, maxSessions: 10);
+        byte[] settings = WebTransportDraftProfiles.EncodeSettings(
+            1000,
+            [WebTransportDraftProfiles.ForDraftNumber(7)!],
+            sessionLimit: 10
+        );
         await Assert
             .That(VariableLengthInteger.TryRead(settings, out long type, out int typeLength))
             .IsTrue();
@@ -271,7 +275,9 @@ public sealed class Http3ProtocolTests
         Http3Settings parsed = Http3Settings.Parse(
             settings.AsSpan(typeLength + lengthLength, (int)length)
         );
-        await Assert.That(parsed.SupportsWebTransport).IsTrue();
+        await Assert
+            .That(WebTransportDraftProfiles.ForDraftNumber(7)!.IsAnnouncedBy(parsed))
+            .IsTrue();
         await Assert.That(parsed.Get(Http3SettingsIdentifier.MaxFieldSectionSize)).IsEqualTo(1000);
         await Assert
             .That(parsed.Get(Http3SettingsIdentifier.WebTransportMaxSessionsDraft07))
@@ -293,6 +299,13 @@ public sealed class Http3ProtocolTests
             .That(() => Http3Settings.Parse([0x08, 0x02]))
             .Throws<Http3ProtocolException>();
         await Assert.That(connect!.ErrorCode).IsEqualTo(Http3ErrorCode.SettingsError);
-        await Assert.That(Http3Settings.Parse([]).SupportsWebTransport).IsFalse();
+        await Assert
+            .That(
+                WebTransportDraftProfiles.Announced(
+                    Http3Settings.Parse([]),
+                    WebTransportDraftProfiles.All
+                )
+            )
+            .IsEmpty();
     }
 }

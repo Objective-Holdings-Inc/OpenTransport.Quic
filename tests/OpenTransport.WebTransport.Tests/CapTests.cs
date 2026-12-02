@@ -153,7 +153,13 @@ public sealed class CapTests
     )
     {
         await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
-            new WebTransportListenerOptions { MaxSessionsPerConnection = 2 }
+            new WebTransportListenerOptions
+            {
+                MaxSessionsPerConnection = 2,
+
+                // Without the draft-13 line, which holds a connection to one session
+                Drafts = [WebTransportDraft.Draft07, WebTransportDraft.Draft02],
+            }
         );
         (WebTransportSession client, WebTransportSession serverSession) = await server.ConnectAsync(
             cancellationToken

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Security;
 using System.Security.Cryptography;
@@ -75,18 +76,28 @@ internal sealed class RawHttp3Server : IAsyncDisposable
     internal async Task<QuicConnection> AcceptAsync(CancellationToken cancellationToken) =>
         await _listener.AcceptConnectionAsync(cancellationToken);
 
+    /// <summary>The lines a silent server announces when a test does not say: the draft-02 line and the draft-07 line.</summary>
+    internal static IReadOnlyList<WebTransportDraftProfile> DefaultLines { get; } =
+    [
+        .. WebTransportDraftProfiles.All.Where(line =>
+            line.Draft is WebTransportDraft.Draft02 or WebTransportDraft.Draft07
+        ),
+    ];
+
     /// <summary>Opens the control stream of the server side of a connection and sends the SETTINGS a WebTransport server sends.</summary>
     internal static async Task<QuicStream> SendSettingsAsync(
         QuicConnection connection,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        IReadOnlyList<WebTransportDraftProfile>? lines = null
     )
     {
         QuicStream control = await connection.OpenOutboundStreamAsync(
             QuicStreamType.Unidirectional,
             cancellationToken
         );
-        byte[] settings = Http3Settings.EncodeLocalSettings(
+        byte[] settings = WebTransportDraftProfiles.EncodeSettings(
             Http3Connection.MaxFieldSectionSize,
+            lines ?? DefaultLines,
             100
         );
         byte[] bytes = new byte[1 + settings.Length];

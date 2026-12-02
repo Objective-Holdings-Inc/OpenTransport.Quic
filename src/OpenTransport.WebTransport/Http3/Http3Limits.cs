@@ -13,7 +13,9 @@ internal sealed record Http3Limits(
     int MaxSessions,
     int MaxPendingRequests,
     int MaxStreamsPerSession,
-    int MaxConnectionMemory
+    int MaxConnectionMemory,
+    // The lines this endpoint speaks, in its order of preference
+    IReadOnlyList<WebTransportDraftProfile> Drafts
 )
 {
     public static readonly TimeSpan DefaultSettingsTimeout = TimeSpan.FromSeconds(10);
@@ -53,7 +55,8 @@ internal sealed record Http3Limits(
         int maxSessions,
         int maxPendingRequests,
         int maxStreamsPerSession,
-        int maxConnectionMemory
+        int maxConnectionMemory,
+        IReadOnlyList<WebTransportDraftProfile> drafts
     )
     {
         ArgumentNullException.ThrowIfNull(timeProvider);
@@ -88,7 +91,8 @@ internal sealed record Http3Limits(
             maxSessions,
             maxPendingRequests,
             maxStreamsPerSession,
-            maxConnectionMemory
+            maxConnectionMemory,
+            drafts
         );
     }
 }
