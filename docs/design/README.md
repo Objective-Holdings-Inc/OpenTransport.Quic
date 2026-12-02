@@ -17,6 +17,8 @@ may refine.
 | [accepted-differences.md](accepted-differences.md) | Where the library knowingly differs from `System.Net.Quic` (host-name check, datagram floor, uncleared pool buffers, key logging) |
 | [slice-plan.md](slice-plan.md) | Ordered slices with effort and acceptance tests; risk table |
 | [upstream-monitor.md](upstream-monitor.md) | The scheduled upstream monitor: watched items, state file, workflow YAML |
+| [webtransport-lift.md](webtransport-lift.md) | The lift of the HTTP/3 + WebTransport layer onto this library (spike Q2-0): adapter gaps, security read of the parsers, capture replay, AOT |
+| [open-points.md](open-points.md) | Questions the work packages raised, each with a recommended default |
 
 ## Pins
 

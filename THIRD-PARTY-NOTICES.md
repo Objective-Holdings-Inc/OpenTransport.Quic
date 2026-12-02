@@ -169,6 +169,75 @@ SOFTWARE.
 
 The licence text is the same MIT text as for dotnet/runtime above.
 
+## meziantou/Meziantou.Framework
+
+- Project: <https://github.com/meziantou/Meziantou.Framework>
+- Licence: MIT
+- Copyright: Copyright (c) Gérald Barré
+- Used for: the HTTP/3, QPACK, capsule and WebTransport layer of `OpenTransport.WebTransport` and its loopback tests (lifted from the `Meziantou.Framework.WebTransport` package sources; the `Meziantou.Framework.MsQuic` package is not lifted, `OpenTransport.Quic` replaces it).
+- Base: commit `bfb923350dc1c0cebe1a622b899ac7c6458305a9` (2026-12-01). Every lifted file starts with a three-line header comment that names this commit and its upstream path.
+- The "Changes" column lists what differs from the upstream file; the first commit of each file is the upstream text plus the header, so `git log -p` shows each change.
+
+| Our path | Upstream path | Upstream commit | Changes |
+| --- | --- | --- | --- |
+| `src/OpenTransport.WebTransport/Http3/Capsule.cs` | `src/Meziantou.Framework.WebTransport/Http3/Capsule.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace `OpenTransport.WebTransport.Http3`; formatted with CSharpier; round 2: an invalid UTF-8 close reason is H3_MESSAGE_ERROR (N9) |
+| `src/OpenTransport.WebTransport/Http3/Http3Connection.cs` | `src/Meziantou.Framework.WebTransport/Http3/Http3Connection.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; `QuicConnection`, `QuicStream` and `QuicAbortDirection` for the MsQuic types; a `Closed` task and the datagram members (`SendDatagram`, `MaxDatagramSendLength`, a receive loop over `ReceiveDatagramAsync(Memory<byte>)` with one reusable buffer) replace the MsQuic ones; the header length no longer travels with a buffered stream; formatted; security hardening F1 to F7 (docs/design/webtransport-lift.md section 4); round 2: `MaxDatagramLength`; H3_CLOSED_CRITICAL_STREAM for a FIN or reset of a QPACK or control stream (N3); `ThrowIfInvalidIdleTimeout` (NB-1) |
+| `src/OpenTransport.WebTransport/Http3/Http3ErrorCode.cs` | `src/Meziantou.Framework.WebTransport/Http3/Http3ErrorCode.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; formatted |
+| `src/OpenTransport.WebTransport/Http3/Http3FrameReader.cs` | `src/Meziantou.Framework.WebTransport/Http3/Http3FrameReader.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; formatted |
+| `src/OpenTransport.WebTransport/Http3/Http3FrameType.cs` | `src/Meziantou.Framework.WebTransport/Http3/Http3FrameType.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; formatted |
+| `src/OpenTransport.WebTransport/Http3/Http3ProtocolException.cs` | `src/Meziantou.Framework.WebTransport/Http3/Http3ProtocolException.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; formatted; a constructor with an error code and an inner exception |
+| `src/OpenTransport.WebTransport/Http3/Http3Settings.cs` | `src/Meziantou.Framework.WebTransport/Http3/Http3Settings.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; formatted |
+| `src/OpenTransport.WebTransport/Http3/Http3SettingsIdentifier.cs` | `src/Meziantou.Framework.WebTransport/Http3/Http3SettingsIdentifier.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; formatted |
+| `src/OpenTransport.WebTransport/Http3/Http3StreamType.cs` | `src/Meziantou.Framework.WebTransport/Http3/Http3StreamType.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; formatted |
+| `src/OpenTransport.WebTransport/Http3/Huffman.cs` | `src/Meziantou.Framework.WebTransport/Http3/Huffman.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; formatted |
+| `src/OpenTransport.WebTransport/Http3/Huffman.Table.cs` | `src/Meziantou.Framework.WebTransport/Http3/Huffman.Table.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; formatted |
+| `src/OpenTransport.WebTransport/Http3/QPackDecoder.cs` | `src/Meziantou.Framework.WebTransport/Http3/QPackDecoder.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; formatted |
+| `src/OpenTransport.WebTransport/Http3/QPackEncoder.cs` | `src/Meziantou.Framework.WebTransport/Http3/QPackEncoder.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; formatted; security hardening F1 to F7 (docs/design/webtransport-lift.md section 4) |
+| `src/OpenTransport.WebTransport/Http3/QPackField.cs` | `src/Meziantou.Framework.WebTransport/Http3/QPackField.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; formatted |
+| `src/OpenTransport.WebTransport/Http3/QPackStaticTable.cs` | `src/Meziantou.Framework.WebTransport/Http3/QPackStaticTable.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; formatted |
+| `src/OpenTransport.WebTransport/Http3/StructuredFieldStrings.cs` | `src/Meziantou.Framework.WebTransport/Http3/StructuredFieldStrings.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; formatted |
+| `src/OpenTransport.WebTransport/Http3/VariableLengthInteger.cs` | `src/Meziantou.Framework.WebTransport/Http3/VariableLengthInteger.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; formatted |
+| `src/OpenTransport.WebTransport/WebTransportClientOptions.cs` | `src/Meziantou.Framework.WebTransport/WebTransportClientOptions.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; `CongestionControlAlgorithm` removed (not in the System.Net.Quic surface); formatted; `MaxPendingIncomingStreams` added; `ReceivedDatagramQueueMaxBytes` added |
+| `src/OpenTransport.WebTransport/WebTransportCloseInfo.cs` | `src/Meziantou.Framework.WebTransport/WebTransportCloseInfo.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; formatted |
+| `src/OpenTransport.WebTransport/WebTransportError.cs` | `src/Meziantou.Framework.WebTransport/WebTransportError.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; formatted |
+| `src/OpenTransport.WebTransport/WebTransportException.cs` | `src/Meziantou.Framework.WebTransport/WebTransportException.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; formatted |
+| `src/OpenTransport.WebTransport/WebTransportListener.cs` | `src/Meziantou.Framework.WebTransport/WebTransportListener.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; `QuicListener` and `QuicServerConnectionOptions` (`DatagramReceiveEnabled`, three-argument connection options callback, `ApplicationProtocols` in the options); waits on `Http3Connection.Closed`; `CongestionControlAlgorithm` and the QUIC datagram queue capacity removed; formatted; security hardening F1 to F7 (docs/design/webtransport-lift.md section 4); round 2: option validation (N8), QUIC datagram receive length |
+| `src/OpenTransport.WebTransport/WebTransportListenerOptions.cs` | `src/Meziantou.Framework.WebTransport/WebTransportListenerOptions.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; `CongestionControlAlgorithm` removed; formatted; `MaxPendingRequests`, `MaxPendingIncomingStreams` added; `ReceivedDatagramQueueMaxBytes` added |
+| `src/OpenTransport.WebTransport/WebTransportSession.cs` | `src/Meziantou.Framework.WebTransport/WebTransportSession.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; QUIC types; `SendDatagramAsync` becomes `SendDatagram(ReadOnlySpan<byte>)`; the `waitUntilAvailable` parameters and `GetConnectionStatistics` removed; DNS and certificate failures of the QUIC connect map to `ConnectionFailed`; formatted; security hardening F1 to F7 (docs/design/webtransport-lift.md section 4); round 2: datagram queue bounded in bytes (B1), pooled buffer cleared (N7), data after CLOSE (N2), client options validated before connecting (N8) |
+| `src/OpenTransport.WebTransport/WebTransportSessionRequest.cs` | `src/Meziantou.Framework.WebTransport/WebTransportSessionRequest.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; `QuicException`; formatted; security hardening F1 to F7 (docs/design/webtransport-lift.md section 4) |
+| `src/OpenTransport.WebTransport/WebTransportStream.cs` | `src/Meziantou.Framework.WebTransport/WebTransportStream.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; QUIC types and error classification; `BytesRead` and `BytesWritten` counted here; `Priority` is a `byte`; no header length; formatted |
+| `tests/OpenTransport.WebTransport.Tests/Http3ProtocolTests.cs` | `tests/Meziantou.Framework.WebTransport.Tests/Http3ProtocolTests.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Ported from xunit to TUnit (same cases and names); namespace |
+| `tests/OpenTransport.WebTransport.Tests/LoopbackWebTransport.cs` | `tests/Meziantou.Framework.WebTransport.Tests/LoopbackWebTransport.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Reimplemented for TUnit and `LoopbackCertificate`; connects to `127.0.0.1`; listener options can be given |
+| `tests/OpenTransport.WebTransport.Tests/WebTransportSessionTests.cs` | `tests/Meziantou.Framework.WebTransport.Tests/WebTransportSessionTests.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Ported from xunit to TUnit; `127.0.0.1`; `SendDatagram`; no polling for `MaxDatagramSize`; the DNS failure test expects a `SocketException` inside |
+
+Not lifted: `src/Meziantou.Framework.MsQuic` (replaced by `OpenTransport.Quic`), the `Meziantou.NET.Sdk` project setup, the package readme, and the upstream test helper `common/QuicTestHelpers.cs`.
+
+Licence text:
+
+```text
+MIT License
+
+Copyright (c) Gérald Barré
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## microsoft/msquic
 
 - Project: <https://github.com/microsoft/msquic>

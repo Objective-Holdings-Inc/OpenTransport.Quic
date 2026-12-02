@@ -1,0 +1,256 @@
+{
+  "schema": 1,
+  "clientLabel": "chrome-all",
+  "clientVersion": "158.0.8127.88",
+  "capturedAt": "2026-11-30T19:51:22.013187Z",
+  "alpn": "h3",
+  "quicDatagramsAdvertised": true,
+  "remoteEndPoint": "127.0.0.1:45629",
+  "serverProfile": "all",
+  "serverSettingsSent": [
+    {
+      "id": 1,
+      "hex": "0x1",
+      "value": 0,
+      "knownName": "SETTINGS_QPACK_MAX_TABLE_CAPACITY"
+    },
+    {
+      "id": 7,
+      "hex": "0x7",
+      "value": 0,
+      "knownName": "SETTINGS_QPACK_BLOCKED_STREAMS"
+    },
+    {
+      "id": 8,
+      "hex": "0x8",
+      "value": 1,
+      "knownName": "SETTINGS_ENABLE_CONNECT_PROTOCOL"
+    },
+    {
+      "id": 16765559,
+      "hex": "0xffd277",
+      "value": 1,
+      "knownName": "SETTINGS_H3_DATAGRAM (draft codepoint)"
+    },
+    {
+      "id": 727725890,
+      "hex": "0x2b603742",
+      "value": 1,
+      "knownName": "SETTINGS_ENABLE_WEBTRANSPORT (draft-02..06)"
+    },
+    {
+      "id": 51,
+      "hex": "0x33",
+      "value": 1,
+      "knownName": "SETTINGS_H3_DATAGRAM (RFC 9297)"
+    },
+    {
+      "id": 3329323114,
+      "hex": "0xc671706a",
+      "value": 1,
+      "knownName": "SETTINGS_WEBTRANSPORT_MAX_SESSIONS (draft-07..12)"
+    },
+    {
+      "id": 350866729,
+      "hex": "0x14e9cd29",
+      "value": 1,
+      "knownName": "SETTINGS_WT_MAX_SESSIONS (draft-13..14)"
+    },
+    {
+      "id": 746385408,
+      "hex": "0x2c7cf000",
+      "value": 1,
+      "knownName": "SETTINGS_WT_ENABLED (draft-15..16)"
+    },
+    {
+      "id": 548967227,
+      "hex": "0x20b8933b",
+      "value": 1,
+      "knownName": "SETTINGS_WT_ENABLED (draft-17)"
+    },
+    {
+      "id": 11108,
+      "hex": "0x2b64",
+      "value": 100,
+      "knownName": "SETTINGS_WT_INITIAL_MAX_STREAMS_UNI"
+    },
+    {
+      "id": 11109,
+      "hex": "0x2b65",
+      "value": 100,
+      "knownName": "SETTINGS_WT_INITIAL_MAX_STREAMS_BIDI"
+    },
+    {
+      "id": 11105,
+      "hex": "0x2b61",
+      "value": 1048576,
+      "knownName": "SETTINGS_WT_INITIAL_MAX_DATA"
+    }
+  ],
+  "peerSettings": [
+    {
+      "id": 1,
+      "hex": "0x1",
+      "value": 65536,
+      "knownName": "SETTINGS_QPACK_MAX_TABLE_CAPACITY"
+    },
+    {
+      "id": 6,
+      "hex": "0x6",
+      "value": 16384,
+      "knownName": "SETTINGS_MAX_FIELD_SECTION_SIZE"
+    },
+    {
+      "id": 7,
+      "hex": "0x7",
+      "value": 100,
+      "knownName": "SETTINGS_QPACK_BLOCKED_STREAMS"
+    },
+    {
+      "id": 51,
+      "hex": "0x33",
+      "value": 1,
+      "knownName": "SETTINGS_H3_DATAGRAM (RFC 9297)"
+    },
+    {
+      "id": 16765559,
+      "hex": "0xffd277",
+      "value": 1,
+      "knownName": "SETTINGS_H3_DATAGRAM (draft codepoint)"
+    },
+    {
+      "id": 727725890,
+      "hex": "0x2b603742",
+      "value": 1,
+      "knownName": "SETTINGS_ENABLE_WEBTRANSPORT (draft-02..06)"
+    },
+    {
+      "id": 108049180797,
+      "hex": "0x19283ba87d",
+      "value": 159633611,
+      "knownName": "GREASE (0x1f * N + 0x21)"
+    }
+  ],
+  "peerSettingsPayloadHex": "01800100000680004000074064330180ffd27701ab60374201c0000019283ba87d8983d0cb",
+  "requestHeaders": [
+    {
+      "name": ":scheme",
+      "value": "https"
+    },
+    {
+      "name": ":method",
+      "value": "CONNECT"
+    },
+    {
+      "name": ":authority",
+      "value": "127.0.0.1:46201"
+    },
+    {
+      "name": ":path",
+      "value": "/capture"
+    },
+    {
+      "name": ":protocol",
+      "value": "webtransport"
+    },
+    {
+      "name": "sec-webtransport-http3-draft02",
+      "value": "1"
+    },
+    {
+      "name": "origin",
+      "value": "http://127.0.0.1:40605"
+    }
+  ],
+  "requestFieldSectionHex": "0000d7cf508b089d5c0b8170dc69c1003f51866083ad36d85f2f00b95d8749c87a3f89f058d360ea4567b13f2f0e4148b782c69b07522b3d895a74a6b65692c1ca900b01315f4b909d29aee30c044eae05c0b86e340700df",
+  "responseSent": "200 + sec-webtransport-http3-draft: draft02",
+  "streamsSeen": [
+    {
+      "direction": "uni",
+      "kind": "control",
+      "typeOrSignalHex": "0x0",
+      "frameTypes": [
+        "0x4",
+        "0x1555de4ef9"
+      ],
+      "capsuleTypes": [],
+      "error": "server shutdown"
+    },
+    {
+      "direction": "uni",
+      "kind": "unidentified",
+      "frameTypes": [],
+      "capsuleTypes": [],
+      "error": "server shutdown"
+    },
+    {
+      "direction": "uni",
+      "kind": "qpack-encoder",
+      "typeOrSignalHex": "0x2",
+      "frameTypes": [],
+      "capsuleTypes": [],
+      "error": "server shutdown"
+    },
+    {
+      "direction": "bidi",
+      "kind": "request",
+      "typeOrSignalHex": "0x1",
+      "frameTypes": [
+        "0x1",
+        "0x0",
+        "0x0"
+      ],
+      "capsuleTypes": [
+        "0x46800f308153643",
+        "0x2843"
+      ],
+      "peerFinished": true
+    },
+    {
+      "direction": "bidi",
+      "kind": "wt-bidi",
+      "typeOrSignalHex": "0x41",
+      "sessionId": 0,
+      "firstBytesHex": "626964692d68656c6c6f",
+      "frameTypes": [],
+      "capsuleTypes": []
+    },
+    {
+      "direction": "uni",
+      "kind": "wt-uni",
+      "typeOrSignalHex": "0x54",
+      "sessionId": 0,
+      "firstBytesHex": "756e692d68656c6c6f",
+      "frameTypes": [],
+      "capsuleTypes": []
+    }
+  ],
+  "datagramsSeen": 0,
+  "connectionEnd": "server shutdown",
+  "clientReport": {
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    "steps": [
+      "constructing: https://127.0.0.1:46201/capture",
+      "ready",
+      "bidi stream written",
+      "uni stream written",
+      "datagram write: resolved",
+      "close requested",
+      "closed: {\"closeCode\":7,\"reason\":\"capture complete\"}"
+    ],
+    "ready": true,
+    "negotiatedProtocol": "",
+    "reliability": "supports-unreliable",
+    "datagramWrite": "resolved",
+    "maxDatagramSize": 1210,
+    "closed": {
+      "closeCode": 7,
+      "reason": "capture complete"
+    }
+  },
+  "notes": [
+    "quicVersion is null: System.Net.Quic does not expose the negotiated QUIC version.",
+    "datagramsSeen stays 0 by construction: max_datagram_frame_size is advertised through msquic, but System.Net.Quic has no datagram surface, so received datagrams cannot be counted.",
+    "server opened control, QPACK encoder and QPACK decoder streams"
+  ]
+}

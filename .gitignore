@@ -15,3 +15,5 @@ build-native/
 *.dylib
 *.dll
 !tools/**/*.dll
+# untrusted third-party sources read for a lift (never built or run)
+.scratch/

@@ -1,0 +1,133 @@
+#nullable enable
+OpenTransport.WebTransport.WebTransportClientOptions
+OpenTransport.WebTransport.WebTransportClientOptions.Headers.get -> System.Collections.Generic.IList<System.Collections.Generic.KeyValuePair<string!, string!>>!
+OpenTransport.WebTransport.WebTransportClientOptions.IdleTimeout.get -> System.TimeSpan
+OpenTransport.WebTransport.WebTransportClientOptions.IdleTimeout.set -> void
+OpenTransport.WebTransport.WebTransportClientOptions.MaxIncomingStreams.get -> int
+OpenTransport.WebTransport.WebTransportClientOptions.MaxIncomingStreams.set -> void
+OpenTransport.WebTransport.WebTransportClientOptions.MaxPendingIncomingStreams.get -> int
+OpenTransport.WebTransport.WebTransportClientOptions.MaxPendingIncomingStreams.set -> void
+OpenTransport.WebTransport.WebTransportClientOptions.Protocols.get -> System.Collections.Generic.IList<string!>!
+OpenTransport.WebTransport.WebTransportClientOptions.ReceivedDatagramQueueCapacity.get -> int
+OpenTransport.WebTransport.WebTransportClientOptions.ReceivedDatagramQueueCapacity.set -> void
+OpenTransport.WebTransport.WebTransportClientOptions.ReceivedDatagramQueueMaxBytes.get -> int
+OpenTransport.WebTransport.WebTransportClientOptions.ReceivedDatagramQueueMaxBytes.set -> void
+OpenTransport.WebTransport.WebTransportClientOptions.RemoteCertificateValidationCallback.get -> System.Net.Security.RemoteCertificateValidationCallback?
+OpenTransport.WebTransport.WebTransportClientOptions.RemoteCertificateValidationCallback.set -> void
+OpenTransport.WebTransport.WebTransportClientOptions.ServerCertificateHashes.get -> System.Collections.Generic.IList<byte[]!>!
+OpenTransport.WebTransport.WebTransportClientOptions.WebTransportClientOptions() -> void
+OpenTransport.WebTransport.WebTransportCloseInfo
+OpenTransport.WebTransport.WebTransportCloseInfo.<Clone>$() -> OpenTransport.WebTransport.WebTransportCloseInfo!
+OpenTransport.WebTransport.WebTransportCloseInfo.Deconstruct(out uint ErrorCode, out string! Reason) -> void
+OpenTransport.WebTransport.WebTransportCloseInfo.Equals(OpenTransport.WebTransport.WebTransportCloseInfo? other) -> bool
+OpenTransport.WebTransport.WebTransportCloseInfo.ErrorCode.get -> uint
+OpenTransport.WebTransport.WebTransportCloseInfo.ErrorCode.init -> void
+OpenTransport.WebTransport.WebTransportCloseInfo.Reason.get -> string!
+OpenTransport.WebTransport.WebTransportCloseInfo.Reason.init -> void
+OpenTransport.WebTransport.WebTransportCloseInfo.WebTransportCloseInfo(uint ErrorCode, string! Reason) -> void
+OpenTransport.WebTransport.WebTransportError
+OpenTransport.WebTransport.WebTransportError.ConnectionFailed = 0 -> OpenTransport.WebTransport.WebTransportError
+OpenTransport.WebTransport.WebTransportError.DatagramNotSent = 8 -> OpenTransport.WebTransport.WebTransportError
+OpenTransport.WebTransport.WebTransportError.NotSupported = 1 -> OpenTransport.WebTransport.WebTransportError
+OpenTransport.WebTransport.WebTransportError.OperationAborted = 6 -> OpenTransport.WebTransport.WebTransportError
+OpenTransport.WebTransport.WebTransportError.ProtocolError = 7 -> OpenTransport.WebTransport.WebTransportError
+OpenTransport.WebTransport.WebTransportError.SessionClosed = 3 -> OpenTransport.WebTransport.WebTransportError
+OpenTransport.WebTransport.WebTransportError.SessionRejected = 2 -> OpenTransport.WebTransport.WebTransportError
+OpenTransport.WebTransport.WebTransportError.SessionReset = 4 -> OpenTransport.WebTransport.WebTransportError
+OpenTransport.WebTransport.WebTransportError.StreamAborted = 5 -> OpenTransport.WebTransport.WebTransportError
+OpenTransport.WebTransport.WebTransportException
+OpenTransport.WebTransport.WebTransportException.Error.get -> OpenTransport.WebTransport.WebTransportError
+OpenTransport.WebTransport.WebTransportException.StatusCode.get -> int?
+OpenTransport.WebTransport.WebTransportException.StatusCode.init -> void
+OpenTransport.WebTransport.WebTransportException.StreamErrorCode.get -> uint?
+OpenTransport.WebTransport.WebTransportException.StreamErrorCode.init -> void
+OpenTransport.WebTransport.WebTransportException.WebTransportException() -> void
+OpenTransport.WebTransport.WebTransportException.WebTransportException(OpenTransport.WebTransport.WebTransportError error, string! message, System.Exception? innerException = null) -> void
+OpenTransport.WebTransport.WebTransportException.WebTransportException(string! message) -> void
+OpenTransport.WebTransport.WebTransportException.WebTransportException(string! message, System.Exception? innerException) -> void
+OpenTransport.WebTransport.WebTransportListener
+OpenTransport.WebTransport.WebTransportListener.AcceptAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<OpenTransport.WebTransport.WebTransportSessionRequest!>
+OpenTransport.WebTransport.WebTransportListener.DisposeAsync() -> System.Threading.Tasks.ValueTask
+OpenTransport.WebTransport.WebTransportListener.LocalEndPoint.get -> System.Net.IPEndPoint!
+OpenTransport.WebTransport.WebTransportListenerOptions
+OpenTransport.WebTransport.WebTransportListenerOptions.IdleTimeout.get -> System.TimeSpan
+OpenTransport.WebTransport.WebTransportListenerOptions.IdleTimeout.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.ListenEndPoint.get -> System.Net.IPEndPoint!
+OpenTransport.WebTransport.WebTransportListenerOptions.ListenEndPoint.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.MaxIncomingStreams.get -> int
+OpenTransport.WebTransport.WebTransportListenerOptions.MaxIncomingStreams.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.MaxPendingIncomingStreams.get -> int
+OpenTransport.WebTransport.WebTransportListenerOptions.MaxPendingIncomingStreams.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.MaxPendingRequests.get -> int
+OpenTransport.WebTransport.WebTransportListenerOptions.MaxPendingRequests.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.ReceivedDatagramQueueCapacity.get -> int
+OpenTransport.WebTransport.WebTransportListenerOptions.ReceivedDatagramQueueCapacity.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.ReceivedDatagramQueueMaxBytes.get -> int
+OpenTransport.WebTransport.WebTransportListenerOptions.ReceivedDatagramQueueMaxBytes.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.ServerCertificate.get -> System.Security.Cryptography.X509Certificates.X509Certificate2?
+OpenTransport.WebTransport.WebTransportListenerOptions.ServerCertificate.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.WebTransportListenerOptions() -> void
+OpenTransport.WebTransport.WebTransportSession
+OpenTransport.WebTransport.WebTransportSession.AcceptStreamAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<OpenTransport.WebTransport.WebTransportStream!>
+OpenTransport.WebTransport.WebTransportSession.CloseAsync(uint errorCode = 0, string! reason = "", System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+OpenTransport.WebTransport.WebTransportSession.Closed.get -> System.Threading.Tasks.Task<OpenTransport.WebTransport.WebTransportCloseInfo!>!
+OpenTransport.WebTransport.WebTransportSession.DisposeAsync() -> System.Threading.Tasks.ValueTask
+OpenTransport.WebTransport.WebTransportSession.DrainAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+OpenTransport.WebTransport.WebTransportSession.Draining.get -> System.Threading.Tasks.Task!
+OpenTransport.WebTransport.WebTransportSession.MaxDatagramSize.get -> int
+OpenTransport.WebTransport.WebTransportSession.OpenBidirectionalStreamAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<OpenTransport.WebTransport.WebTransportStream!>
+OpenTransport.WebTransport.WebTransportSession.OpenUnidirectionalStreamAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<OpenTransport.WebTransport.WebTransportStream!>
+OpenTransport.WebTransport.WebTransportSession.Protocol.get -> string?
+OpenTransport.WebTransport.WebTransportSession.ReceiveDatagramAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.ReadOnlyMemory<byte>>
+OpenTransport.WebTransport.WebTransportSession.RemoteCertificate.get -> System.Security.Cryptography.X509Certificates.X509Certificate?
+OpenTransport.WebTransport.WebTransportSession.RemoteEndPoint.get -> System.Net.IPEndPoint?
+OpenTransport.WebTransport.WebTransportSessionRequest
+OpenTransport.WebTransport.WebTransportSessionRequest.AcceptAsync(string? protocol = null, System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string!>>? headers = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<OpenTransport.WebTransport.WebTransportSession!>
+OpenTransport.WebTransport.WebTransportSessionRequest.Authority.get -> string!
+OpenTransport.WebTransport.WebTransportSessionRequest.Headers.get -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<string!, string!>>!
+OpenTransport.WebTransport.WebTransportSessionRequest.Origin.get -> string?
+OpenTransport.WebTransport.WebTransportSessionRequest.Path.get -> string!
+OpenTransport.WebTransport.WebTransportSessionRequest.Protocols.get -> System.Collections.Generic.IReadOnlyList<string!>!
+OpenTransport.WebTransport.WebTransportSessionRequest.RejectAsync(int statusCode = 404, System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string!>>? headers = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+OpenTransport.WebTransport.WebTransportSessionRequest.RemoteEndPoint.get -> System.Net.IPEndPoint?
+OpenTransport.WebTransport.WebTransportSession.ResponseHeaders.get -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<string!, string!>>!
+OpenTransport.WebTransport.WebTransportSession.SendDatagram(System.ReadOnlySpan<byte> datagram) -> void
+OpenTransport.WebTransport.WebTransportSession.SessionId.get -> long
+OpenTransport.WebTransport.WebTransportStream
+OpenTransport.WebTransport.WebTransportStream.Abort(OpenTransport.Quic.QuicAbortDirection abortDirection, uint errorCode) -> void
+OpenTransport.WebTransport.WebTransportStream.BytesRead.get -> long
+OpenTransport.WebTransport.WebTransportStream.BytesWritten.get -> long
+OpenTransport.WebTransport.WebTransportStream.CompleteWrites() -> void
+OpenTransport.WebTransport.WebTransportStream.Id.get -> long
+OpenTransport.WebTransport.WebTransportStream.IsOutbound.get -> bool
+OpenTransport.WebTransport.WebTransportStream.Priority.get -> byte
+OpenTransport.WebTransport.WebTransportStream.Priority.set -> void
+OpenTransport.WebTransport.WebTransportStream.ReadsClosed.get -> System.Threading.Tasks.Task!
+OpenTransport.WebTransport.WebTransportStream.Session.get -> OpenTransport.WebTransport.WebTransportSession!
+OpenTransport.WebTransport.WebTransportStream.Type.get -> OpenTransport.Quic.QuicStreamType
+OpenTransport.WebTransport.WebTransportStream.WriteAsync(System.ReadOnlyMemory<byte> buffer, bool completeWrites, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+OpenTransport.WebTransport.WebTransportStream.WritesClosed.get -> System.Threading.Tasks.Task!
+override OpenTransport.WebTransport.WebTransportCloseInfo.Equals(object? obj) -> bool
+override OpenTransport.WebTransport.WebTransportCloseInfo.GetHashCode() -> int
+override OpenTransport.WebTransport.WebTransportCloseInfo.ToString() -> string!
+override OpenTransport.WebTransport.WebTransportStream.CanRead.get -> bool
+override OpenTransport.WebTransport.WebTransportStream.CanSeek.get -> bool
+override OpenTransport.WebTransport.WebTransportStream.CanWrite.get -> bool
+override OpenTransport.WebTransport.WebTransportStream.DisposeAsync() -> System.Threading.Tasks.ValueTask
+override OpenTransport.WebTransport.WebTransportStream.Flush() -> void
+override OpenTransport.WebTransport.WebTransportStream.FlushAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+override OpenTransport.WebTransport.WebTransportStream.Length.get -> long
+override OpenTransport.WebTransport.WebTransportStream.Position.get -> long
+override OpenTransport.WebTransport.WebTransportStream.Position.set -> void
+override OpenTransport.WebTransport.WebTransportStream.ReadAsync(byte[]! buffer, int offset, int count, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
+override OpenTransport.WebTransport.WebTransportStream.ReadAsync(System.Memory<byte> buffer, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+override OpenTransport.WebTransport.WebTransportStream.Read(byte[]! buffer, int offset, int count) -> int
+override OpenTransport.WebTransport.WebTransportStream.Seek(long offset, System.IO.SeekOrigin origin) -> long
+override OpenTransport.WebTransport.WebTransportStream.SetLength(long value) -> void
+override OpenTransport.WebTransport.WebTransportStream.WriteAsync(byte[]! buffer, int offset, int count, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+override OpenTransport.WebTransport.WebTransportStream.WriteAsync(System.ReadOnlyMemory<byte> buffer, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+override OpenTransport.WebTransport.WebTransportStream.Write(byte[]! buffer, int offset, int count) -> void
+static OpenTransport.WebTransport.WebTransportCloseInfo.operator ==(OpenTransport.WebTransport.WebTransportCloseInfo? left, OpenTransport.WebTransport.WebTransportCloseInfo? right) -> bool
+static OpenTransport.WebTransport.WebTransportCloseInfo.operator !=(OpenTransport.WebTransport.WebTransportCloseInfo? left, OpenTransport.WebTransport.WebTransportCloseInfo? right) -> bool
+static OpenTransport.WebTransport.WebTransportListener.ListenAsync(OpenTransport.WebTransport.WebTransportListenerOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<OpenTransport.WebTransport.WebTransportListener!>
+static OpenTransport.WebTransport.WebTransportSession.ConnectAsync(System.Uri! uri, OpenTransport.WebTransport.WebTransportClientOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<OpenTransport.WebTransport.WebTransportSession!>

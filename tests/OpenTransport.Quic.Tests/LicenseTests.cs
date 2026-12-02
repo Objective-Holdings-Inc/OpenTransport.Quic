@@ -18,6 +18,7 @@ public sealed partial class LicenseTests
         "Licensed to the .NET Foundation under one or more agreements.",
         "Copyright (c) Microsoft Corporation",
         "Copied from https://github.com/dotnet/runtime",
+        "Lifted from https://github.com/meziantou/Meziantou.Framework",
     ];
 
     [Test]

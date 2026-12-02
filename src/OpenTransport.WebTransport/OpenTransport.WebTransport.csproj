@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>OpenTransport.WebTransport</RootNamespace>
+    <AssemblyName>OpenTransport.WebTransport</AssemblyName>
+    <!-- The lifted sources assume the implicit usings of the SDK that upstream builds with. -->
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Description>WebTransport over HTTP/3 (client and server, streams and datagrams) on OpenTransport.Quic.</Description>
+    <PackageTags>webtransport;http3;quic;datagram</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference
+      Include="Microsoft.CodeAnalysis.PublicApiAnalyzers"
+      Version="5.6.0"
+      PrivateAssets="all"
+    />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+    <InternalsVisibleTo Include="OpenTransport.WebTransport.Tests" />
+    <ProjectReference Include="../OpenTransport.Quic/OpenTransport.Quic.csproj" />
+  </ItemGroup>
+</Project>

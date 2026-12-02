@@ -1,0 +1,286 @@
+{
+  "schema": 1,
+  "clientLabel": "firefox-all",
+  "clientVersion": "161.0",
+  "capturedAt": "2026-11-30T19:56:35.039901Z",
+  "alpn": "h3",
+  "quicDatagramsAdvertised": true,
+  "remoteEndPoint": "127.0.0.1:41492",
+  "serverProfile": "all",
+  "serverSettingsSent": [
+    {
+      "id": 1,
+      "hex": "0x1",
+      "value": 0,
+      "knownName": "SETTINGS_QPACK_MAX_TABLE_CAPACITY"
+    },
+    {
+      "id": 7,
+      "hex": "0x7",
+      "value": 0,
+      "knownName": "SETTINGS_QPACK_BLOCKED_STREAMS"
+    },
+    {
+      "id": 8,
+      "hex": "0x8",
+      "value": 1,
+      "knownName": "SETTINGS_ENABLE_CONNECT_PROTOCOL"
+    },
+    {
+      "id": 16765559,
+      "hex": "0xffd277",
+      "value": 1,
+      "knownName": "SETTINGS_H3_DATAGRAM (draft codepoint)"
+    },
+    {
+      "id": 727725890,
+      "hex": "0x2b603742",
+      "value": 1,
+      "knownName": "SETTINGS_ENABLE_WEBTRANSPORT (draft-02..06)"
+    },
+    {
+      "id": 51,
+      "hex": "0x33",
+      "value": 1,
+      "knownName": "SETTINGS_H3_DATAGRAM (RFC 9297)"
+    },
+    {
+      "id": 3329323114,
+      "hex": "0xc671706a",
+      "value": 1,
+      "knownName": "SETTINGS_WEBTRANSPORT_MAX_SESSIONS (draft-07..12)"
+    },
+    {
+      "id": 350866729,
+      "hex": "0x14e9cd29",
+      "value": 1,
+      "knownName": "SETTINGS_WT_MAX_SESSIONS (draft-13..14)"
+    },
+    {
+      "id": 746385408,
+      "hex": "0x2c7cf000",
+      "value": 1,
+      "knownName": "SETTINGS_WT_ENABLED (draft-15..16)"
+    },
+    {
+      "id": 548967227,
+      "hex": "0x20b8933b",
+      "value": 1,
+      "knownName": "SETTINGS_WT_ENABLED (draft-17)"
+    },
+    {
+      "id": 11108,
+      "hex": "0x2b64",
+      "value": 100,
+      "knownName": "SETTINGS_WT_INITIAL_MAX_STREAMS_UNI"
+    },
+    {
+      "id": 11109,
+      "hex": "0x2b65",
+      "value": 100,
+      "knownName": "SETTINGS_WT_INITIAL_MAX_STREAMS_BIDI"
+    },
+    {
+      "id": 11105,
+      "hex": "0x2b61",
+      "value": 1048576,
+      "knownName": "SETTINGS_WT_INITIAL_MAX_DATA"
+    }
+  ],
+  "peerSettings": [
+    {
+      "id": 1,
+      "hex": "0x1",
+      "value": 65536,
+      "knownName": "SETTINGS_QPACK_MAX_TABLE_CAPACITY"
+    },
+    {
+      "id": 7,
+      "hex": "0x7",
+      "value": 20,
+      "knownName": "SETTINGS_QPACK_BLOCKED_STREAMS"
+    },
+    {
+      "id": 727725890,
+      "hex": "0x2b603742",
+      "value": 1,
+      "knownName": "SETTINGS_ENABLE_WEBTRANSPORT (draft-02..06)"
+    },
+    {
+      "id": 16765559,
+      "hex": "0xffd277",
+      "value": 1,
+      "knownName": "SETTINGS_H3_DATAGRAM (draft codepoint)"
+    },
+    {
+      "id": 51,
+      "hex": "0x33",
+      "value": 1,
+      "knownName": "SETTINGS_H3_DATAGRAM (RFC 9297)"
+    },
+    {
+      "id": 8,
+      "hex": "0x8",
+      "value": 1,
+      "knownName": "SETTINGS_ENABLE_CONNECT_PROTOCOL"
+    }
+  ],
+  "peerSettingsPayloadHex": "01800100000714ab6037420180ffd2770133010801",
+  "requestHeaders": [
+    {
+      "name": ":method",
+      "value": "CONNECT"
+    },
+    {
+      "name": ":scheme",
+      "value": "https"
+    },
+    {
+      "name": ":authority",
+      "value": "127.0.0.1:39787"
+    },
+    {
+      "name": ":path",
+      "value": "/capture"
+    },
+    {
+      "name": ":protocol",
+      "value": "webtransport"
+    },
+    {
+      "name": "user-agent",
+      "value": "Mozilla/5.0 (X11; Linux x86_64; rv:161.0) Gecko/20100101 Firefox/161.0"
+    },
+    {
+      "name": "accept",
+      "value": "*/*"
+    },
+    {
+      "name": "accept-language",
+      "value": "en-US,en;q=0.9"
+    },
+    {
+      "name": "accept-encoding",
+      "value": "gzip, deflate, br, zstd"
+    },
+    {
+      "name": "sec-webtransport-http3-draft02",
+      "value": "1"
+    },
+    {
+      "name": "origin",
+      "value": "http://127.0.0.1:39259"
+    },
+    {
+      "name": "sec-fetch-dest",
+      "value": "webtransport"
+    },
+    {
+      "name": "sec-fetch-mode",
+      "value": "no-cors"
+    },
+    {
+      "name": "sec-fetch-site",
+      "value": "same-site"
+    },
+    {
+      "name": "priority",
+      "value": "u=4"
+    },
+    {
+      "name": "pragma",
+      "value": "no-cache"
+    },
+    {
+      "name": "cache-control",
+      "value": "no-cache"
+    }
+  ],
+  "requestFieldSectionHex": "0000cfd7508b089d5c0b8170dc65f75e7751866083ad36d85f2f00b95d8749c87a3f89f058d360ea4567b13f5f50b5d07f66a281b0dae053fafc087ed4ce6aadf2a7979c89c6bed4b3bdc0b815c1fda988a4ea76040080010054c26b0b29fcb01702b83fdd5f398b2d4b70ddf45abefb4005df5f10929bd9abfa5242cb40d25fa523b3e94f684c9f2f0e4148b782c69b07522b3d895a74a6b65692c1ca900b810f5f4b909d29aee30c044eae05c0b86e32f89b7f2f034148b4a549275a42a13f89f058d360ea4567b13f2f034148b4a549275a93c85f85a8eb10f6232f034148b4a549275906497f8640e92ac8324b2eaec31ec327d783b606bf2daec1cd48ff86a8eb10649cbfe7",
+  "responseSent": "200 + sec-webtransport-http3-draft: draft02",
+  "streamsSeen": [
+    {
+      "direction": "uni",
+      "kind": "control",
+      "typeOrSignalHex": "0x0",
+      "frameTypes": [
+        "0x4",
+        "0x153587cf1af78f92"
+      ],
+      "capsuleTypes": [],
+      "error": "Connection aborted by peer (256)."
+    },
+    {
+      "direction": "uni",
+      "kind": "qpack-encoder",
+      "typeOrSignalHex": "0x2",
+      "frameTypes": [],
+      "capsuleTypes": [],
+      "error": "Connection aborted by peer (256)."
+    },
+    {
+      "direction": "uni",
+      "kind": "qpack-decoder",
+      "typeOrSignalHex": "0x3",
+      "frameTypes": [],
+      "capsuleTypes": [],
+      "error": "Connection aborted by peer (256)."
+    },
+    {
+      "direction": "bidi",
+      "kind": "request",
+      "typeOrSignalHex": "0x1",
+      "frameTypes": [
+        "0x1"
+      ],
+      "capsuleTypes": [],
+      "error": "Connection aborted by peer (256)."
+    },
+    {
+      "direction": "bidi",
+      "kind": "wt-bidi",
+      "typeOrSignalHex": "0x41",
+      "sessionId": 0,
+      "firstBytesHex": "626964692d68656c6c6f",
+      "frameTypes": [],
+      "capsuleTypes": []
+    },
+    {
+      "direction": "uni",
+      "kind": "wt-uni",
+      "typeOrSignalHex": "0x54",
+      "sessionId": 0,
+      "firstBytesHex": "756e692d68656c6c6f",
+      "frameTypes": [],
+      "capsuleTypes": []
+    }
+  ],
+  "datagramsSeen": 0,
+  "connectionEnd": "ConnectionAborted; application error code 0x100; Connection aborted by peer (256).",
+  "clientReport": {
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64; rv:161.0) Gecko/20100101 Firefox/161.0",
+    "steps": [
+      "constructing: https://127.0.0.1:39787/capture",
+      "ready",
+      "bidi stream written",
+      "uni stream written",
+      "datagram write: resolved",
+      "close requested",
+      "closed: {\"closeCode\":7,\"reason\":\"capture complete\"}"
+    ],
+    "ready": true,
+    "negotiatedProtocol": "",
+    "reliability": "supports-unreliable",
+    "datagramWrite": "resolved",
+    "maxDatagramSize": 1223,
+    "closed": {
+      "closeCode": 7,
+      "reason": "capture complete"
+    }
+  },
+  "notes": [
+    "quicVersion is null: System.Net.Quic does not expose the negotiated QUIC version.",
+    "datagramsSeen stays 0 by construction: max_datagram_frame_size is advertised through msquic, but System.Net.Quic has no datagram surface, so received datagrams cannot be counted.",
+    "server opened control, QPACK encoder and QPACK decoder streams"
+  ]
+}
