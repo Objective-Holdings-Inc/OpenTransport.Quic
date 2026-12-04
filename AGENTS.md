@@ -99,3 +99,11 @@ you did not start.
 `main` is development and never publishes. `beta` publishes `X.Y.Z-beta.N` automatically;
 `production` is only ever fast-forwarded to a commit that already carries a beta tag. Publish
 steps run only when the registry secret exists.
+
+## Agent skills (process config — not coding MUSTS)
+
+Matt Pocock–style process skills live under `docs/agents/` (`README.md` index). Specs and tickets
+are GitHub issues (`issue-tracker.md`). After grilling, `/to-spec` publishes the issue and
+`/to-tickets` creates tickets; title work `#N`. PR review: skills `ot-review-quality` and
+`ot-review-security` (internal; never watch GitHub Actions; never assign `@copilot`, never
+comment `@copilot`). Not a substitute for the coding MUSTS above.
