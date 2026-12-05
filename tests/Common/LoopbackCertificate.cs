@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Security;
 using System.Security.Cryptography;
@@ -6,17 +7,62 @@ using System.Security.Cryptography.X509Certificates;
 
 namespace OpenTransport.Quic.Tests;
 
-/// <summary>Creates the self-signed ECDSA P-256 certificate loopback tests serve, and the pinning validation for it.</summary>
+/// <summary>
+/// Creates the self-signed ECDSA P-256 certificate loopback tests and tools serve, and the pinning validation for it.
+/// A certificate is made in memory for every run: it is never read from or written to a file or a certificate store, so
+/// checkouts that run at once share nothing.
+/// </summary>
 internal static class LoopbackCertificate
 {
-    /// <summary>Creates a certificate for <c>localhost</c> and 127.0.0.1, valid around now, with its private key.</summary>
-    internal static X509Certificate2 Create()
+    private static readonly TimeSpan s_defaultValidity = TimeSpan.FromDays(1);
+
+    /// <summary>The name of the certificate <see cref="Create()"/> makes: the loopback address the first-party listeners bind.</summary>
+    internal static string LoopbackName { get; } = IPAddress.Loopback.ToString();
+
+    /// <summary>
+    /// Creates a certificate for the loopback address the first-party listeners bind, valid for one day, with its private
+    /// key.
+    /// </summary>
+    internal static X509Certificate2 Create() => Create([LoopbackName], s_defaultValidity);
+
+    /// <summary>
+    /// Creates a certificate for exactly the names the caller will connect as, with its private key. Each name is an IP
+    /// address or a DNS name; the first is the subject. The certificate is valid from one hour ago until
+    /// <paramref name="validity"/> from now (a browser pinning it by hash accepts at most 14 days in all).
+    /// </summary>
+    internal static X509Certificate2 Create(IReadOnlyList<string> names, TimeSpan validity)
     {
-        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var request = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256);
+        ArgumentNullException.ThrowIfNull(names);
+        if (names.Count == 0)
+        {
+            throw new ArgumentException("At least one name is needed.", nameof(names));
+        }
+
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(validity, TimeSpan.Zero);
+
         var alternativeNames = new SubjectAlternativeNameBuilder();
-        alternativeNames.AddDnsName("localhost");
-        alternativeNames.AddIpAddress(IPAddress.Loopback);
+        foreach (string name in names)
+        {
+            if (string.IsNullOrEmpty(name))
+            {
+                throw new ArgumentException("A name must not be empty.", nameof(names));
+            }
+
+            if (IPAddress.TryParse(name, out IPAddress? address))
+            {
+                alternativeNames.AddIpAddress(address);
+            }
+            else
+            {
+                alternativeNames.AddDnsName(name);
+            }
+        }
+
+        var subject = new X500DistinguishedNameBuilder();
+        subject.AddCommonName(names[0]);
+
+        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var request = new CertificateRequest(subject.Build(), key, HashAlgorithmName.SHA256);
         request.CertificateExtensions.Add(alternativeNames.Build());
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
         request.CertificateExtensions.Add(
@@ -28,7 +74,7 @@ internal static class LoopbackCertificate
 
         using X509Certificate2 created = request.CreateSelfSigned(
             DateTimeOffset.UtcNow.AddHours(-1),
-            DateTimeOffset.UtcNow.AddDays(1)
+            DateTimeOffset.UtcNow + validity
         );
 
         // The library hands the server credential to msquic as a PKCS#12 blob it exports from this certificate on

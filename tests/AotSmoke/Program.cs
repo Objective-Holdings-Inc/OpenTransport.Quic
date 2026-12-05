@@ -59,7 +59,7 @@ internal static class Program
                 ClientAuthenticationOptions = new SslClientAuthenticationOptions
                 {
                     ApplicationProtocols = [s_alpn],
-                    TargetHost = "localhost",
+                    TargetHost = LoopbackCertificate.LoopbackName,
                     RemoteCertificateValidationCallback = LoopbackCertificate.PinnedTo(
                         LoopbackCertificate.Thumbprint(certificate)
                     ),
@@ -164,7 +164,7 @@ internal static class Program
             ClientAuthenticationOptions = new SslClientAuthenticationOptions
             {
                 ApplicationProtocols = [s_alpn],
-                TargetHost = "localhost",
+                TargetHost = LoopbackCertificate.LoopbackName,
                 RemoteCertificateValidationCallback = validation,
             },
         };

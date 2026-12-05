@@ -18,6 +18,13 @@ internal sealed record KitArguments(
     /// <summary>The server listens on a loopback address unless it is told to: anyone who can reach it can send it anything.</summary>
     internal bool BindIsExposed => !IPAddress.IsLoopback(Bind);
 
+    /// <summary>
+    /// The address a client connects to: the address the server is bound to, and for a wildcard bind the loopback address
+    /// (the page runs on the machine of the server unless <c>--bind</c> and <c>--san</c> name another address).
+    /// </summary>
+    internal IPAddress ConnectHost =>
+        Bind.Equals(IPAddress.Any) || Bind.Equals(IPAddress.IPv6Any) ? IPAddress.Loopback : Bind;
+
     internal static bool TryParse(
         string[] args,
         [NotNullWhen(true)] out KitArguments? arguments,

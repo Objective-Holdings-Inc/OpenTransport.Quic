@@ -64,7 +64,7 @@ public sealed class ConnectionTests
         await Assert.That(client.NegotiatedApplicationProtocol).IsEqualTo(s_alpn);
         await Assert.That(server.NegotiatedApplicationProtocol).IsEqualTo(s_alpn);
         await Assert.That(client.SslProtocol).IsEqualTo(SslProtocols.Tls13);
-        await Assert.That(client.TargetHostName).IsEqualTo("localhost");
+        await Assert.That(client.TargetHostName).IsEqualTo(LoopbackCertificate.LoopbackName);
         await Assert.That(client.RemoteEndPoint).IsEqualTo(listener.LocalEndPoint);
         await Assert.That(server.RemoteEndPoint).IsEqualTo(client.LocalEndPoint);
         await Assert.That(client.RemoteCertificate).IsNotNull();
@@ -202,7 +202,7 @@ public sealed class ConnectionTests
             ClientAuthenticationOptions = new SslClientAuthenticationOptions
             {
                 ApplicationProtocols = [s_alpn],
-                TargetHost = "localhost",
+                TargetHost = LoopbackCertificate.LoopbackName,
                 RemoteCertificateValidationCallback = validation,
             },
         };

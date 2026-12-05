@@ -8,7 +8,7 @@ thread. This runbook is what Q2-2 delivers; the per-draft behaviour it checks is
 
 | Part | Where | What it does |
 | --- | --- | --- |
-| Test server | `tests/BrowserInterop.Server` | a WebTransport server (our listener) on a UDP port you give; echoes every bidirectional stream and every datagram, reads unidirectional streams; prints, per session, the draft line it detected, the SETTINGS of the browser and the request |
+| Test server | `tests/BrowserInterop.Server` | a WebTransport server (our listener) on a UDP port the system gives (`0`); prints the address it bound; echoes every bidirectional stream and every datagram, reads unidirectional streams; prints, per session, the draft line it detected, the SETTINGS of the browser and the request |
 | Page | `tests/BrowserInterop.Server/interop.html` (copied beside the program) | one static file: connect, bidirectional echo, unidirectional send, datagram echo, close; shows PASS or FAIL per step and sets the page title to `PASS` or `FAIL` |
 
 Nothing else is needed: the page is opened with `file://`, so there is no HTTP server to run. A page from `file://` can open a
@@ -33,18 +33,21 @@ certificate does:
 - the SHA-256 hash of the DER encoding of the certificate is in the list the page passes. The server prints it in base64 (the page
   takes this) and in hex.
 
-The certificate lists `localhost`, `127.0.0.1`, `::1` and what you pass with `--san` as names. A new certificate is made at every
-start, so the hash changes: copy the query string the server prints.
+The certificate lists the address the server is reached at (the loopback address unless `--bind` says otherwise) and what you pass with
+`--san` as names, and no other name: pass `--san localhost` if the page uses that name. It is made in memory at every start, and
+written to no file or store, so two servers on one machine share nothing and each has its own hash: copy the query string the server
+prints.
 
 Safari: the earlier capture work (`conformance/captures/safari`) trusted a fixed certificate in the login keychain once and removed it
 afterwards. Try the hash first; if Safari refuses the hash, record that (it is a finding) and use the keychain way.
 
 ## Steps
 
-1. Build and start the server on a port (any free UDP port; `0` picks one and prints it):
+1. Build and start the server. It takes the UDP port the system gives it (`0`; a fixed port would collide with a second checkout
+   that runs the same steps):
 
    ```text
-   dotnet run --project tests/BrowserInterop.Server -c Release -- 4433 --san <ip or name the browser uses>
+   dotnet run --project tests/BrowserInterop.Server -c Release -- 0 --san <ip or name the browser uses>
    ```
 
    For a self-contained binary: `dotnet publish tests/BrowserInterop.Server -c Release -r <rid>` (Native AOT).
@@ -52,14 +55,20 @@ afterwards. Try the hash first; if Safari refuses the hash, record that (it is a
    Options: `--bind <ip>` (default: `127.0.0.1`), `--san <ip or name>` (repeatable), `--drafts Draft13,Draft07,...` (the lines the
    listener speaks, by name; default: `Draft13`, `Draft07`, `Draft02`; `Draft04`, `Draft06`, `Draft15` and `Draft17` are opt-in; see the
    table below). A malformed argument prints the usage and exits with 64.
-2. The server prints `?url=...&hash=...`. Open the page in the browser with it:
+2. The server prints the address it bound as one line, `bound: https://<address>:<port>/echo`, and then `?url=...&hash=...`. The
+   page takes the address and the hash from that query string, so nothing in the page or in this runbook names a port. Open the page
+   in the browser with the query string the server printed:
 
    ```text
-   file:///<path to the build output>/interop.html?url=https%3A%2F%2F127.0.0.1%3A4433%2Fecho&hash=<base64 hash, URL-encoded>
+   file:///<path to the build output>/interop.html?url=<URL-encoded bound address>&hash=<base64 hash, URL-encoded>
    ```
 
    Add `&protocols=proto-a,proto-b` to offer application protocols (the server picks the first), and `&autorun=1` to run on load.
    Otherwise press Run.
+
+   To run two at once (two checkouts, or two drafts side by side), start a second server the same way in a second terminal: it
+   prints its own `bound:` line and its own query string, and the two never share a port or a certificate. Open each page with the
+   query string of its own server.
 3. Read the page (each step is PASS or FAIL, then `RESULT: PASS` or `RESULT: FAIL`) and the server's lines for session `#n`: `draft=`,
    `peer settings:` and `request headers:`.
 4. Stop the server with Ctrl+C. Repeat for each browser and for each `--drafts` row you want.

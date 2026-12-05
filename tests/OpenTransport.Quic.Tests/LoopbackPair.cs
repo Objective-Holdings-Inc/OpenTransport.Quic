@@ -51,7 +51,7 @@ internal sealed class LoopbackPair : IAsyncDisposable
             ClientAuthenticationOptions = new SslClientAuthenticationOptions
             {
                 ApplicationProtocols = [s_alpn],
-                TargetHost = "localhost",
+                TargetHost = LoopbackCertificate.LoopbackName,
                 RemoteCertificateValidationCallback = validation,
             },
         };

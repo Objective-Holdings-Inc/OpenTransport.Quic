@@ -10,9 +10,10 @@
     <PackageReference Include="TUnit" Version="1.90.0" />
     <ProjectReference Include="../../src/OpenTransport.WebTransport/OpenTransport.WebTransport.csproj" />
     <Compile Include="../Common/LoopbackCertificate.cs" Link="Common/LoopbackCertificate.cs" />
-    <!-- The parts of the browser interop server that decide what it listens on and what it prints of a peer (DraftKitTests). -->
+    <!-- The parts of the browser interop server that decide what it listens on and what it prints of a peer (DraftKitTests, KitServerTests). -->
     <Compile Include="../BrowserInterop.Server/KitArguments.cs" Link="Kit/KitArguments.cs" />
     <Compile Include="../BrowserInterop.Server/LogText.cs" Link="Kit/LogText.cs" />
+    <Compile Include="../BrowserInterop.Server/KitServer.cs" Link="Kit/KitServer.cs" />
     <!-- Snapshots of the capture files of the spec repository (Captures/README.md), read by CaptureReplayTests. -->
     <None Include="Captures/*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

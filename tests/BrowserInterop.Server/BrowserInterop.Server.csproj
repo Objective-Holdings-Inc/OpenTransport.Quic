@@ -11,6 +11,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/OpenTransport.WebTransport/OpenTransport.WebTransport.csproj" />
+    <!-- The certificate of every run is made in memory, for the names the server is reached as. -->
+    <Compile Include="../Common/LoopbackCertificate.cs" Link="Common/LoopbackCertificate.cs" />
     <!-- The page the human opens with file:// (docs/runbooks/browser-interop.md); it sits beside the executable. -->
     <None
       Include="interop.html"

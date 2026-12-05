@@ -133,7 +133,7 @@ internal sealed class SystemNetQuicHarness : IEchoHarness
                 ClientAuthenticationOptions = new SslClientAuthenticationOptions
                 {
                     ApplicationProtocols = [s_alpn],
-                    TargetHost = "localhost",
+                    TargetHost = LoopbackCertificate.LoopbackName,
                     RemoteCertificateValidationCallback = LoopbackCertificate.PinnedTo(
                         LoopbackCertificate.Thumbprint(certificate)
                     ),

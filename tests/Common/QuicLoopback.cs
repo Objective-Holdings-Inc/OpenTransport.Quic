@@ -79,7 +79,7 @@ internal sealed class QuicLoopback : IAsyncDisposable
                 ClientAuthenticationOptions = new SslClientAuthenticationOptions
                 {
                     ApplicationProtocols = [Alpn],
-                    TargetHost = "localhost",
+                    TargetHost = LoopbackCertificate.LoopbackName,
                     RemoteCertificateValidationCallback = LoopbackCertificate.PinnedTo(
                         LoopbackCertificate.Thumbprint(_certificate)
                     ),

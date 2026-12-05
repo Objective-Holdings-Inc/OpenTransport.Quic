@@ -44,7 +44,7 @@ internal sealed class RawHttp3Client : IAsyncDisposable
                 ClientAuthenticationOptions = new SslClientAuthenticationOptions
                 {
                     ApplicationProtocols = [SslApplicationProtocol.Http3],
-                    TargetHost = "localhost",
+                    TargetHost = LoopbackCertificate.LoopbackName,
                     RemoteCertificateValidationCallback = LoopbackCertificate.PinnedTo(
                         pinnedSha256
                     ),
