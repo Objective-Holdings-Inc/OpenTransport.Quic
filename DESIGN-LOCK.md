@@ -1,7 +1,7 @@
 ---
 lockVersion: 3
 date: 2026-11-30
-owner: James Hancock
+owner: the repository owner
 built: false
 ---
 
