@@ -1,6 +1,6 @@
 ---
-lockVersion: 3
-date: 2026-11-30
+lockVersion: 4
+date: 2026-12-06
 owner: the repository owner
 built: false
 ---
@@ -114,3 +114,10 @@ exactly that name.
 - Date: 2026-11-30
 - Owner instruction: "If this becomes a problem, we'll rewrite and make it faster." and "Likely by getting rid of the non-aot stuff." (relayed by the Orchestrator, 2026-11-30)
 - Evidence: none (pre-build)
+
+### C4. Publication bump
+
+- Date: 2026-12-06
+- Owner instruction: owner decision, 2026-12-06: `lockVersion` moves once, at publication, with every change accepted since the last bump (lockVersion 3, 2026-11-30).
+- Change: `lockVersion` 3 to 4. The text of D1 to D9 is unchanged. The one bump covers the owner decisions accepted since lockVersion 3, each recorded in its design note and listed here so that the one bump covers it; none changes a decision D1 to D9. (1) The Section F telemetry exception (owner decision, 2026-12-06, issue #27; `AGENTS.md`, Section F item 6; #38, 2f7c7c1): the library stays on `System.Diagnostics.Metrics` and `EventSource` with no OpenTelemetry SDK package, and a host exports the meters through its own OpenTelemetry setup; it is a recorded deviation from the shared standards and leaves D5 as it is. (2) The accepted defaults of the WebTransport layer (owner decision, 2026-12-06, issues #3 and #4; `AGENTS.md`, "Accepted defaults", and `docs/design/webtransport-lift.md` section 4; first surface #36, 14b87e9, recorded in #38, 2f7c7c1): the per-address handshake cap counts an IPv4 address or the IPv6 /64 and is off by default, `HandshakeTimeout` is 10 s, and the QUIC receive windows taken from the WebTransport options stay the QUIC ones (16 MiB and 64 KiB), revisited with the benchmark (issue #22). (3) Windows ships Microsoft's signed msquic (owner thread, 2026-12-01, changing the decision of 2026-11-30; `docs/design/README.md` "Decisions taken" item 2 and `docs/design/native-build-and-packaging.md` section 2a; d1dfa73): `OpenTransport.Quic.Native` repackages `Microsoft.Native.Quic.MsQuic.Schannel` 2.6.4 unmodified for `win-x64` and `win-arm64`, and the shared-framework copy stays the loader's fallback; it governs which msquic library Windows carries, where D3 governs macOS. (4) The default WebTransport drafts and the one deviation from RFC 9114 section 7.2.4.2 (owner decision, adopted default, 2026-12-02; `docs/design/open-points.md` Q2-Q25 and Q2-Q27; a93705a): the deviation is accepted only for the opt-in lines 15 and 17, and the default `Drafts` of the client and the listener are `Draft13`, `Draft07` and `Draft02`, with `Draft04`, `Draft06`, `Draft15` and `Draft17` opt-in. (5) The key-logging switch name (owner thread decision, 2026-12-01; `docs/design/accepted-differences.md`, "TLS secret logging"; 06e8cc0): the AppContext switch is `OpenTransport.Quic.EnableSslKeyLogging`, off by default in every configuration, so enabling key logging for `SslStream` never enables it for this library. Not covered: commits that are tools, tests, build work or packaging scripts and decide nothing, and work on decisions that are already locked (the lifted HTTP/3 and WebTransport layer, hardening, allocation work, the benchmark harness, the Safari datagram capture plan, the browser interop kit, the package gate, #39).
+- Evidence: none to run: no test pins `lockVersion`, and the guards of D1 to D9 are unchanged. Each cited commit carries its own tests.
