@@ -25,6 +25,13 @@ public sealed class LoopbackIsolationTests
         RegexOptions.CultureInvariant
     );
 
+    // A bind to a literal port in code, written on one line or wrapped by the formatter (issue #34): the listen endpoint of a
+    // listener or the address a socket binds, as an IPEndPoint built or parsed with a port other than 0
+    private static readonly Regex s_literalBind = new(
+        @"(?:ListenEndPoint\s*=\s*|\.Bind\(\s*)(?:new\s+IPEndPoint\s*\([^;]*?,\s*[1-9][0-9]*\s*\)|IPEndPoint\.Parse\(\s*""[^""]*:[1-9][0-9]*"")",
+        RegexOptions.CultureInvariant | RegexOptions.Singleline
+    );
+
     private static readonly Regex s_fixedCertificate = new(
         @"CN=localhost|AddDnsName\(""localhost""\)|\.pfx\b|\.p12\b|\.pem\b",
         RegexOptions.CultureInvariant
@@ -77,6 +84,46 @@ public sealed class LoopbackIsolationTests
     }
 
     [Test]
+    public async Task NoFirstPartyCodeBindsALiteralPort()
+    {
+        // The fixed-port scan reads the library, the tools and the documents; the tests of this repository parse ports in
+        // strings (authorities, arguments) and are read for binds only
+        List<string> offenders = [];
+        foreach (string file in FirstPartyCode())
+        {
+            string text = await File.ReadAllTextAsync(file);
+            foreach (Match match in s_literalBind.Matches(text))
+            {
+                int line = text.AsSpan(0, match.Index).Count('\n') + 1;
+                offenders.Add(
+                    $"{Path.GetRelativePath(Repository.Root, file)}:{line}: {match.Value}"
+                );
+            }
+        }
+
+        await Assert.That(offenders).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("ListenEndPoint = ", "new IPEndPoint(IPAddress.Loopback, 0),", false)]
+    [Arguments("ListenEndPoint = ", "new IPEndPoint(arguments.Bind, arguments.Port),", false)]
+    [Arguments("socket.Bind(", "new IPEndPoint(source, 0));", false)]
+    [Arguments("RemoteEndPoint = ", "new IPEndPoint(IPAddress.Loopback, 1),", false)]
+    [Arguments("ListenEndPoint = ", "new IPEndPoint(IPAddress.Loopback, 5000),", true)]
+    [Arguments("ListenEndPoint = ", "new IPEndPoint(\n    IPAddress.Loopback,\n    5000\n),", true)]
+    [Arguments("socket.Bind(", "new IPEndPoint(IPAddress.Any, 4433));", true)]
+    [Arguments("ListenEndPoint = ", "IPEndPoint.Parse(\"127.0.0.1:5000\"),", true)]
+    public async Task TheBindScanFindsALiteralPortAndNothingElse(
+        string target,
+        string endpoint,
+        bool found
+    )
+    {
+        // The code is put together here, so the source of this test is not an offender of its own scan
+        await Assert.That(s_literalBind.IsMatch(target + endpoint)).IsEqualTo(found);
+    }
+
+    [Test]
     public async Task NoToolOrSourceCarriesAFixedOrCommittedCertificate()
     {
         List<string> offenders = [];
@@ -107,6 +154,18 @@ public sealed class LoopbackIsolationTests
             .Concat(Repository.Files("tests/AotSmoke.WebTransport", ".cs"))
             .Concat(Repository.Files("docs", ".md"))
             .Append(Repository.Path("README.md"));
+
+    // First-party code, the tests of this repository included (not the lifted third-party tests)
+    private static IEnumerable<string> FirstPartyCode() =>
+        FirstPartyFiles()
+            .Where(file => !IsDocument(file))
+            .Concat(
+                Directory
+                    .EnumerateDirectories(Repository.Path("tests"), "OpenTransport.*")
+                    .SelectMany(directory =>
+                        Repository.Files(Path.GetRelativePath(Repository.Root, directory), ".cs")
+                    )
+            );
 
     private static bool IsDocument(string file) =>
         file.EndsWith(".md", StringComparison.Ordinal)

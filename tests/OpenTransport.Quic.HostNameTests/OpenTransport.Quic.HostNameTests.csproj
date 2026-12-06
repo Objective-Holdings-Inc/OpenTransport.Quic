@@ -10,7 +10,7 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="TUnit" Version="1.90.0" />
+    <PackageReference Include="TUnit" />
     <ProjectReference Include="../../src/OpenTransport.Quic/OpenTransport.Quic.csproj" />
   </ItemGroup>
 </Project>

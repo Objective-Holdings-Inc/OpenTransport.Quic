@@ -51,7 +51,7 @@ public sealed class WebTransportClientOptions
     /// <summary>Gets or sets the number of streams the server can have open in the session (accepted or still waiting for <see cref="WebTransportSession.AcceptStreamAsync"/>); a stream beyond it is reset with H3_EXCESSIVE_LOAD. The default is 100. Must be at least 1.</summary>
     public int MaxStreamsPerSession { get; set; } = Http3Limits.DefaultMaxStreamsPerSession;
 
-    /// <summary>Gets or sets the number of bytes the connection can hold for the server at the same time: the buffers of its frames, the queued datagrams and the capsules being assembled. What does not fit is refused: a datagram is dropped, a frame closes the connection with H3_EXCESSIVE_LOAD. The default is 8 MiB; at least 256 KiB. What the QUIC layer holds for a connection (its receive windows) is not counted in it.</summary>
+    /// <summary>Gets or sets the number of bytes the connection can hold for the server at the same time: the buffers of its frames, the queued datagrams and the capsules being assembled. What does not fit is refused: a datagram is dropped, a frame closes the connection with H3_EXCESSIVE_LOAD. The default is 8 MiB; at least 256 KiB. What the QUIC layer holds for a connection (its receive windows, <see cref="ConnectionReceiveWindow"/> and <see cref="StreamReceiveWindow"/>) is not counted in it.</summary>
     public int MaxConnectionMemory { get; set; } = Http3Limits.DefaultMaxConnectionMemory;
 
     /// <summary>Gets or sets the time the server has to open its control stream and send its SETTINGS, from the start of the connection; a server that does not fails <see cref="WebTransportSession.ConnectAsync"/> and the connection is closed with H3_MISSING_SETTINGS. It is also the time the client waits for the stream credit it needs to open its own control stream (H3_STREAM_CREATION_ERROR). The default is 10 seconds; greater than zero and at most one hour.</summary>
@@ -81,6 +81,12 @@ public sealed class WebTransportClientOptions
     /// </summary>
     public IReadOnlyList<WebTransportDraft> Drafts { get; set; } =
         WebTransportDraftProfiles.DefaultDrafts;
+
+    /// <summary>Gets or sets the QUIC receive window of the connection: the number of bytes the peer may send on all streams together that the application has not read yet. Received bytes wait in this window until a stream is read, outside <see cref="MaxConnectionMemory"/>. The default is 16 MiB (16,777,216 bytes); a power of two.</summary>
+    public int ConnectionReceiveWindow { get; set; } = Http3Limits.DefaultConnectionReceiveWindow;
+
+    /// <summary>Gets or sets the QUIC receive window of each stream: the number of bytes the peer may send on one stream that the application has not read yet. A connection holds at most the smaller of <see cref="ConnectionReceiveWindow"/> and the number of streams times this window (at the defaults, with 100 streams of each type and the three streams of HTTP/3: 203 x 64 KiB, about 12.7 MiB). The default is 64 KiB (65,536 bytes); a power of two.</summary>
+    public int StreamReceiveWindow { get; set; } = Http3Limits.DefaultStreamReceiveWindow;
 
     /// <summary>Gets or sets the time source of the deadlines and of the validity check of the certificate hashes. The default is <see cref="TimeProvider.System"/>.</summary>
     public TimeProvider TimeProvider { get; set; } = TimeProvider.System;

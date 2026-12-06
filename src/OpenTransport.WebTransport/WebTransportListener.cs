@@ -17,9 +17,7 @@ namespace OpenTransport.WebTransport;
 /// </remarks>
 public sealed class WebTransportListener : IAsyncDisposable
 {
-    private readonly QuicListener _listener;
-
-    private readonly Func<CancellationToken, ValueTask<QuicConnection>> _accept;
+    private readonly QuicServerConnectionOptions _connectionOptions;
     private readonly Http3Limits _limits;
     private readonly int _maxConnections;
     private readonly int _maxConnectionsPerAddress;
@@ -28,20 +26,28 @@ public sealed class WebTransportListener : IAsyncDisposable
     private readonly int _pendingStreamCapacity;
     private readonly Channel<WebTransportSessionRequest> _requests;
     private readonly CancellationTokenSource _disposeCancellation = new();
+
+    // Guards the counts below; it is taken on msquic threads (the end of a handshake), so nothing under it may call into
+    // msquic or wait for one of its threads: no close or dispose of a connection
     private readonly Lock _lock = new();
     private readonly List<Http3Connection> _connections = [];
+
+    // The QUIC handshakes in progress, from the connection options callback until the accept loop takes the connection or the
+    // handshake ends, and their number per remote address; under _lock (issue #3)
+    private readonly Dictionary<QuicConnection, IPAddress> _handshakes = [];
+    private readonly Dictionary<IPAddress, int> _handshakesPerAddress = [];
+    private QuicListener _listener = null!;
+    private Func<CancellationToken, ValueTask<QuicConnection>> _accept = null!;
     private int _disposed;
 
     // The options are copied here: a change to the options object after ListenAsync has no effect (finding F17)
     private WebTransportListener(
-        QuicListener listener,
         WebTransportListenerOptions options,
         Http3Limits limits,
-        Func<CancellationToken, ValueTask<QuicConnection>> accept
+        QuicServerConnectionOptions connectionOptions
     )
     {
-        _listener = listener;
-        _accept = accept;
+        _connectionOptions = connectionOptions;
         _limits = limits;
         _maxConnections = options.MaxConnections;
         _maxConnectionsPerAddress = options.MaxConnectionsPerAddress;
@@ -56,7 +62,21 @@ public sealed class WebTransportListener : IAsyncDisposable
                 FullMode = BoundedChannelFullMode.Wait,
             }
         );
-        ObserveAcceptLoop(AcceptConnectionsAsync());
+    }
+
+    // The options of the QUIC connections the listener accepts
+    internal QuicServerConnectionOptions ConnectionOptions => _connectionOptions;
+
+    // The QUIC handshakes in progress (issue #3)
+    internal int HandshakesInFlight
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _handshakes.Count;
+            }
+        }
     }
 
     // The bytes the connections of the listener hold for their peers right now (the sum of their budgets)
@@ -109,6 +129,12 @@ public sealed class WebTransportListener : IAsyncDisposable
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxIncomingStreams, 1);
         Http3Connection.ThrowIfInvalidIdleTimeout(options.IdleTimeout);
         Http3Connection.ThrowIfInvalidKeepAliveInterval(options.KeepAliveInterval);
+        Http3Limits.ThrowIfInvalidTimeout(options.HandshakeTimeout, "HandshakeTimeout");
+        Http3Limits.ThrowIfInvalidReceiveWindow(
+            options.ConnectionReceiveWindow,
+            "ConnectionReceiveWindow"
+        );
+        Http3Limits.ThrowIfInvalidReceiveWindow(options.StreamReceiveWindow, "StreamReceiveWindow");
         ArgumentOutOfRangeException.ThrowIfGreaterThan(
             options.MaxIncomingStreams,
             ushort.MaxValue - 3
@@ -143,6 +169,11 @@ public sealed class WebTransportListener : IAsyncDisposable
             ),
             IdleTimeout = options.IdleTimeout,
             KeepAliveInterval = options.KeepAliveInterval,
+            HandshakeTimeout = options.HandshakeTimeout,
+            InitialReceiveWindowSizes = Http3Limits.ReceiveWindowSizes(
+                options.ConnectionReceiveWindow,
+                options.StreamReceiveWindow
+            ),
             DefaultCloseErrorCode = Http3ErrorCode.NoError,
             DefaultStreamErrorCode = Http3ErrorCode.WebTransportSessionGone,
             DatagramMaxReceiveLength = Http3Connection.MaxDatagramReceiveLength,
@@ -153,22 +184,119 @@ public sealed class WebTransportListener : IAsyncDisposable
             },
         };
 
+        // The callback is the listener's from the start: a handshake that arrives before the accept loop runs is counted too
+        var webTransportListener = new WebTransportListener(options, limits, connectionOptions);
         var listenerOptions = new QuicListenerOptions
         {
             ListenEndPoint = options.ListenEndPoint,
             ApplicationProtocols = [SslApplicationProtocol.Http3],
-            ConnectionOptionsCallback = (_, _, _) => ValueTask.FromResult(connectionOptions),
+            ConnectionOptionsCallback = webTransportListener.SelectConnectionOptions,
         };
         var listener = await QuicListener
             .ListenAsync(listenerOptions, cancellationToken)
             .ConfigureAwait(false);
         Func<CancellationToken, ValueTask<QuicConnection>> accept = listener.AcceptConnectionAsync;
-        return new WebTransportListener(
-            listener,
-            options,
-            limits,
-            decorateAccept is null ? accept : decorateAccept(accept)
+        webTransportListener._listener = listener;
+        webTransportListener._accept = decorateAccept is null ? accept : decorateAccept(accept);
+        webTransportListener.ObserveAcceptLoop(webTransportListener.AcceptConnectionsAsync());
+        return webTransportListener;
+    }
+
+    // Called by the QUIC listener for each new connection once its ClientHello has arrived, before the TLS handshake goes on:
+    // each handshake holds one of the 512 places of the QUIC accept backlog until it ends, so a connection the listener would
+    // refuse anyway is refused here, where its place is given back at once (issue #3, finding N5 of round 2). A handshake that
+    // goes on is counted with its address until the accept loop takes the connection, or until the token ends it (the QUIC
+    // listener cancels the token when the handshake fails, times out or the listener stops; it is not cancelled after a
+    // handshake that succeeded).
+    private ValueTask<QuicServerConnectionOptions> SelectConnectionOptions(
+        QuicConnection quic,
+        SslClientHelloInfo clientHello,
+        CancellationToken cancellationToken
+    )
+    {
+        var address = AddressKey(quic.RemoteEndPoint.Address);
+        string? refusal = null;
+        lock (_lock)
+        {
+            if (_connections.Count >= _maxConnections)
+            {
+                refusal = "connections";
+            }
+            else if (
+                _maxConnectionsPerAddress > 0
+                && CountConnectionsOfAddress(address)
+                    + _handshakesPerAddress.GetValueOrDefault(address)
+                    >= _maxConnectionsPerAddress
+            )
+            {
+                refusal = "connections-per-address";
+            }
+            else
+            {
+                _handshakes.Add(quic, address);
+                _handshakesPerAddress[address] =
+                    _handshakesPerAddress.GetValueOrDefault(address) + 1;
+                WebTransportDiagnostics.HandshakeStarted();
+            }
+        }
+
+        if (refusal is not null)
+        {
+            WebTransportDiagnostics.Refused(refusal);
+            return ValueTask.FromException<QuicServerConnectionOptions>(
+                new WebTransportException(
+                    WebTransportError.ConnectionFailed,
+                    $"The listener refused the connection before its handshake ({refusal})."
+                )
+            );
+        }
+
+        // The token can be cancelled on the msquic thread that completes the shutdown of the connection: the registration
+        // only takes the lock and updates the counts, which cannot throw
+        cancellationToken.UnsafeRegister(
+            static (state, _) =>
+            {
+                var (listener, connection) = ((WebTransportListener, QuicConnection))state!;
+                lock (listener._lock)
+                {
+                    listener.EndHandshake(connection);
+                }
+            },
+            (this, quic)
         );
+        return ValueTask.FromResult(_connectionOptions);
+    }
+
+    // Forgets a handshake once, whichever of its ends comes first; the caller holds the lock
+    private void EndHandshake(QuicConnection quic)
+    {
+        if (!_handshakes.Remove(quic, out var address))
+            return;
+
+        var count = _handshakesPerAddress[address] - 1;
+        if (count == 0)
+            _handshakesPerAddress.Remove(address);
+        else
+            _handshakesPerAddress[address] = count;
+
+        WebTransportDiagnostics.HandshakeEnded();
+    }
+
+    // The key one remote host is counted under for MaxConnectionsPerAddress: an IPv4 address (also when mapped into IPv6) is a
+    // host; an IPv6 address counts under its /64 with its scope, because one host commonly owns a whole /64 and could otherwise
+    // fill the QUIC backlog from 512 of its addresses (review of PR #36, security blocker 1)
+    internal static IPAddress AddressKey(IPAddress address)
+    {
+        if (address.IsIPv4MappedToIPv6)
+            return address.MapToIPv4();
+
+        if (address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6)
+            return address;
+
+        Span<byte> bytes = stackalloc byte[16];
+        address.TryWriteBytes(bytes, out _);
+        bytes[8..].Clear();
+        return new IPAddress(bytes, address.ScopeId);
     }
 
     /// <summary>Waits for the next WebTransport CONNECT request.</summary>
@@ -258,29 +386,33 @@ public sealed class WebTransportListener : IAsyncDisposable
     private async Task ServeConnectionAsync(Http3Connection connection)
     {
         string? refusal = null;
+        var listenerDisposed = false;
         lock (_lock)
         {
+            // The handshake ended: from here the connection counts in _connections, or is refused. The limit of its address
+            // was checked when the handshake started, with the handshakes in progress, so it holds here; the limit of the
+            // listener was not, because handshakes in progress do not count in it.
+            EndHandshake(connection.Quic);
             if (_disposed != 0)
             {
-                connection.Observe(connection.DisposeAsync().AsTask());
-                return;
+                listenerDisposed = true;
             }
-
-            if (_connections.Count >= _maxConnections)
+            else if (_connections.Count >= _maxConnections)
             {
                 refusal = "connections";
-            }
-            else if (
-                _maxConnectionsPerAddress > 0
-                && CountConnectionsOfAddress(connection) >= _maxConnectionsPerAddress
-            )
-            {
-                refusal = "connections-per-address";
             }
             else
             {
                 _connections.Add(connection);
             }
+        }
+
+        // Nothing that can reach msquic runs under _lock: the registration of a handshake takes the lock on an msquic thread,
+        // and closing a connection from another thread waits for that thread (review of PR #36, security blocker 2)
+        if (listenerDisposed)
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+            return;
         }
 
         if (refusal is not null)
@@ -323,27 +455,14 @@ public sealed class WebTransportListener : IAsyncDisposable
         }
     }
 
-    // The connections this listener serves that come from the address of this one (an IPv4 address mapped into IPv6 is the same
-    // address); the caller holds the lock
-    private int CountConnectionsOfAddress(Http3Connection connection)
+    // The connections this listener serves that come from this address; the caller holds the lock
+    private int CountConnectionsOfAddress(IPAddress address)
     {
-        var address = connection.Quic.RemoteEndPoint?.Address;
-        if (address is null)
-            return 0;
-
-        address = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
         var count = 0;
         foreach (var other in _connections)
         {
-            var otherAddress = other.Quic.RemoteEndPoint?.Address;
-            if (otherAddress is not null)
-            {
-                otherAddress = otherAddress.IsIPv4MappedToIPv6
-                    ? otherAddress.MapToIPv4()
-                    : otherAddress;
-                if (otherAddress.Equals(address))
-                    count++;
-            }
+            if (AddressKey(other.Quic.RemoteEndPoint.Address).Equals(address))
+                count++;
         }
 
         return count;
@@ -596,6 +715,17 @@ public sealed class WebTransportListener : IAsyncDisposable
         {
             connections = [.. _connections];
             _connections.Clear();
+
+            // The handshakes still counted are over for this listener: one that succeeded and waited in the QUIC accept queue
+            // is never taken now and its token is no longer linked (review of PR #36, N1). Each place is given back once;
+            // a registration that fires later finds nothing to forget.
+            foreach (var _ in _handshakes)
+            {
+                WebTransportDiagnostics.HandshakeEnded();
+            }
+
+            _handshakes.Clear();
+            _handshakesPerAddress.Clear();
         }
 
         foreach (var connection in connections)

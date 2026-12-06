@@ -16,7 +16,7 @@
     <NoWarn>$(NoWarn);CA1515;CA1822;CA2007</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="BenchmarkDotNet" Version="0.15.8" />
+    <PackageReference Include="BenchmarkDotNet" />
     <ProjectReference Include="../../src/OpenTransport.WebTransport/OpenTransport.WebTransport.csproj" />
     <Compile
       Include="../../tests/Common/LoopbackCertificate.cs"

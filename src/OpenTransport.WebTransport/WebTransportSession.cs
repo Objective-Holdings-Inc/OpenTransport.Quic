@@ -33,7 +33,7 @@ public sealed class WebTransportSession : IAsyncDisposable
     // above that is skipped by its length, and so is a capsule of an unknown type.
     private const int MaxCapsuleSize = 2 * 1024;
     private const int MaxInterimResponses = 8;
-    private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(5);
     private static readonly SslApplicationProtocol Http3Protocol = SslApplicationProtocol.Http3;
 
     private readonly Http3Connection _connection;
@@ -187,37 +187,13 @@ public sealed class WebTransportSession : IAsyncDisposable
         // The host of the URL is already in ASCII (punycode) when the URL comes from a URL parser; IPv6 hosts lose their brackets
         var host = uri.Host.Trim('[', ']');
 
-        var quicOptions = new QuicClientConnectionOptions
-        {
-            RemoteEndPoint = new DnsEndPoint(host, uri.Port),
-            DatagramReceiveEnabled = true,
-            DatagramMaxReceiveLength = Http3Connection.MaxDatagramReceiveLength,
-            MaxInboundBidirectionalStreams = options.MaxIncomingStreams,
-
-            // The control stream and the QPACK streams of the server
-            MaxInboundUnidirectionalStreams = Math.Min(
-                ushort.MaxValue,
-                options.MaxIncomingStreams + 3
-            ),
-            IdleTimeout = options.IdleTimeout,
-            KeepAliveInterval = options.KeepAliveInterval,
-            DefaultCloseErrorCode = Http3ErrorCode.NoError,
-            DefaultStreamErrorCode = Http3ErrorCode.WebTransportSessionGone,
-            ClientAuthenticationOptions = new SslClientAuthenticationOptions
-            {
-                ApplicationProtocols = [Http3Protocol],
-                TargetHost = host,
-                RemoteCertificateValidationCallback =
-                    certificateHashes.Length > 0
-                        ? (_, certificate, _, _) =>
-                            IsCertificateHashAllowed(
-                                certificate,
-                                certificateHashes,
-                                limits.TimeProvider.GetUtcNow()
-                            )
-                        : options.RemoteCertificateValidationCallback,
-            },
-        };
+        var quicOptions = CreateQuicOptions(
+            host,
+            uri.Port,
+            options,
+            certificateHashes,
+            limits.TimeProvider
+        );
 
         QuicConnection quic;
         try
@@ -473,6 +449,50 @@ public sealed class WebTransportSession : IAsyncDisposable
 
     // Throws ArgumentException (or a subclass) for an option that cannot work; returns the certificate hashes, copied, and the
     // limits of the connection: the options are not read again after this call (finding F17)
+    // The QUIC options of the client connection, from the options checked by ValidateOptions
+    internal static QuicClientConnectionOptions CreateQuicOptions(
+        string host,
+        int port,
+        WebTransportClientOptions options,
+        byte[][] certificateHashes,
+        TimeProvider timeProvider
+    ) =>
+        new()
+        {
+            RemoteEndPoint = new DnsEndPoint(host, port),
+            DatagramReceiveEnabled = true,
+            DatagramMaxReceiveLength = Http3Connection.MaxDatagramReceiveLength,
+            MaxInboundBidirectionalStreams = options.MaxIncomingStreams,
+
+            // The control stream and the QPACK streams of the server
+            MaxInboundUnidirectionalStreams = Math.Min(
+                ushort.MaxValue,
+                options.MaxIncomingStreams + 3
+            ),
+            IdleTimeout = options.IdleTimeout,
+            KeepAliveInterval = options.KeepAliveInterval,
+            InitialReceiveWindowSizes = Http3Limits.ReceiveWindowSizes(
+                options.ConnectionReceiveWindow,
+                options.StreamReceiveWindow
+            ),
+            DefaultCloseErrorCode = Http3ErrorCode.NoError,
+            DefaultStreamErrorCode = Http3ErrorCode.WebTransportSessionGone,
+            ClientAuthenticationOptions = new SslClientAuthenticationOptions
+            {
+                ApplicationProtocols = [Http3Protocol],
+                TargetHost = host,
+                RemoteCertificateValidationCallback =
+                    certificateHashes.Length > 0
+                        ? (_, certificate, _, _) =>
+                            IsCertificateHashAllowed(
+                                certificate,
+                                certificateHashes,
+                                timeProvider.GetUtcNow()
+                            )
+                        : options.RemoteCertificateValidationCallback,
+            },
+        };
+
     private static (byte[][] CertificateHashes, Http3Limits Limits) ValidateOptions(
         WebTransportClientOptions options
     )
@@ -490,6 +510,11 @@ public sealed class WebTransportSession : IAsyncDisposable
         );
         Http3Connection.ThrowIfInvalidIdleTimeout(options.IdleTimeout);
         Http3Connection.ThrowIfInvalidKeepAliveInterval(options.KeepAliveInterval);
+        Http3Limits.ThrowIfInvalidReceiveWindow(
+            options.ConnectionReceiveWindow,
+            "ConnectionReceiveWindow"
+        );
+        Http3Limits.ThrowIfInvalidReceiveWindow(options.StreamReceiveWindow, "StreamReceiveWindow");
 
         // The server does not open sessions: the session count and the request queue of the limits are not used by a client
         var limits = Http3Limits.Create(

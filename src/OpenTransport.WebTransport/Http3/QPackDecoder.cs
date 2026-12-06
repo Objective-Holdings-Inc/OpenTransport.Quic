@@ -1,6 +1,7 @@
 // Lifted from https://github.com/meziantou/Meziantou.Framework (MIT, Copyright (c) Gérald Barré),
 // commit bfb923350dc1c0cebe1a622b899ac7c6458305a9, path src/Meziantou.Framework.WebTransport/Http3/QPackDecoder.cs.
 // See THIRD-PARTY-NOTICES.md.
+using System.Buffers;
 using System.Text;
 
 namespace OpenTransport.WebTransport.Http3;
@@ -10,6 +11,9 @@ namespace OpenTransport.WebTransport.Http3;
 internal static class QPackDecoder
 {
     private static readonly Encoding StrictLatin1 = Encoding.Latin1;
+
+    // A Huffman-coded string that decodes to at most this many bytes is decoded on the stack
+    private const int MaxStackDecodedLength = 256;
 
     public static List<QPackField> Decode(ReadOnlySpan<byte> fieldSection, int maxFieldSectionSize)
     {
@@ -115,9 +119,27 @@ internal static class QPackDecoder
 
         var bytes = data.Slice(position, (int)length);
         position += (int)length;
-        return isHuffman
-            ? StrictLatin1.GetString(Huffman.Decode(bytes))
-            : StrictLatin1.GetString(bytes);
+        if (!isHuffman)
+            return StrictLatin1.GetString(bytes);
+
+        // The decoded bytes live on the stack or in a pooled array until the string is made; the pooled array is cleared,
+        // because a field can carry a credential
+        var maxLength = Huffman.GetMaxDecodedLength(bytes.Length);
+        byte[]? rented = null;
+        var decoded =
+            maxLength <= MaxStackDecodedLength
+                ? stackalloc byte[MaxStackDecodedLength]
+                : (rented = ArrayPool<byte>.Shared.Rent(maxLength));
+        try
+        {
+            var written = Huffman.Decode(bytes, decoded);
+            return StrictLatin1.GetString(decoded[..written]);
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+        }
     }
 
     // A prefixed integer (RFC 7541, section 5.1)

@@ -51,6 +51,42 @@ public sealed class DraftKitTests
     }
 
     [Test]
+    [Arguments(0x202E, "\\u202e")] // right-to-left override: reverses what follows on the line
+    [Arguments(0x202A, "\\u202a")]
+    [Arguments(0x2066, "\\u2066")] // the isolates
+    [Arguments(0x2069, "\\u2069")]
+    [Arguments(0x200B, "\\u200b")] // zero width space
+    [Arguments(0x200F, "\\u200f")] // right-to-left mark
+    [Arguments(0x061C, "\\u061c")] // Arabic letter mark
+    [Arguments(0xFEFF, "\\ufeff")] // zero width no-break space
+    [Arguments(0x00AD, "\\u00ad")] // soft hyphen, another invisible format character
+    [Arguments(0xE0041, "\\U000e0041")] // a tag character, outside the basic plane
+    public async Task InvisibleAndBidirectionalFormatCharactersAreEscaped(
+        int codePoint,
+        string expected
+    )
+    {
+        // Issue #10: these characters print nothing or reorder the rest of the line, so a peer could make a log line read as
+        // something else. Built from code points: a formatter may rewrite them in the source.
+        string text = "a" + char.ConvertFromUtf32(codePoint) + "b";
+
+        await Assert.That(LogText.Value(text)).IsEqualTo("a" + expected + "b");
+        await Assert.That(LogText.Escape(text)).IsEqualTo("a" + expected + "b");
+    }
+
+    [Test]
+    public async Task ABackslashIsEscapedSoAnEscapeCannotBeForged()
+    {
+        // Issue #10: a peer that sends the four characters \x1b printed exactly like an escaped ESC
+        string forged = "a\\x1bb";
+        string real = "a\u001bb";
+
+        await Assert.That(LogText.Value(forged)).IsEqualTo("a\\\\x1bb");
+        await Assert.That(LogText.Value(real)).IsEqualTo("a\\x1bb");
+        await Assert.That(LogText.Value(forged)).IsNotEqualTo(LogText.Value(real));
+    }
+
+    [Test]
     public async Task AValueIsCutAndNothingIsPrintedForNull()
     {
         string printed = LogText.Value(new string('a', 10_000));

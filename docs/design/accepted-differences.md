@@ -82,3 +82,18 @@ enables it for this library by accident; the opt-in is our switch together with 
 proposals of dotnet/runtime#53533 and #123418. It exists because the peer chooses the length of
 its datagrams and msquic has no receive limit (security review D1, finding m3). The default
 (65535) changes nothing. See [datagram-api.md § 3.2](datagram-api.md#32-receive-semantics).
+
+## The options callback token after a failed handshake
+
+`QuicListener` hands `QuicListenerOptions.ConnectionOptionsCallback` a token linked to the listener's
+disposal, the handshake timeout and the shutdown of the connection. The framework disposes that linked
+source as soon as the handshake code leaves its `try` block, before the failure is handled and the
+connection is disposed, so when the peer ends a handshake (it refuses the certificate, sends a
+transport error) the token is never cancelled. Here the source lives until the outcome is settled, so
+the token is cancelled when a handshake fails, also after the callback returned, and is still never
+cancelled after a handshake that succeeded. A caller can count the handshakes in progress with it: the
+WebTransport listener does, to hold each remote address to its limit while handshakes are in progress
+(issue #3, [webtransport-lift.md § 4.4](webtransport-lift.md#44-issue-3-handshakes-that-never-finish)).
+A registration on the token can now run on the msquic thread that completes the shutdown, as it already
+could for a shutdown during the callback. Pinned by
+`tests/OpenTransport.Quic.Tests/ConnectionOptionsCallbackTokenTests.cs`.

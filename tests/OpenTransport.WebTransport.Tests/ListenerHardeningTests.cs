@@ -425,12 +425,14 @@ public sealed class ListenerHardeningTests
     internal static Task<RawHttp3Client> ConnectAsync(
         LoopbackWebTransport server,
         CancellationToken cancellationToken,
-        int maxInboundUnidirectionalStreams = 16
+        int maxInboundUnidirectionalStreams = 16,
+        int requestStreamReceiveWindow = 64 * 1024
     ) =>
         RawHttp3Client.ConnectAsync(
             server.Listener.LocalEndPoint,
             System.Security.Cryptography.SHA256.HashData(server.Certificate.RawData),
             cancellationToken,
-            maxInboundUnidirectionalStreams
+            maxInboundUnidirectionalStreams,
+            requestStreamReceiveWindow
         );
 }

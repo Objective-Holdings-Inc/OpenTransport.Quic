@@ -59,72 +59,73 @@ internal sealed class KitServer(TextWriter output, TextWriter error)
             s_certificateValidity
         );
 
-        await using WebTransportListener listener = await WebTransportListener.ListenAsync(
-            new WebTransportListenerOptions
-            {
-                ListenEndPoint = new IPEndPoint(arguments.Bind, arguments.Port),
-                ServerCertificate = certificate,
-                Drafts = arguments.Drafts,
-            },
-            stop
-        );
-
-        if (arguments.BindIsExposed)
-        {
-            await error.WriteLineAsync(
-                $"warning: listening on {arguments.Bind}: any host that can reach this port can open sessions. Stop the server when the run is done.",
-                stop
-            );
-        }
-
-        if (
-            arguments.Drafts.Any(draft =>
-                draft is WebTransportDraft.Draft15 or WebTransportDraft.Draft17
-            )
-        )
-        {
-            await error.WriteLineAsync(
-                "warning: Draft15 and Draft17 are opt-in: sends are not held to the limits a peer announces and there is no reset_stream_at (open points Q2-Q20, Q2-Q21).",
-                stop
-            );
-        }
-
-        Uri bound = SessionUri(arguments.ConnectHost, listener.LocalEndPoint.Port);
-        string hash = Convert.ToBase64String(SHA256.HashData(certificate.RawData));
-        await output.WriteLineAsync(
-            $"listening on udp {listener.LocalEndPoint} (drafts: {string.Join(", ", arguments.Drafts)})",
-            stop
-        );
-        await output.WriteLineAsync($"bound: {bound.AbsoluteUri}", stop);
-        await output.WriteLineAsync(
-            $"certificate valid until {certificate.NotAfter.ToUniversalTime():u}",
-            stop
-        );
-        await output.WriteLineAsync($"certificate sha-256 (base64): {hash}", stop);
-        await output.WriteLineAsync(
-            $"certificate sha-256 (hex): {Convert.ToHexString(SHA256.HashData(certificate.RawData))}",
-            stop
-        );
-        await output.WriteLineAsync(stop);
-        await output.WriteLineAsync(
-            "open interop.html (beside this program) with file://, with this query string:",
-            stop
-        );
-        await output.WriteLineAsync(
-            $"  ?url={Uri.EscapeDataString(bound.AbsoluteUri)}&hash={Uri.EscapeDataString(hash)}",
-            stop
-        );
-        await output.WriteLineAsync(stop);
-
+        // The stop (Ctrl+C) can come at any await from the listen on: while starting, printing the start-up lines or accepting
         try
         {
+            await using WebTransportListener listener = await WebTransportListener.ListenAsync(
+                new WebTransportListenerOptions
+                {
+                    ListenEndPoint = new IPEndPoint(arguments.Bind, arguments.Port),
+                    ServerCertificate = certificate,
+                    Drafts = arguments.Drafts,
+                },
+                stop
+            );
+
+            if (arguments.BindIsExposed)
+            {
+                await error.WriteLineAsync(
+                    $"warning: listening on {arguments.Bind}: any host that can reach this port can open sessions. Stop the server when the run is done.",
+                    stop
+                );
+            }
+
+            if (
+                arguments.Drafts.Any(draft =>
+                    draft is WebTransportDraft.Draft15 or WebTransportDraft.Draft17
+                )
+            )
+            {
+                await error.WriteLineAsync(
+                    "warning: Draft15 and Draft17 are opt-in: sends are not held to the limits a peer announces and there is no reset_stream_at (open points Q2-Q20, Q2-Q21).",
+                    stop
+                );
+            }
+
+            Uri bound = SessionUri(arguments.ConnectHost, listener.LocalEndPoint.Port);
+            string hash = Convert.ToBase64String(SHA256.HashData(certificate.RawData));
+            await output.WriteLineAsync(
+                $"listening on udp {listener.LocalEndPoint} (drafts: {string.Join(", ", arguments.Drafts)})",
+                stop
+            );
+            await output.WriteLineAsync($"bound: {bound.AbsoluteUri}", stop);
+            await output.WriteLineAsync(
+                $"certificate valid until {certificate.NotAfter.ToUniversalTime():u}",
+                stop
+            );
+            await output.WriteLineAsync($"certificate sha-256 (base64): {hash}", stop);
+            await output.WriteLineAsync(
+                $"certificate sha-256 (hex): {Convert.ToHexString(SHA256.HashData(certificate.RawData))}",
+                stop
+            );
+            await output.WriteLineAsync(stop);
+            await output.WriteLineAsync(
+                "open interop.html (beside this program) with file://, with this query string:",
+                stop
+            );
+            await output.WriteLineAsync(
+                $"  ?url={Uri.EscapeDataString(bound.AbsoluteUri)}&hash={Uri.EscapeDataString(hash)}",
+                stop
+            );
+            await output.WriteLineAsync(stop);
+
             while (!stop.IsCancellationRequested)
             {
                 WebTransportSessionRequest request = await listener.AcceptAsync(stop);
                 _ = ServeAsync(request, stop);
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
             await output.WriteLineAsync("stopping", CancellationToken.None);
         }

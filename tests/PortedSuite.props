@@ -29,7 +29,7 @@
     <!-- The upstream sources assume dotnet/runtime's implicit usings (the product project adds the same two). -->
     <Using Include="System" />
     <Using Include="System.Net" />
-    <PackageReference Include="xunit.v3.mtp-v2" Version="4.0.3" />
+    <PackageReference Include="xunit.v3.mtp-v2" />
   </ItemGroup>
   <PropertyGroup>
     <PortedTests>$(MSBuildThisFileDirectory)ThirdParty/System.Net.Quic/tests/FunctionalTests/</PortedTests>

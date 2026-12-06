@@ -32,12 +32,14 @@ internal sealed class LoopbackWebTransport : IAsyncDisposable
         Func<
             Func<CancellationToken, ValueTask<QuicConnection>>,
             Func<CancellationToken, ValueTask<QuicConnection>>
-        >? decorateAccept = null
+        >? decorateAccept = null,
+        IPAddress? listenAddress = null
     )
     {
         X509Certificate2 certificate = LoopbackCertificate.Create();
         options ??= new WebTransportListenerOptions();
-        options.ListenEndPoint = new IPEndPoint(IPAddress.Loopback, 0);
+        // The IPv4 loopback address unless a test needs another (IPv6Any serves IPv4 clients too, as mapped addresses)
+        options.ListenEndPoint = new IPEndPoint(listenAddress ?? IPAddress.Loopback, 0);
         options.ServerCertificate = certificate;
         WebTransportListener listener = await WebTransportListener.ListenAsync(
             options,

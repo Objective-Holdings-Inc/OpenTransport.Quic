@@ -29,6 +29,9 @@ public sealed class LimitOptionTests
         TimeSpan.FromHours(2),
     ];
 
+    // The QUIC receive windows are powers of two (issue #4)
+    private static readonly int[] s_invalidWindows = [0, -1, 3, 100_000];
+
     private static IEnumerable<(
         string Name,
         Action<WebTransportListenerOptions> Apply
@@ -43,6 +46,16 @@ public sealed class LimitOptionTests
                 o => o.BufferedStreamTimeout = timeout
             );
             yield return ($"CapsuleReadTimeout {timeout}", o => o.CapsuleReadTimeout = timeout);
+            yield return ($"HandshakeTimeout {timeout}", o => o.HandshakeTimeout = timeout);
+        }
+
+        foreach (int window in s_invalidWindows)
+        {
+            yield return (
+                $"ConnectionReceiveWindow {window}",
+                o => o.ConnectionReceiveWindow = window
+            );
+            yield return ($"StreamReceiveWindow {window}", o => o.StreamReceiveWindow = window);
         }
 
         yield return ("MaxConnections 0", o => o.MaxConnections = 0);
@@ -59,6 +72,15 @@ public sealed class LimitOptionTests
             "MaxPendingRequestsPerConnection 0",
             o => o.MaxPendingRequestsPerConnection = 0
         );
+        foreach (int window in s_invalidWindows)
+        {
+            yield return (
+                $"ConnectionReceiveWindow {window}",
+                o => o.ConnectionReceiveWindow = window
+            );
+            yield return ($"StreamReceiveWindow {window}", o => o.StreamReceiveWindow = window);
+        }
+
         yield return ("MaxStreamsPerSession 0", o => o.MaxStreamsPerSession = 0);
         yield return (
             "ReceivedDatagramQueueMaxBytes 48 (an entry alone is 49)",
@@ -82,6 +104,15 @@ public sealed class LimitOptionTests
                 o => o.BufferedStreamTimeout = timeout
             );
             yield return ($"CapsuleReadTimeout {timeout}", o => o.CapsuleReadTimeout = timeout);
+        }
+
+        foreach (int window in s_invalidWindows)
+        {
+            yield return (
+                $"ConnectionReceiveWindow {window}",
+                o => o.ConnectionReceiveWindow = window
+            );
+            yield return ($"StreamReceiveWindow {window}", o => o.StreamReceiveWindow = window);
         }
 
         yield return ("MaxStreamsPerSession 0", o => o.MaxStreamsPerSession = 0);
@@ -153,11 +184,61 @@ public sealed class LimitOptionTests
         await Assert.That(listener.StreamPrefaceTimeout).IsEqualTo(TimeSpan.FromSeconds(10));
         await Assert.That(listener.BufferedStreamTimeout).IsEqualTo(TimeSpan.FromSeconds(10));
         await Assert.That(listener.CapsuleReadTimeout).IsEqualTo(TimeSpan.FromSeconds(10));
+        await Assert.That(listener.HandshakeTimeout).IsEqualTo(TimeSpan.FromSeconds(10));
+        await Assert.That(listener.ConnectionReceiveWindow).IsEqualTo(16 * 1024 * 1024);
+        await Assert.That(listener.StreamReceiveWindow).IsEqualTo(64 * 1024);
+        WebTransportClientOptions client = new();
+        await Assert.That(client.ConnectionReceiveWindow).IsEqualTo(16 * 1024 * 1024);
+        await Assert.That(client.StreamReceiveWindow).IsEqualTo(64 * 1024);
         await Assert.That(listener.MaxConnections).IsEqualTo(256);
         await Assert.That(listener.MaxSessionsPerConnection).IsEqualTo(100);
         await Assert.That(listener.MaxPendingRequestsPerConnection).IsEqualTo(16);
         await Assert.That(listener.MaxStreamsPerSession).IsEqualTo(100);
         await Assert.That(listener.MaxConnectionMemory).IsEqualTo(8 * 1024 * 1024);
         await Assert.That(listener.TimeProvider).IsEqualTo(TimeProvider.System);
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task TheReceiveWindowsAreTheOnesOfTheQuicConnections(
+        CancellationToken cancellationToken
+    )
+    {
+        // Issue #4: the windows QUIC holds for a peer are set from the options, on both ends, for every stream type
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
+            new WebTransportListenerOptions
+            {
+                ConnectionReceiveWindow = 1024 * 1024,
+                StreamReceiveWindow = 16 * 1024,
+            }
+        );
+        OpenTransport.Quic.QuicReceiveWindowSizes listener = server
+            .Listener
+            .ConnectionOptions
+            .InitialReceiveWindowSizes;
+        await Assert.That(listener.Connection).IsEqualTo(1024 * 1024);
+        await Assert.That(listener.LocallyInitiatedBidirectionalStream).IsEqualTo(16 * 1024);
+        await Assert.That(listener.RemotelyInitiatedBidirectionalStream).IsEqualTo(16 * 1024);
+        await Assert.That(listener.UnidirectionalStream).IsEqualTo(16 * 1024);
+
+        WebTransportClientOptions options = new()
+        {
+            ConnectionReceiveWindow = 2 * 1024 * 1024,
+            StreamReceiveWindow = 32 * 1024,
+        };
+        OpenTransport.Quic.QuicReceiveWindowSizes client = WebTransportSession
+            .CreateQuicOptions("127.0.0.1", 443, options, [], TimeProvider.System)
+            .InitialReceiveWindowSizes;
+        await Assert.That(client.Connection).IsEqualTo(2 * 1024 * 1024);
+        await Assert.That(client.LocallyInitiatedBidirectionalStream).IsEqualTo(32 * 1024);
+        await Assert.That(client.RemotelyInitiatedBidirectionalStream).IsEqualTo(32 * 1024);
+        await Assert.That(client.UnidirectionalStream).IsEqualTo(32 * 1024);
+
+        // A session still works with small windows
+        (WebTransportSession clientSession, WebTransportSession serverSession) =
+            await server.ConnectAsync(cancellationToken);
+        await using WebTransportSession clientScope = clientSession;
+        await using WebTransportSession serverScope = serverSession;
+        await Assert.That(serverSession.SessionId).IsEqualTo(0);
     }
 }

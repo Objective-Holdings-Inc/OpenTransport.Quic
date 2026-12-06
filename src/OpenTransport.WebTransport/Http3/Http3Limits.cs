@@ -1,3 +1,5 @@
+using OpenTransport.Quic;
+
 namespace OpenTransport.WebTransport.Http3;
 
 // The deadlines and caps of one HTTP/3 connection. They are copied from the options when the listener starts or the client
@@ -23,6 +25,7 @@ internal sealed record Http3Limits(
     public static readonly TimeSpan DefaultBufferedStreamTimeout = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan DefaultCapsuleReadTimeout = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan DefaultNoSessionTimeout = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan DefaultHandshakeTimeout = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan MaxTimeout = TimeSpan.FromHours(1);
 
     public const int DefaultMaxConnections = 256;
@@ -43,6 +46,28 @@ internal sealed record Http3Limits(
                 $"The timeout is greater than zero and at most {MaxTimeout}."
             );
     }
+
+    // The receive windows of QUIC: the bytes a peer may send that the application has not read yet, per stream and for the
+    // whole connection (issue #4)
+    public const int DefaultConnectionReceiveWindow = 16 * 1024 * 1024;
+    public const int DefaultStreamReceiveWindow = 64 * 1024;
+
+    // QUIC takes a power of two (QuicReceiveWindowSizes); it is checked here, before anything is bound or sent
+    public static void ThrowIfInvalidReceiveWindow(int window, string name)
+    {
+        if (window <= 0 || (window & (window - 1)) != 0)
+            throw new ArgumentOutOfRangeException(name, window, "The window is a power of two.");
+    }
+
+    // The same window for every stream type: a WebTransport stream can be opened by either peer and be of either type
+    public static QuicReceiveWindowSizes ReceiveWindowSizes(int connection, int stream) =>
+        new()
+        {
+            Connection = connection,
+            LocallyInitiatedBidirectionalStream = stream,
+            RemotelyInitiatedBidirectionalStream = stream,
+            UnidirectionalStream = stream,
+        };
 
     // Validates the values the listener and the client options share, and returns them as the limits of a connection
     public static Http3Limits Create(

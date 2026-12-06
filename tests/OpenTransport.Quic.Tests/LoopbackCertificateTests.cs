@@ -142,6 +142,56 @@ public sealed class LoopbackCertificateTests
     }
 
     [Test]
+    public async Task TheCertificateIsAServerCertificateAndNotACertificateAuthority()
+    {
+        // Issue #34: only the names were asserted; the extensions are what a TLS stack checks before the names
+        using X509Certificate2 certificate = LoopbackCertificate.Create();
+
+        X509BasicConstraintsExtension constraints = certificate
+            .Extensions.OfType<X509BasicConstraintsExtension>()
+            .Single();
+        await Assert.That(constraints.CertificateAuthority).IsFalse();
+        await Assert.That(constraints.Critical).IsTrue();
+
+        X509KeyUsageExtension usage = certificate
+            .Extensions.OfType<X509KeyUsageExtension>()
+            .Single();
+        await Assert.That(usage.KeyUsages).IsEqualTo(X509KeyUsageFlags.DigitalSignature);
+        await Assert.That(usage.Critical).IsTrue();
+
+        X509EnhancedKeyUsageExtension extended = certificate
+            .Extensions.OfType<X509EnhancedKeyUsageExtension>()
+            .Single();
+        await Assert
+            .That(extended.EnhancedKeyUsages.Cast<Oid>().Select(oid => oid.Value!).ToArray())
+            .IsEquivalentTo(["1.3.6.1.5.5.7.3.1"]); // id-kp-serverAuth
+        await Assert.That(extended.Critical).IsTrue();
+    }
+
+    [Test]
+    public async Task EveryCertificateHasItsOwnRandomSerialNumber()
+    {
+        // RFC 5280 section 4.1.2.2: positive, at most 20 bytes; two runs never share one (CertificateRequest draws 8 random bytes)
+        byte[][] serials = Enumerable
+            .Range(0, 16)
+            .Select(_ =>
+            {
+                using X509Certificate2 certificate = LoopbackCertificate.Create();
+                return certificate.SerialNumberBytes.ToArray();
+            })
+            .ToArray();
+
+        await Assert
+            .That(serials.Select(Convert.ToHexString).Distinct().Count())
+            .IsEqualTo(serials.Length);
+        foreach (byte[] serial in serials)
+        {
+            await Assert.That(serial.Length).IsGreaterThanOrEqualTo(8);
+            await Assert.That(serial.Length).IsLessThanOrEqualTo(20);
+        }
+    }
+
+    [Test]
     public async Task NoNamesAndNoValidityAreRefused()
     {
         await Assert

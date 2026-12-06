@@ -84,6 +84,58 @@ public sealed class RequestValidationTests
 
     [Test]
     [Timeout(TimeoutMs)]
+    [Arguments("a\u0001b")] // SOH
+    [Arguments("a\u001bb")] // ESC: a terminal escape in a logged header
+    [Arguments("a\u007fb")] // DEL
+    [Arguments("a\u000bb")] // vertical tab
+    public async Task AControlCharacterInAFieldValueMakesTheRequestMalformed(
+        string value,
+        CancellationToken cancellationToken
+    )
+    {
+        // Review finding N6 (RFC 9110 section 5.5: a field value is visible characters, spaces and tabs): NUL, CR and LF were
+        // refused, every other control character reached the application
+        List<QPackField> fields = Fields("localhost", "/");
+        fields.Add(new QPackField("origin", value));
+        await AssertMalformedAsync(fields, cancellationToken);
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task ATabInsideAFieldValueIsAccepted(CancellationToken cancellationToken)
+    {
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync();
+        await using RawHttp3Client raw = await ListenerHardeningTests.ConnectAsync(
+            server,
+            cancellationToken
+        );
+        await raw.SendSettingsAsync(ListenerHardeningTests.s_settings, cancellationToken);
+        List<QPackField> fields = Fields("localhost", "/");
+        fields.Add(new QPackField("x-note", "a\tb"));
+        _ = await raw.SendRequestAsync(fields, cancellationToken);
+
+        WebTransportSessionRequest request = await server
+            .Listener.AcceptAsync(cancellationToken)
+            .AsTask()
+            .WaitAsync(s_refusal, cancellationToken);
+        await Assert
+            .That(request.Headers.Single(header => header.Key == "x-note").Value)
+            .IsEqualTo("a\tb");
+        await request.RejectAsync(404, cancellationToken: cancellationToken);
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    [Arguments("local%00host")]
+    [Arguments("local%1fhost")]
+    [Arguments("local%7Fhost")]
+    public async Task APercentEncodedControlByteInTheHostMakesTheRequestMalformed(
+        string authority,
+        CancellationToken cancellationToken
+    ) => await AssertMalformedAsync(Fields(authority, "/"), cancellationToken);
+
+    [Test]
+    [Timeout(TimeoutMs)]
     [Arguments("host", "other.example")] // does not match :authority
     [Arguments("origin", "https://b.example")] // repeated
     [Arguments("wt-available-protocols", "\"b\"")] // repeated
@@ -115,6 +167,7 @@ public sealed class RequestValidationTests
     [Arguments("[2001:db8::1]")]
     [Arguments("example.com:443")]
     [Arguments("xn--bcher-kva.example")]
+    [Arguments("a%2Db.example")] // a percent-encoded byte that is not a control character
     public async Task AnAuthorityThatIsAHostAndAPortIsAccepted(
         string authority,
         CancellationToken cancellationToken

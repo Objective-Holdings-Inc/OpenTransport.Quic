@@ -81,11 +81,25 @@ public sealed class CapTests
         await Assert.That(Encoding.ASCII.GetString(buffer)).IsEqualTo("served");
     }
 
-    [Test]
-    [Timeout(TimeoutMs)]
-    public async Task ConnectionsBeyondTheLimitAreClosedWithExcessiveLoad(
+    // A client whose handshake the listener refused when its ClientHello arrived sees the TLS alert user_canceled: null
+    private static async Task<RawHttp3Client?> ConnectUnlessRefusedAsync(
+        LoopbackWebTransport server,
         CancellationToken cancellationToken
     )
+    {
+        try
+        {
+            return await ListenerHardeningTests.ConnectAsync(server, cancellationToken);
+        }
+        catch (System.Security.Authentication.AuthenticationException)
+        {
+            return null;
+        }
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task ConnectionsBeyondTheLimitAreRefused(CancellationToken cancellationToken)
     {
         await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
             new WebTransportListenerOptions { MaxConnections = 3 }
@@ -96,17 +110,23 @@ public sealed class CapTests
         await using WebTransportSession goodClient = client;
         await using WebTransportSession goodServer = serverSession;
 
-        // Five more connections for the two places that are left: three are closed
+        // Five more connections for the two places that are left: three are refused. A connection whose ClientHello finds the
+        // limit reached is refused before its handshake (the client sees the TLS alert user_canceled, issue #3); one whose
+        // handshake was in progress when the last place was taken is closed with H3_EXCESSIVE_LOAD when it ends.
         List<RawHttp3Client> abusers = [];
         try
         {
+            int refusedBeforeTheHandshake = 0;
             List<Task<QuicException>> closes = [];
             for (int i = 0; i < 5; i++)
             {
-                RawHttp3Client abuser = await ListenerHardeningTests.ConnectAsync(
-                    server,
-                    cancellationToken
-                );
+                RawHttp3Client? abuser = await ConnectUnlessRefusedAsync(server, cancellationToken);
+                if (abuser is null)
+                {
+                    refusedBeforeTheHandshake++;
+                    continue;
+                }
+
                 abusers.Add(abuser);
                 try
                 {
@@ -124,7 +144,7 @@ public sealed class CapTests
             }
 
             List<Task<QuicException>> pending = [.. closes];
-            for (int closed = 0; closed < 3; closed++)
+            for (int closed = 0; closed < 3 - refusedBeforeTheHandshake; closed++)
             {
                 Task<QuicException> done = await Task.WhenAny(pending)
                     .WaitAsync(s_refusal, cancellationToken);
@@ -134,6 +154,7 @@ public sealed class CapTests
                     .IsEqualTo(Http3ErrorCode.ExcessiveLoad);
             }
 
+            await Assert.That(pending.Count).IsEqualTo(2);
             await Assert.That(pending.Count(task => task.IsCompleted)).IsEqualTo(0);
             await AssertServedAsync(goodClient, goodServer, cancellationToken);
         }
@@ -354,18 +375,15 @@ public sealed class CapTests
             cancellationToken
         );
         await raw.SendSettingsAsync(ListenerHardeningTests.s_settings, cancellationToken);
+        List<QPackField> fields =
+        [
+            .. ListenerHardeningTests.ConnectFields(),
+            new QPackField("x-padding", new string('a', 40_000)),
+        ];
         List<QuicStream> requests = [];
         for (int i = 0; i < 2; i++)
         {
-            requests.Add(
-                await raw.SendRequestAsync(
-                    [
-                        .. ListenerHardeningTests.ConnectFields(),
-                        new QPackField("x-padding", new string('a', 40_000)),
-                    ],
-                    cancellationToken
-                )
-            );
+            requests.Add(await raw.SendRequestAsync(fields, cancellationToken));
         }
 
         (List<string> statuses, List<QuicStream> unanswered) = await ReadRefusalsAsync(
@@ -376,9 +394,12 @@ public sealed class CapTests
         await Assert.That(statuses.Single()).IsEqualTo("503");
         await Assert.That(unanswered.Count).IsEqualTo(1);
 
-        // The fields of the waiting request are in the budget: a request that waits is memory the peer pinned. When the
-        // application takes it, its fields go back (what stays is the buffers of its CONNECT stream).
-        await Assert.That(server.Listener.InFlightBytes).IsGreaterThanOrEqualTo(40_000);
+        // The fields of the waiting request are in the budget, in bytes: a request that waits is memory the peer pinned (issue
+        // #6: a bound of 40,000 passed when the characters were counted instead, round 2 finding B1c). When the application
+        // takes it, its fields go back (what stays is the buffers of its CONNECT stream).
+        long held = Http3Connection.HeldSize(fields);
+        await Assert.That(held).IsGreaterThanOrEqualTo(2 * 40_000);
+        await Assert.That(server.Listener.InFlightBytes).IsGreaterThanOrEqualTo(held);
         WebTransportSessionRequest waiting = await AcceptRequestAsync(server, cancellationToken);
         // The refused request gives its reader back a moment after its answer
         await ClaimedLengthTests.WaitUntilAsync(

@@ -399,7 +399,7 @@ public sealed class ParserFuzzTests
             corpus,
             input =>
             {
-                Huffman.Decode(input);
+                Http3ProtocolTests.HuffmanDecode(input);
                 return Task.FromResult(true);
             },
             SyncLimit

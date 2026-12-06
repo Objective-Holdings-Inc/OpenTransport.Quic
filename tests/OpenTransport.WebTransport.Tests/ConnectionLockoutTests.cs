@@ -134,10 +134,12 @@ public sealed class ConnectionLockoutTests
 
     [Test]
     [Timeout(TimeoutMs)]
-    public async Task ConnectionsBeyondTheLimitOfOneAddressAreClosedWithExcessiveLoad(
+    public async Task AConnectionBeyondTheLimitOfOneAddressIsRefusedBeforeItsHandshake(
         CancellationToken cancellationToken
     )
     {
+        // The handshakes in progress count with the connections of their address (issue #3), so the third connection of the
+        // address is refused when its ClientHello arrives, whether the first two are still in their handshake or served
         await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
             new WebTransportListenerOptions { MaxConnectionsPerAddress = 2 }
         );
@@ -145,35 +147,25 @@ public sealed class ConnectionLockoutTests
         try
         {
             List<Task<QuicException>> closes = [];
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < 2; i++)
             {
                 RawHttp3Client raw = await ListenerHardeningTests.ConnectAsync(
                     server,
                     cancellationToken
                 );
                 raws.Add(raw);
-                try
-                {
-                    await raw.SendSettingsAsync(
-                        ListenerHardeningTests.s_settings,
-                        cancellationToken
-                    );
-                }
-                catch (QuicException exception)
-                    when (exception.QuicError is QuicError.ConnectionAborted)
-                {
-                    // Closed before it could send: the refusal under test
-                }
-
+                await raw.SendSettingsAsync(ListenerHardeningTests.s_settings, cancellationToken);
                 closes.Add(raw.WaitForCloseAsync(cancellationToken).Observed());
             }
 
-            Task<QuicException> first = await Task.WhenAny(closes)
-                .WaitAsync(s_refusal, cancellationToken);
             await Assert
-                .That((await first).ApplicationErrorCode)
-                .IsEqualTo(Http3ErrorCode.ExcessiveLoad);
-            await Assert.That(closes.Count(task => task.IsCompleted)).IsEqualTo(1);
+                .That(async () =>
+                    await ListenerHardeningTests
+                        .ConnectAsync(server, cancellationToken)
+                        .WaitAsync(s_refusal, cancellationToken)
+                )
+                .Throws<System.Security.Authentication.AuthenticationException>();
+            await Assert.That(closes.Count(task => task.IsCompleted)).IsEqualTo(0);
         }
         finally
         {

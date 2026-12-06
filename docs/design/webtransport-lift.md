@@ -205,8 +205,9 @@ whole WebTransport suite passes with TUnit's `--fail-on-unobserved-task-exceptio
 - The library never sends GOAWAY: it has no graceful shutdown call (open point Q2-Q10). What it receives is checked on both sides
   (N4).
 - The option classes are still mutable (open point Q2-Q5).
-- `CloseTimeout` (5 s) is not an option and its test is not possible without a QUIC peer that withholds the acknowledgement of a
-  FIN; it runs on the `TimeProvider` of the options.
+- `CloseTimeout` (5 s) is not an option; it runs on the `TimeProvider` of the options. Its test (issue #6,
+  `DeadlineTests.ACloseThePeerCannotReceiveEndsAfterTheCloseTimeout`) holds the acknowledgement of the FIN back with a client whose
+  request stream allows 128 bytes and which reads nothing more, so a CLOSE capsule with a reason of 1,024 bytes cannot arrive.
 
 ### 4.3 Q2-1 round 2: the Opus review of `7c88099`
 
@@ -222,8 +223,8 @@ The ledger is `reviews/q2-1-opus.md` of the coordination board. Each fixed item 
 | N2 | `ReadConnectStreamAsync` | the deadline of a pending capsule was replaced, and left armed, by the one of a split frame header | the header reuses it | fixed (`DeadlineTests`) |
 | N3 | `ServeConnectionAsync`, `AcceptStreamsAsync` | the place of a connection and `Closed` were not released on every path | `finally` in both | fixed (no peer input reaches it; not tested) |
 | N4 | `HandleInboundStreamAsync` | the token and the deadline were taken outside the `try` | inside it | fixed (not tested: it needs a stream accepted during the dispose) |
-| N5 | listener | `MaxConnections` is enforced after the TLS handshake | refuse in the connection options callback | deferred to an issue |
-| N6 | `Http3FieldValidation` | control characters other than NUL, CR and LF reach the application; `%00` in a host name | refuse them | deferred to an issue |
+| N5 | listener | `MaxConnections` is enforced after the TLS handshake | refuse in the connection options callback | fixed with issue #3 (`HandshakeAdmissionTests`), section 4.4 |
+| N6 | `Http3FieldValidation` | control characters other than NUL, CR and LF reach the application; `%00` in a host name | refuse them: a field value holds no control character but the tab (RFC 9110 section 5.5), a host no percent-encoded control byte; on requests, responses and the fields an application adds | fixed with issue #6 (`RequestValidationTests`) |
 | B3 | `AcceptConnectionsAsync` (round 2 verification) | the pause after 16 failed handshakes in a row let failures hold the places of the QUIC backlog: 100 failures delayed a good client by 8 s, 300 refused it | the pause and its constants are deleted | fixed (`AcceptLoopTests.AFloodOfFailedHandshakesDoesNotDelayTheNextGoodClient`, 300 handshakes on the wire) |
 | NB1, NB3 | `OnNoSessionTimeout`, `ReceivedDatagramQueueMaxBytes` | a request that arrives while the no-session decision is taken is closed with H3_NO_ERROR; a limit of 48 or less queues nothing | the decision is taken under the lock a request reserves under (503 after it); the limit must be at least 49 | fixed (`LimitOptionTests`) |
 | N7, N9 | this document | the F8 row, the budget claim | corrected above | fixed |
@@ -241,13 +242,45 @@ The ledger is `reviews/q2-1-opus.md` of the coordination board. Each fixed item 
 | QPACK stream read buffers | 2 x 256 bytes | no |
 | idle session state | 100 x about 4 KiB = 0.4 MiB | no |
 | the decoding of a HEADERS frame, before it is charged | transient, up to about 130 KiB for each decode in progress, and decodes run in parallel on the thread pool (up to 100 streams, bounded by the threads) | no |
-| msquic receive windows, outside this layer | (100 + 103 streams) x 64 KiB, about 12.7 MiB | no |
+| QUIC receive windows (`ConnectionReceiveWindow`, `StreamReceiveWindow`) | the smaller of the connection window (16 MiB) and (100 + 103 streams) x the stream window (64 KiB): about 12.7 MiB | no (msquic holds them) |
 | **Realistic ceiling** | **about 21 MiB** (8 counted and 13 of QUIC) | |
 
 Per listener: 256 connections x about 21 MiB is about 5.4 GiB at the very worst (2 GiB of it counted), the queue of requests is at
-most 128 x about 130 KiB = 17 MiB, and the handshakes in flight are at most 512 (`ListenBacklog`) for 10 s each. Size a deployment
+most 128 x about 130 KiB = 17 MiB, and the handshakes in flight are at most 512 (`ListenBacklog`) for `HandshakeTimeout` (10 s) each. Size a deployment
 by multiplying `MaxConnections` by the ceiling of one connection, and lower `MaxConnections` or `MaxConnectionMemory` on a small host.
-The windows of QUIC are an option of the QUIC layer, not of this one (open point Q2-Q15).
+The windows of QUIC are set from `ConnectionReceiveWindow` and `StreamReceiveWindow` on both ends (issue #4, open point Q2-Q15): a
+listener that serves small messages can lower the ceiling of a connection to its budget plus the connection window.
+
+### 4.4 Issue #3: handshakes that never finish
+
+Every QUIC handshake the listener has started holds one of the 512 places of the QUIC accept backlog (`ListenBacklog`, the
+lifted `QuicListener` default, not an option of this layer) from the ClientHello until it ends; a ClientHello that finds no place
+is refused by the QUIC listener and its client waits for its own handshake timeout. A peer that sends its ClientHello and then
+nothing holds its place for the whole handshake timeout, so 512 such handshakes in 10 s (about 51 a second) lock every other
+client out. msquic's own defence, a Retry packet once the handshakes use more than its memory limit (`RetryMemoryLimit`, about
+0.1 % of the host's memory; on the test host it started after about 33 handshakes), stops only peers that do not own their
+address: a host that answers the Retry with its token is held like any other.
+
+| Lever | What it does | Bound |
+| --- | --- | --- |
+| `MaxConnectionsPerAddress` | counts the handshakes in progress with the connections of their host (an IPv4 address, or the /64 of an IPv6 address: one host commonly owns a whole /64, review of PR #36; the prefix length is an owner question); a ClientHello beyond the limit is refused in the connection options callback, so its place is given back at once (the peer sees the TLS alert user_canceled) | one address holds at most this many places; off by default (0), because clients share addresses |
+| `MaxConnections` | a ClientHello that finds the limit reached is refused in the callback (finding N5); handshakes in progress do not count in it | a full listener does not pay for TLS handshakes it would refuse |
+| `HandshakeTimeout` | the time a handshake may take from the ClientHello (system clock); the QUIC listener ends it then and its place is given back | a silent handshake holds a place at most this long; 10 s by default |
+| `opentransport.webtransport.handshakes` | an observable up-down counter of the handshakes in progress (all listeners of the process): the places of the backlog they hold, for a host to scrape; observable because a handshake can end on the msquic thread, where no listener callback may run | |
+| `opentransport.webtransport.refusals` | the refusals in the callback, with the reasons `connections` and `connections-per-address` | |
+
+What is not bounded: a flood from many addresses, each under its limit, still holds up to 512 places for up to
+`HandshakeTimeout` each. With the defaults (no per-address limit) one host can still lock the listener out. Choosing a default
+for `MaxConnectionsPerAddress` or a separate limit for handshakes per address, and whether the QUIC listener should keep the
+handshakes in progress out of the accept backlog, are owner decisions (asked on issue #3).
+
+The tests drive the flood on the wire: `SilentInitialPeer` records the ClientHello of a real client once, then sends it in
+Initial packets of its own (RFC 9001 section 5) from one socket per handshake, answers msquic's Retry with its token, resends
+after a probe timeout until the server answers, and then stays silent. `HandshakeAdmissionTests` sends 600 such handshakes from
+127.0.0.2 and connects a good client from 127.0.0.1: before the fix the client is not served within 10 s (all 600 reached the
+listener), after it the flood holds 4 places (`MaxConnectionsPerAddress` 4) and the client is served at once. The same class
+checks that `HandshakeTimeout` ends a silent handshake, that a handshake the client refuses is forgotten (the QUIC listener now
+cancels the callback's token when a handshake fails: [accepted-differences.md](accepted-differences.md)), and N5.
 
 ## 5. Replay of the captured clients, and the draft matrix (Q2-2)
 

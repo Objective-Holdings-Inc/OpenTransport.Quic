@@ -29,6 +29,8 @@ public sealed class SurfaceParityTests
         "System.Runtime.CompilerServices.NullableContextAttribute",
         "System.Runtime.CompilerServices.CompilerGeneratedAttribute",
         "System.Runtime.CompilerServices.AsyncStateMachineAttribute",
+        // How an async method builds its task (the pooled builder of ReceiveDatagramAsync, issue #13): not callable surface
+        "System.Runtime.CompilerServices.AsyncMethodBuilderAttribute",
         "System.Runtime.CompilerServices.AsyncIteratorStateMachineAttribute",
         "System.Runtime.CompilerServices.IteratorStateMachineAttribute",
         "System.Runtime.CompilerServices.IsReadOnlyAttribute",

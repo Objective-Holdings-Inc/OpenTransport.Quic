@@ -74,8 +74,14 @@ public sealed class Http3ProtocolTests
         Huffman.Encode(Encoding.ASCII.GetBytes(value), encoded);
         await Assert.That(Convert.ToHexStringLower([.. encoded])).IsEqualTo(hex);
         await Assert
-            .That(Encoding.ASCII.GetString(Huffman.Decode(Convert.FromHexString(hex))))
+            .That(Encoding.ASCII.GetString(HuffmanDecode(Convert.FromHexString(hex))))
             .IsEqualTo(value);
+    }
+
+    internal static byte[] HuffmanDecode(byte[] encoded)
+    {
+        byte[] decoded = new byte[Huffman.GetMaxDecodedLength(encoded.Length)];
+        return decoded[..Huffman.Decode(encoded, decoded)];
     }
 
     [Test]
@@ -85,7 +91,7 @@ public sealed class Http3ProtocolTests
         List<byte> encoded = [];
         Huffman.Encode(value, encoded);
         await Assert.That(encoded).Count().IsEqualTo(Huffman.GetEncodedLength(value));
-        await Assert.That(Huffman.Decode([.. encoded])).IsEquivalentTo(value);
+        await Assert.That(HuffmanDecode([.. encoded])).IsEquivalentTo(value);
     }
 
     [Test]
@@ -95,7 +101,7 @@ public sealed class Http3ProtocolTests
     public async Task HuffmanInvalid(string hex)
     {
         await Assert
-            .That(() => Huffman.Decode(Convert.FromHexString(hex)))
+            .That(() => HuffmanDecode(Convert.FromHexString(hex)))
             .Throws<Http3ProtocolException>();
     }
 

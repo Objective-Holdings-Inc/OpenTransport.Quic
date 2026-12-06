@@ -1,6 +1,7 @@
 // Lifted from https://github.com/meziantou/Meziantou.Framework (MIT, Copyright (c) Gérald Barré),
 // commit bfb923350dc1c0cebe1a622b899ac7c6458305a9, path src/Meziantou.Framework.WebTransport/WebTransportStream.cs.
 // See THIRD-PARTY-NOTICES.md.
+using System.Runtime.CompilerServices;
 using OpenTransport.Quic;
 using OpenTransport.WebTransport.Http3;
 
@@ -89,6 +90,8 @@ public sealed class WebTransportStream : Stream
         "RS0027:API with optional parameter(s) should have the most parameters amongst its public overloads",
         Justification = "The override mirrors System.IO.Stream, whose overload set fixes the optional parameters."
     )]
+    // The wrapper maps the exception of a failed read; its state machine is pooled, not allocated per read (issue #14)
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     public override async ValueTask<int> ReadAsync(
         Memory<byte> buffer,
         CancellationToken cancellationToken = default
@@ -123,6 +126,7 @@ public sealed class WebTransportStream : Stream
         "RS0026:Do not add multiple public overloads with optional parameters",
         Justification = "The overload adds completeWrites to the System.IO.Stream override of the same name."
     )]
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
     public async ValueTask WriteAsync(
         ReadOnlyMemory<byte> buffer,
         bool completeWrites,

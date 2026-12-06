@@ -78,9 +78,14 @@ internal static partial class Huffman
         }
     }
 
-    public static byte[] Decode(ReadOnlySpan<byte> encoded)
+    // The longest decoding of this many bytes: the shortest code has 5 bits
+    public static int GetMaxDecodedLength(int encodedLength) => encodedLength * 8 / 5;
+
+    // Decodes into the destination, which holds at least GetMaxDecodedLength bytes, and returns the number written; nothing is
+    // allocated (issue #16: a list, an array and the string were three allocations per string)
+    public static int Decode(ReadOnlySpan<byte> encoded, Span<byte> destination)
     {
-        var result = new List<byte>(encoded.Length * 8 / 5);
+        var written = 0;
         var node = 0;
         var depth = 0;
         var paddingIsOnes = true;
@@ -105,7 +110,7 @@ internal static partial class Huffman
                             "The Huffman-encoded string contains EOS."
                         );
 
-                    result.Add((byte)symbol);
+                    destination[written++] = (byte)symbol;
                     node = 0;
                     depth = 0;
                     paddingIsOnes = true;
@@ -126,6 +131,6 @@ internal static partial class Huffman
                 "Invalid Huffman padding."
             );
 
-        return [.. result];
+        return written;
     }
 }

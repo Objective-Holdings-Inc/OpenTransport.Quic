@@ -17,6 +17,12 @@ reflection or `UnsafeAccessor` into runtime internals; copies of third-party cod
 licence header and an entry in `THIRD-PARTY-NOTICES.md`; special cases for tests in product code;
 killing processes you did not start.
 
+## Karpathy guidelines (binding)
+
+YOU MUST follow the Karpathy guidelines: think before coding (state assumptions, ask when unsure), simplicity first
+(the least code that solves the problem), surgical changes (touch only what the task needs) and goal-driven execution
+(define the check that proves the work, then loop until it passes). They are not negotiable.
+
 ## What this repository is
 
 A library whose public API is identical to `System.Net.Quic` (same type names, shape and
@@ -53,6 +59,27 @@ we convert by changing a namespace, and a contribution to dotnet/runtime stays e
 10. **No secrets** in the repository, ever. Registry keys live in repository secrets that the
     owner adds; agents never create registry accounts or keys.
 11. **Native AOT.** Every library project is AOT and trim compatible (`IsAotCompatible` is on for `src/`, warnings are errors). No reflection-only path: use source generators; native calls use source-generated `LibraryImport` or function pointers; generics used across the public API are AOT-safe. `tests/AotSmoke` is published with `PublishAot` and run in CI. Libraries expose extension-method setup so they can be built into other projects.
+
+## Section F exceptions (recorded deviations from the organisation's shared standards)
+
+The organisation's shared standards (one `.editorconfig`, `Directory.Build.props`, central package management, TUnit,
+CSharpier, OpenTelemetry) apply here except for these recorded deviations:
+
+1. **`.editorconfig`** is a copy of dotnet/runtime v11.0.0 (Decision 6 in `docs/design/README.md`), not the shared file,
+   because this library follows dotnet/runtime's style (design lock D5).
+2. **Naming** follows dotnet/runtime (D5): PascalCase constants, `s_` static fields, `_camelCase` instance fields; and
+   locals follow the runtime `.editorconfig` (`var` only where the type is apparent), not "`var` for all locals" or
+   SCREAMING_SNAKE constants. The skill `ot-csharp-coding-standards` is the shared C# standard with these overrides.
+3. **The ported dotnet/runtime functional suite** runs on `xunit.v3.mtp-v2` (`tests/PortedSuite.props`): the upstream
+   tests are lifted unchanged (D1, D9). First-party tests use TUnit.
+4. **TUnit 1.90.0**, newer than the shared pin (1.76.45): the first-party suites are written and run against it;
+   `Directory.Packages.props` is the one place of every package version.
+5. **`ImplicitUsings` is off** at the root (the lifted runtime sources declare their usings; WebTransport turns it on for
+   its lifted sources), and the app-level settings of the shared props (`InvariantGlobalization`, `TieredPGO`) are not
+   set: these are libraries, and the host decides.
+6. **Telemetry** is `System.Diagnostics.Metrics` meters and `EventSource` only, with no OpenTelemetry SDK reference: a
+   library emits, the host exports (OpenTelemetry, `dotnet-counters` or a `MeterListener` read the meters as they are).
+   Recorded for issue #27; owner sign-off pending.
 
 ## Git identity (before the first commit in any new clone)
 

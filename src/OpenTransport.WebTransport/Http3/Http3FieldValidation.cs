@@ -2,8 +2,10 @@ namespace OpenTransport.WebTransport.Http3;
 
 // The rules for HTTP/3 field names and values that the QPACK decoder does not check (RFC 9114 sections 4.2 and 10.3): a
 // message that breaks them is malformed, and a sender must not produce one. Names are lowercase tokens (a pseudo-header
-// name is a colon followed by one), values hold no NUL, CR or LF and do not start or end with whitespace, and a field
-// section carries no connection-specific field.
+// name is a colon followed by one), values hold no control character but the tab (RFC 9110 section 5.5: visible
+// characters, spaces and tabs; RFC 9114 names NUL, CR and LF, review finding N6 refuses the others too, so an escape
+// sequence never reaches a log of the application) and do not start or end with whitespace, and a field section carries
+// no connection-specific field.
 internal static class Http3FieldValidation
 {
     // The fields of HTTP/1.1 that are about the connection, not the message: HTTP/3 has no use for them
@@ -48,7 +50,7 @@ internal static class Http3FieldValidation
         foreach (char c in value)
         {
             // QPACK strings are bytes: a character above U+00FF cannot be sent (and Latin-1 would change it)
-            if (c is '\0' or '\r' or '\n' || c > 'ÿ')
+            if ((IsAsciiControl(c) && c != '\t') || c > 'ÿ')
                 return false;
         }
 
@@ -126,10 +128,16 @@ internal static class Http3FieldValidation
             var c = name[i];
             if (c == '%')
             {
+                // A percent-encoded control byte (%00 to %1F, %7F) is no part of a host name (review finding N6)
                 if (
                     i + 2 >= name.Length
-                    || !char.IsAsciiHexDigit(name[i + 1])
-                    || !char.IsAsciiHexDigit(name[i + 2])
+                    || !byte.TryParse(
+                        name.Slice(i + 1, 2),
+                        System.Globalization.NumberStyles.AllowHexSpecifier,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out var encoded
+                    )
+                    || IsAsciiControl((char)encoded)
                 )
                     return false;
 
@@ -161,6 +169,9 @@ internal static class Http3FieldValidation
 
         return true;
     }
+
+    // The control characters of ASCII, C0 and DEL; the bytes above (obs-text) are field content
+    private static bool IsAsciiControl(char c) => c < ' ' || c == '\u007f';
 
     // RFC 9110 section 5.6.2: token = 1*tchar
     private static bool IsTokenCharacter(char c) =>

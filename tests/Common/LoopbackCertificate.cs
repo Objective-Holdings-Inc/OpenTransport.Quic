@@ -9,8 +9,11 @@ namespace OpenTransport.Quic.Tests;
 
 /// <summary>
 /// Creates the self-signed ECDSA P-256 certificate loopback tests and tools serve, and the pinning validation for it.
-/// A certificate is made in memory for every run: it is never read from or written to a file or a certificate store, so
-/// checkouts that run at once share nothing.
+/// A certificate is made for every run and never read from a file or a certificate store, so checkouts that run at once share
+/// nothing. On Linux its key stays in memory (observed). On Windows the PKCS#12 import below writes the key to a temporary key
+/// container of the user, deleted when the certificate is disposed, and on macOS to a temporary keychain; <c>EphemeralKeySet</c>
+/// would keep it in memory on Windows, but Schannel does not take an ephemeral key as a server credential, and macOS refuses
+/// the flag, so it is not used [from third-party text, not observed here: issue #34, other-OS column].
 /// </summary>
 internal static class LoopbackCertificate
 {

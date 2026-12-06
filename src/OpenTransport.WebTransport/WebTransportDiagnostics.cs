@@ -12,6 +12,7 @@ internal static class WebTransportDiagnostics
         "opentransport.webtransport.unexpected_exceptions";
     internal const string DroppedExceptionsName = "opentransport.webtransport.dropped_exceptions";
     internal const string RefusalsName = "opentransport.webtransport.refusals";
+    internal const string HandshakesName = "opentransport.webtransport.handshakes";
 
     private static readonly Meter s_meter = new(MeterName);
 
@@ -32,6 +33,23 @@ internal static class WebTransportDiagnostics
         unit: "{refusal}",
         description: "Connections, requests, sessions and streams refused because a cap or a budget was reached"
     );
+
+    // The handshakes in progress of every listener of the process. Read when a listener collects (an observable instrument):
+    // a handshake can end on the msquic thread that completes the shutdown of its connection, where no listener callback may
+    // run (an exception there would skip the rest of that shutdown).
+    private static long s_handshakesInFlight;
+
+    internal static readonly ObservableUpDownCounter<long> s_handshakes =
+        s_meter.CreateObservableUpDownCounter(
+            HandshakesName,
+            static () => Volatile.Read(ref s_handshakesInFlight),
+            unit: "{handshake}",
+            description: "QUIC handshakes in progress: each holds one of the 512 places of the QUIC accept backlog until it ends, and a new connection that finds no place is refused"
+        );
+
+    public static void HandshakeStarted() => Interlocked.Increment(ref s_handshakesInFlight);
+
+    public static void HandshakeEnded() => Interlocked.Decrement(ref s_handshakesInFlight);
 
     public static void Unexpected(string operation) =>
         s_unexpected.Add(1, new KeyValuePair<string, object?>("operation", operation));

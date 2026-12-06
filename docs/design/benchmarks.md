@@ -117,15 +117,15 @@ promotes a method. (c) The transport counts agreed to within 5 percent in 8 runs
 | WebTransport `SendDatagram` of 1,200 bytes | 0 B | 0 | exact |
 | HEADERS frame: header and payload array of the captured Chrome request | 112 B | 128 | parser (the payload array) |
 | SETTINGS parse of the captured Chrome payload | 536 B | 552 | parser (object, dictionary) |
-| QPACK decode of the captured Chrome CONNECT field section | 1,376 B | 1,392 | parser (field list, strings) |
+| QPACK decode of the captured Chrome CONNECT field section | 640 B | 656 | parser (field list, strings); 1,376 B before issue #16 |
 | DATAGRAM capsule of 1,200 bytes parsed | 1,224 B | 1,240 | parser (the copy of the value) |
 | CLOSE_WEBTRANSPORT_SESSION capsule decoded | 128 B | 144 | parser (reason string) |
-| QUIC stream: write and read of 1 KiB, echoed, per round trip | 467 B | 515 | bounded, linux-x64 only |
-| QUIC datagram: send and receive of 1,200 bytes, echoed, per round trip | 300 B | 331 | bounded, linux-x64 only |
-| WebTransport stream: write and read of 1 KiB, echoed, per round trip | 1,020 B | 1,123 | bounded, linux-x64 only |
-| WebTransport datagram: send and receive of 1,200 bytes, echoed, per round trip | 3,130 B | 3,443 | bounded, linux-x64 only |
+| QUIC stream: write and read of 1 KiB, echoed, per round trip | 481 B | 515 | bounded, linux-x64 only (467 B in the first measurement; the path is unchanged) |
+| QUIC datagram: send and receive of 1,200 bytes, echoed, per round trip | 12.6 B | 14 | bounded, linux-x64 only (6.7 to 12.6 B over 12 runs); 300 B before issue #13 |
+| WebTransport stream: write and read of 1 KiB, echoed, per round trip | 572 B | 630 | bounded, linux-x64 only; 1,020 B before issue #14 |
+| WebTransport datagram: send and receive of 1,200 bytes, echoed, per round trip | 2,842 B | 3,127 | bounded, linux-x64 only; 3,130 B before issue #13 |
 
-A round trip is two operations, one on each end, so the figures are per pair. Measured on linux-x64, msquic 2.6.4, on `main` at `a93705a` plus this package.
+A round trip is two operations, one on each end, so the figures are per pair. Measured on linux-x64, msquic 2.6.4, in an all-Release build: the first rows on `main` at `a93705a` with the Q2-3 package, the QPACK and the three round-trip rows that changed, and the QUIC stream row, re-measured on the branch of PR #36 (8 runs, 4 of them on one core; the largest value).
 That the gate gates was shown by injecting `static byte[]? Sink; Sink = new byte[1];` into `Http3FrameReader.TryReadFrameHeader`: the test
 failed with 32 B against a limit of 0 (a one-byte array is 24 B; the header of a frame sometimes straddles the end of the buffer, so the test calls
 the method 1.33 times per operation on average, which is 32 B), and the change was removed. Run them with the test host of the project (through the runner of the host; a TUnit
@@ -156,16 +156,18 @@ Debug and Release: the test project builds the library in Release by itself, so 
 ## 4. Findings of the gates and the harness
 
 None of these is a defect that makes the library wrong; each is a place where the code allocates or throws more than the design of the slice plan
-or a reader would expect. Fixes were not made here, because none is clearly a bug with a small, safe change; they are issues, and open points Q2-Q28 to Q2-Q36 (finding 8 is resolved on `main`).
+or a reader would expect. Fixes were not made here, because none is clearly a bug with a small, safe change; they are issues, and open points Q2-Q28 to Q2-Q36 (finding 8 is resolved on `main`; findings 1, 3 and 5 by issues #13, #14 and #16, finding 2 in part).
 
-1. **Datagram receive allocates about 150 bytes per datagram** (`QuicConnection.ReceiveDatagramAsync`), although the slice D4 acceptance and
+1. **Resolved by issue #13:** the state machine of `ReceiveDatagramAsync` is pooled (`PoolingAsyncValueTaskMethodBuilder`), and a datagram round trip now allocates 6.7 to 12.6 B in 12 runs
+   (gate 14 B); whether the few bytes left per receive are accepted is open point Q2-Q29. As found: **datagram receive allocated about 150 bytes per datagram** (`QuicConnection.ReceiveDatagramAsync`), although the slice D4 acceptance and
    [test-strategy.md](test-strategy.md) section 6 say "zero per send and per receive in steady state". Send is exactly 0. A datagram round trip (two receives) allocates 295 B in the
    gate. The receive path is an `async ValueTask<int>` whose state machine is boxed when it waits, and the wake-up from the msquic thread is dispatched through the thread pool
    (`RunContinuationsAsynchronously`), which allocates a work item; that is the likely cause and it was not profiled. Zero on the receive side needs a design decision: open point Q2-Q29.
 2. **A WebTransport datagram receive copies the datagram into a new array** (`ReceiveDatagramAsync` returns `ReadOnlyMemory<byte>` that the caller owns): 1,224 bytes for
-   a 1,200-byte datagram, most of the 3,130 B of a round trip in the table (against 295 B for the QUIC one). An overload that fills the caller's buffer, like the QUIC one, would remove it (Q2-Q30).
-3. **A WebTransport stream operation costs about 275 bytes more than the QUIC stream under it** (1,020 against 467 per round trip), from the two `async` wrappers of
-   `WebTransportStream.ReadAsync` and `WriteAsync` that map `QuicException`. Wrappers that return the inner `ValueTask` and map in a continuation only on failure would not box (Q2-Q30).
+   a 1,200-byte datagram, most of the 2,842 B of a round trip in the table (3,130 B before issue #13 pooled the QUIC receive under it). An overload that fills the caller's buffer, like the QUIC one, would remove it (Q2-Q30).
+3. **Resolved by issue #14:** the two wrappers use the pooled builder, and a stream round trip allocates at most 572 B against 481 B for the QUIC stream (gate 630 B). As found:
+   **a WebTransport stream operation cost about 275 bytes more than the QUIC stream under it** (1,020 against 467 per round trip), from the two `async` wrappers of
+   `WebTransportStream.ReadAsync` and `WriteAsync` that map `QuicException` (Q2-Q30).
 4. **A session on a new connection appears to throw several exceptions when it is torn down (unmeasured by the recorded run).** While reading the BenchmarkDotNet log of an
    early run, the engine's own line "Exceptions: 25" showed for `ColdConnect` of the WebTransport layer and none for the QUIC layer. That figure is **not a recorded
    measurement**: the harness did not enable `ExceptionDiagnoser` until round 2 of the review, and the run that is recorded has no `Exceptions` column. A probe (a throwaway program that counted
@@ -173,8 +175,8 @@ or a reader would expect. Fixes were not made here, because none is clearly a bu
    ("Operation aborted", "Connection aborted by peer") from the pending reads and the datagram receive of the session, and one `OperationCanceledException`. If that is right, the reader loops end by
    exception; whether it matters (tens of microseconds each, against about 600 µs that a session adds to a connection) is not shown. The harness now has `ExceptionDiagnoser`; the next
    run that is quiet enough to publish records the column (Q2-Q31, issue 15, open until then).
-5. **`Huffman.Decode` allocates three times per string** (a `List<byte>`, its array and the string), 1,376 bytes for the eight fields of the captured request. It runs
-   once per request, not per message, so it is not a hot path; a span-based decode would cut it (Q2-Q32).
+5. **Resolved by issue #16:** the decode writes into a span (the stack, or a pooled array that is cleared), 640 B for the captured request (gate 656 B). As found:
+   **`Huffman.Decode` allocated three times per string** (a `List<byte>`, its array and the string), 1,376 bytes for the eight fields of the captured request (Q2-Q32).
 6. **The QUIC stream rows allocate 12 to 29 percent *less* than `System.Net.Quic`** and are within its time (section 7), so the lift has not made the stream path worse.
 7. **The QUIC handshake allocates 62% more than `System.Net.Quic`** (83 KB against 51 KB per connect, in the one recorded run, with datagrams enabled or not) and was slower in that run (+8.7% and +1.3%; section 7). Not explained; Q2-Q33.
 8. **Found while running the suite, resolved on `main`:** `RequestGateTests.ARequestOfAPeerThatNeverSendsSettingsIsNeverHandedOver` failed in a Release build of
@@ -235,6 +237,6 @@ The numbers of the one recorded run are in [bench/results/2026-12-02-linux-x64.m
 | R1 datagram round trip against QUIC | 1.20; 2,848 B more | baseline |
 | R1 `Draft17` opt-in against the default frame, cold session | 0.95 of its time, inside the 4% spread between classes of the same run | **no difference demonstrated** |
 | Exceptions per cold session | not measured by the harness in the recorded run (finding 4) | none |
-| Datagram allocations in steady state | send 0 B; receive about 150 B | zero: met for send, **not for receive** (Q2-Q29) |
+| Datagram allocations in steady state | send 0 B; receive a few bytes (6.7 to 12.6 B per round trip of two receives, issue #13) | zero: met for send, nearly for receive (Q2-Q29) |
 
 The timing numbers are a reading of one host on one day, not a gate; section 5 is how they become one.

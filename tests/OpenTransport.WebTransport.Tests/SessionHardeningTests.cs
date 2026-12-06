@@ -33,9 +33,17 @@ public sealed class SessionHardeningTests
         RawHttp3Client Raw,
         QuicStream Request,
         WebTransportSession Session
-    )> OpenSessionAsync(LoopbackWebTransport server, CancellationToken cancellationToken)
+    )> OpenSessionAsync(
+        LoopbackWebTransport server,
+        CancellationToken cancellationToken,
+        int requestStreamReceiveWindow = 64 * 1024
+    )
     {
-        RawHttp3Client raw = await ListenerHardeningTests.ConnectAsync(server, cancellationToken);
+        RawHttp3Client raw = await ListenerHardeningTests.ConnectAsync(
+            server,
+            cancellationToken,
+            requestStreamReceiveWindow: requestStreamReceiveWindow
+        );
         await raw.SendSettingsAsync(ListenerHardeningTests.s_settings, cancellationToken);
         QuicStream request = await raw.SendRequestAsync(
             ListenerHardeningTests.ConnectFields(),

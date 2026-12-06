@@ -61,14 +61,37 @@ public sealed class KitServerTests
         await EchoAsync(first, cancellationToken);
         await EchoAsync(second, cancellationToken);
 
-        // A hash pins one run: the other server's certificate is refused
+        // A hash pins one run: the other server's certificate is refused, by the certificate check and for no other reason
         var crossed = new WebTransportClientOptions();
         crossed.ServerCertificateHashes.Add(Convert.FromBase64String(second.Hash));
-        await Assert
+        WebTransportException? refused = await Assert
             .That(async () =>
                 await WebTransportSession.ConnectAsync(first.Bound, crossed, cancellationToken)
             )
             .Throws<WebTransportException>();
+        await Assert.That(refused!.Error).IsEqualTo(WebTransportError.ConnectionFailed);
+        await Assert
+            .That(refused.InnerException)
+            .IsTypeOf<System.Security.Authentication.AuthenticationException>();
+    }
+
+    [Test]
+    [Timeout(TIMEOUT_MS)]
+    public async Task AStopDuringStartUpEndsTheServerQuietly(CancellationToken cancellationToken)
+    {
+        // Issue #34: only the accept loop handled the stop; Ctrl+C while the server was starting (its listen, its start-up
+        // lines) escaped as an unhandled OperationCanceledException
+        using var stop = new CancellationTokenSource();
+        await stop.CancelAsync();
+        await using var output = new StringWriter();
+        await using var error = new StringWriter();
+
+        int exitCode = await new KitServer(output, error)
+            .RunAsync(["0"], stop.Token)
+            .WaitAsync(cancellationToken);
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(output.ToString()).Contains("stopping");
     }
 
     [Test]
@@ -83,7 +106,7 @@ public sealed class KitServerTests
         );
 
         // The hash of the certificate the server printed is the hash of the certificate the server serves
-        X509Certificate2 served = await kit.ServedCertificateAsync(cancellationToken);
+        using X509Certificate2 served = await kit.ServedCertificateAsync(cancellationToken);
         X509Extension extension = served.Extensions.Single(e => e.Oid?.Value == "2.5.29.17");
         var names = new X509SubjectAlternativeNameExtension(extension.RawData, extension.Critical);
 

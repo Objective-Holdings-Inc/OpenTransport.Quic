@@ -94,6 +94,47 @@ public sealed class ConnectionTests
 
     [Test]
     [Timeout(TIMEOUT_MS)]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task TheServedCertificateNamesTheTargetHost(
+        bool forTheTarget,
+        CancellationToken cancellationToken
+    )
+    {
+        // Issue #34: the pin of the first-party tests ignores the name check, so no handshake proved that the certificate names
+        // the host the client connects to. The validation of the library reports a name mismatch on its own; a certificate for
+        // another name is the control.
+        using X509Certificate2 certificate = forTheTarget
+            ? LoopbackCertificate.Create()
+            : LoopbackCertificate.Create(["other.example"], TimeSpan.FromDays(1));
+        await using QuicListener listener = await ListenAsync(certificate, cancellationToken);
+        ValueTask<QuicConnection> accept = listener.AcceptConnectionAsync(cancellationToken);
+
+        SslPolicyErrors? seen = null;
+        RemoteCertificateValidationCallback pinned = LoopbackCertificate.PinnedTo(
+            LoopbackCertificate.Thumbprint(certificate)
+        );
+        await using QuicConnection client = await QuicConnection.ConnectAsync(
+            ClientOptions(
+                listener.LocalEndPoint,
+                (sender, certificateSeen, chain, errors) =>
+                {
+                    seen = errors;
+                    return pinned(sender, certificateSeen, chain, errors);
+                }
+            ),
+            cancellationToken
+        );
+        await using QuicConnection server = await accept;
+
+        await Assert.That(seen).IsNotNull();
+        await Assert
+            .That(seen!.Value.HasFlag(SslPolicyErrors.RemoteCertificateNameMismatch))
+            .IsEqualTo(!forTheTarget);
+    }
+
+    [Test]
+    [Timeout(TIMEOUT_MS)]
     public async Task ClientWithTheWrongPinnedThumbprintFailsToConnect(
         CancellationToken cancellationToken
     )

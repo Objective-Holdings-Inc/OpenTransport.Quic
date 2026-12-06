@@ -71,7 +71,10 @@ afterwards. Try the hash first; if Safari refuses the hash, record that (it is a
    query string of its own server.
 3. Read the page (each step is PASS or FAIL, then `RESULT: PASS` or `RESULT: FAIL`) and the server's lines for session `#n`: `draft=`,
    `peer settings:` and `request headers:`.
-4. Stop the server with Ctrl+C. Repeat for each browser and for each `--drafts` row you want.
+4. Stop the server with Ctrl+C. Repeat for each browser and for each `--drafts` row you want. A server started as a background
+   job of a script (`&` in a non-interactive shell) starts with SIGINT ignored and keeps ignoring it (issue #34, observed:
+   `SigIgn` 0x6); stop such a server with `kill <pid>` (SIGTERM). Plain GNU `timeout -s INT` did not stop it either (not
+   explained); `timeout --foreground -s INT` does.
 
 ## What to run and what is expected
 
@@ -125,18 +128,20 @@ binary inside the snap directory with `MOZ_HEADLESS=1 <firefox> -profile <empty 
 
 The page can fail the datagram step while the server prints no `datagram N: echoed` line. That line is printed only after a datagram is received and sent back. A dropped datagram and a refused send print nothing (`EchoDatagramsAsync` catches the send error). Do not change the server to make the page pass. Capture the frames below and stop.
 
-Use a fixed port so the packet filter is known before the handshake. Build the kit, then in `tests/BrowserInterop.Server/bin/Release/net11.0/BrowserInterop.Server.runtimeconfig.json` add a boolean (not the string `"true"`) under `runtimeOptions.configProperties`:
+The capture filters on UDP of the loopback interface, so the port the server picks is known only from its `bound:` line. Build the kit, then in `tests/BrowserInterop.Server/bin/Release/net11.0/BrowserInterop.Server.runtimeconfig.json` add a boolean (not the string `"true"`) under `runtimeOptions.configProperties`:
 
 ```json
 "OpenTransport.Quic.EnableSslKeyLogging": true
 ```
 
 Start the capture, then the server, then the page. Keep the key log and the pcap out of the repository: the key log decrypts the traffic.
+The server takes a free port (`0`) and prints it on its `bound:` line; the capture takes the UDP of the loopback interface, and
+Wireshark filters on that port (`udp.port == <port>`).
 
 ```text
-tcpdump -i lo0 -n -w "$HOME/wt-safari.pcap" 'udp port 4433'
+tcpdump -i lo0 -n -w "$HOME/wt-safari.pcap" udp
 SSLKEYLOGFILE="$HOME/wt-safari-keys.log" \
-  dotnet tests/BrowserInterop.Server/bin/Release/net11.0/BrowserInterop.Server.dll 4433 --san 127.0.0.1
+  dotnet tests/BrowserInterop.Server/bin/Release/net11.0/BrowserInterop.Server.dll 0 --san 127.0.0.1
 ```
 
 Open the printed `file://` URL in Safari with `&autorun=1`. Repeat with `--drafts Draft07,Draft13,Draft17`. Save the server's whole stdout.

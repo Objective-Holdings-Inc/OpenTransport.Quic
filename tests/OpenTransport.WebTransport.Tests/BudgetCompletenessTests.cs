@@ -80,10 +80,18 @@ public sealed class BudgetCompletenessTests
         CancellationToken cancellationToken
     )
     {
-        // Three requests of 30,000 characters of fields (60,000 bytes decoded) fit the 256 KiB budget, the fourth does not:
-        // it is answered 503 although the SETTINGS never came. The held fields were not charged at all before.
+        // Three requests of 25,000 characters of fields (50,546 bytes decoded each) are held for SETTINGS that never come, and are
+        // charged. A further request whose fields do not fit what is left is answered 503 although the SETTINGS never came; the
+        // held fields were not charged at all before.
+        //
+        // Issue #20: the buffer of each request stream's frame reader grows from 512 bytes to 16 KiB depending on how its bytes
+        // arrive (a read that fills it doubles it), and it is charged to the same budget. With a fixed size for the last request
+        // the outcome depended on that: when the readers had grown, its HEADERS frame no longer fit and the connection was
+        // closed with H3_EXCESSIVE_LOAD instead of a 503 (every time when the test ran alone). The last request is now sized
+        // from what is free once the held ones are charged, so that for any reader size its frame fits and its fields do not.
+        const int MaxConnectionMemory = 256 * 1024;
         await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
-            new WebTransportListenerOptions { MaxConnectionMemory = 256 * 1024 }
+            new WebTransportListenerOptions { MaxConnectionMemory = MaxConnectionMemory }
         );
         await using RawHttp3Client raw = await ListenerHardeningTests.ConnectAsync(
             server,
@@ -91,24 +99,36 @@ public sealed class BudgetCompletenessTests
         );
 
         List<QuicStream> requests = [];
+        long heldSize = Http3Connection.HeldSize(FieldsWithPadding(25_000));
         for (int held = 1; held <= 3; held++)
         {
-            requests.Add(await raw.SendRequestAsync(FieldsWithPadding(30_000), cancellationToken));
+            requests.Add(await raw.SendRequestAsync(FieldsWithPadding(25_000), cancellationToken));
             await ClaimedLengthTests.WaitUntilAsync(
-                () => server.Listener.InFlightBytes >= held * 60_000L,
+                () => server.Listener.InFlightBytes >= held * heldSize,
                 cancellationToken
             );
         }
 
-        QuicStream fourth = await raw.SendRequestAsync(
-            FieldsWithPadding(30_000),
-            cancellationToken
-        );
+        // What the last request needs: its reader (at most 16 KiB) and its HEADERS payload (at most its characters and a few
+        // bytes of the other fields) must fit; its decoded fields (two bytes a character) must not, even with a reader of 512
+        // bytes. Whatever the readers hold, free is between about 44 KiB and 106 KiB, so the frame stays below its 64 KiB limit.
+        long free = MaxConnectionMemory - server.Listener.InFlightBytes;
+        int padding = (int)(free / 2) + 1_024;
+        await Assert.That(padding).IsLessThan(60_000);
+        await Assert
+            .That(Http3FrameReader.MaxBufferSize + padding + 1_024L)
+            .IsLessThanOrEqualTo(free);
+        await Assert
+            .That(Http3Connection.HeldSize(FieldsWithPadding(padding)))
+            .IsGreaterThan(free - Http3FrameReader.InitialBufferSize);
+
+        QuicStream last = await raw.SendRequestAsync(FieldsWithPadding(padding), cancellationToken);
         List<QPackField> response = await RawHttp3Client
-            .ReadResponseAsync(fourth, cancellationToken)
+            .ReadResponseAsync(last, cancellationToken)
             .WaitAsync(s_refusal, cancellationToken);
         await Assert.That(response.Single(field => field.Name == ":status").Value).IsEqualTo("503");
-        await Assert.That(server.Listener.InFlightBytes).IsLessThanOrEqualTo(256 * 1024);
+        await Assert.That(server.Listener.InFlightBytes).IsLessThanOrEqualTo(MaxConnectionMemory);
+        await Assert.That(server.Listener.InFlightBytes).IsGreaterThanOrEqualTo(3 * heldSize);
     }
 
     [Test]

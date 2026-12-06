@@ -4,6 +4,8 @@ OpenTransport.WebTransport.WebTransportClientOptions.BufferedStreamTimeout.get -
 OpenTransport.WebTransport.WebTransportClientOptions.BufferedStreamTimeout.set -> void
 OpenTransport.WebTransport.WebTransportClientOptions.CapsuleReadTimeout.get -> System.TimeSpan
 OpenTransport.WebTransport.WebTransportClientOptions.CapsuleReadTimeout.set -> void
+OpenTransport.WebTransport.WebTransportClientOptions.ConnectionReceiveWindow.get -> int
+OpenTransport.WebTransport.WebTransportClientOptions.ConnectionReceiveWindow.set -> void
 OpenTransport.WebTransport.WebTransportClientOptions.Drafts.get -> System.Collections.Generic.IReadOnlyList<OpenTransport.WebTransport.WebTransportDraft>!
 OpenTransport.WebTransport.WebTransportClientOptions.Drafts.set -> void
 OpenTransport.WebTransport.WebTransportClientOptions.Headers.get -> System.Collections.Generic.IList<System.Collections.Generic.KeyValuePair<string!, string!>>!
@@ -31,6 +33,8 @@ OpenTransport.WebTransport.WebTransportClientOptions.SettingsTimeout.get -> Syst
 OpenTransport.WebTransport.WebTransportClientOptions.SettingsTimeout.set -> void
 OpenTransport.WebTransport.WebTransportClientOptions.StreamPrefaceTimeout.get -> System.TimeSpan
 OpenTransport.WebTransport.WebTransportClientOptions.StreamPrefaceTimeout.set -> void
+OpenTransport.WebTransport.WebTransportClientOptions.StreamReceiveWindow.get -> int
+OpenTransport.WebTransport.WebTransportClientOptions.StreamReceiveWindow.set -> void
 OpenTransport.WebTransport.WebTransportClientOptions.TimeProvider.get -> System.TimeProvider!
 OpenTransport.WebTransport.WebTransportClientOptions.TimeProvider.set -> void
 OpenTransport.WebTransport.WebTransportClientOptions.WebTransportClientOptions() -> void
@@ -80,8 +84,12 @@ OpenTransport.WebTransport.WebTransportListenerOptions.BufferedStreamTimeout.get
 OpenTransport.WebTransport.WebTransportListenerOptions.BufferedStreamTimeout.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.CapsuleReadTimeout.get -> System.TimeSpan
 OpenTransport.WebTransport.WebTransportListenerOptions.CapsuleReadTimeout.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.ConnectionReceiveWindow.get -> int
+OpenTransport.WebTransport.WebTransportListenerOptions.ConnectionReceiveWindow.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.Drafts.get -> System.Collections.Generic.IReadOnlyList<OpenTransport.WebTransport.WebTransportDraft>!
 OpenTransport.WebTransport.WebTransportListenerOptions.Drafts.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.HandshakeTimeout.get -> System.TimeSpan
+OpenTransport.WebTransport.WebTransportListenerOptions.HandshakeTimeout.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.IdleTimeout.get -> System.TimeSpan
 OpenTransport.WebTransport.WebTransportListenerOptions.IdleTimeout.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.KeepAliveInterval.get -> System.TimeSpan
@@ -118,6 +126,8 @@ OpenTransport.WebTransport.WebTransportListenerOptions.SettingsTimeout.get -> Sy
 OpenTransport.WebTransport.WebTransportListenerOptions.SettingsTimeout.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.StreamPrefaceTimeout.get -> System.TimeSpan
 OpenTransport.WebTransport.WebTransportListenerOptions.StreamPrefaceTimeout.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.StreamReceiveWindow.get -> int
+OpenTransport.WebTransport.WebTransportListenerOptions.StreamReceiveWindow.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.TimeProvider.get -> System.TimeProvider!
 OpenTransport.WebTransport.WebTransportListenerOptions.TimeProvider.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.WebTransportListenerOptions() -> void

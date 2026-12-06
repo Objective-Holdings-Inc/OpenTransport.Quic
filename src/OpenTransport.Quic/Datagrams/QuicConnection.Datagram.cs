@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics.Metrics;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -243,6 +244,8 @@ public sealed partial class QuicConnection
     /// <exception cref="ArgumentException"><paramref name="buffer"/> is shorter than the next datagram. The datagram stays in the queue.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
     /// <exception cref="QuicException">The connection was closed or aborted. The datagrams still queued are discarded.</exception>
+    // The state machine of a call that waits is pooled, not allocated per datagram (issue #13)
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     public async ValueTask<int> ReceiveDatagramAsync(
         Memory<byte> buffer,
         CancellationToken cancellationToken = default

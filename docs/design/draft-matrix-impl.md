@@ -232,8 +232,9 @@ valid for 13 days, echoes every stream and datagram, and prints per connection t
 certificate hash for the page. The page is one static file the human opens with `file://` (serverCertificateHashes works against an IP
 address). `docs/runbooks/browser-interop.md` is the runbook. A headless browser is used once if one is installed and can run without
 installing anything; the result is recorded in the runbook. What a peer sends is printed escaped (control characters below 0x20, 0x7F
-to 0x9F, U+2028 and U+2029 as `\xNN` or `\uNNNN`) and each value is cut at 256 characters, because the library refuses only NUL, CR
-and LF in request fields (Q2-Q16) and a terminal executes escape sequences. The command line is parsed strictly (`--drafts` takes
+to 0x9F as `\xNN`; U+2028, U+2029 and the invisible format characters of category Cf, among them the bidirectional controls, as
+`\uNNNN` or `\UNNNNNNNN`; a backslash as `\\`, so a peer cannot forge an escape, issue #10) and each value is cut at 256 characters,
+because a close reason, a message or a response header can still hold them and a terminal executes escape sequences. The command line is parsed strictly (`--drafts` takes
 names, never numbers, and each at most once; a malformed argument prints the usage and exits with 64).
 
 ## 10. Safari datagrams (Q2-2c, issue 8)

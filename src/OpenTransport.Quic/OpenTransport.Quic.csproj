@@ -6,16 +6,8 @@
     <Description>QUIC for .NET with the System.Net.Quic surface, plus RFC 9221 datagrams, on an own msquic binding.</Description>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference
-      Include="Microsoft.CodeAnalysis.PublicApiAnalyzers"
-      Version="5.6.0"
-      PrivateAssets="all"
-    />
-    <PackageReference
-      Include="Microsoft.CodeAnalysis.ResxSourceGenerator"
-      Version="5.0.0-1.25277.114"
-      PrivateAssets="all"
-    />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.ResxSourceGenerator" PrivateAssets="all" />
     <AdditionalFiles Include="PublicAPI.Shipped.txt" />
     <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
     <!-- The upstream sources assume dotnet/runtime's implicit usings. -->
