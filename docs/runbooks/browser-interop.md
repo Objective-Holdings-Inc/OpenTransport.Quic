@@ -121,11 +121,48 @@ Start the server first and read the query string it prints. Afterwards stop Chro
 server, and delete the user data directory. Firefox installed as a snap cannot start under `no_new_privs`; the capture work ran the
 binary inside the snap directory with `MOZ_HEADLESS=1 <firefox> -profile <empty dir> -no-remote -headless <url>`.
 
+## Safari datagram capture (Q2-Q38)
+
+The page can fail the datagram step while the server prints no `datagram N: echoed` line. That line is printed only after a datagram is received and sent back. A dropped datagram and a refused send print nothing (`EchoDatagramsAsync` catches the send error). Do not change the server to make the page pass. Capture the frames below and stop.
+
+Use a fixed port so the packet filter is known before the handshake. Build the kit, then in `tests/BrowserInterop.Server/bin/Release/net11.0/BrowserInterop.Server.runtimeconfig.json` add a boolean (not the string `"true"`) under `runtimeOptions.configProperties`:
+
+```json
+"OpenTransport.Quic.EnableSslKeyLogging": true
+```
+
+Start the capture, then the server, then the page. Keep the key log and the pcap out of the repository: the key log decrypts the traffic.
+
+```text
+tcpdump -i lo0 -n -w "$HOME/wt-safari.pcap" 'udp port 4433'
+SSLKEYLOGFILE="$HOME/wt-safari-keys.log" \
+  dotnet tests/BrowserInterop.Server/bin/Release/net11.0/BrowserInterop.Server.dll 4433 --san 127.0.0.1
+```
+
+Open the printed `file://` URL in Safari with `&autorun=1`. Repeat with `--drafts Draft07,Draft13,Draft17`. Save the server's whole stdout.
+
+In Wireshark, set the TLS key-log file to `wt-safari-keys.log`. For each row, record only these facts (paste hex, not the pcap and not the key log):
+
+1. The client's QUIC transport parameter `max_datagram_frame_size` (id `0x20`): absent, or present and its integer value. The server's parameter too.
+2. Every QUIC DATAGRAM frame (type `0x30` without a length, type `0x31` with a length), each direction, as the hex of the frame payload.
+3. Whether the CONNECT stream carries a capsule of type `0x00`. The stored Safari capture has only `0x2843` (the close capsule).
+
+What those bytes mean, for the page's payload `hello-datagram` (`68 65 6c 6c 6f 2d 64 61 74 61 67 72 61 6d`) on session id 0:
+
+| Client DATAGRAM payload | What the server does today |
+| --- | --- |
+| `00` then the 14 payload bytes | Delivers it (draft 07 and draft 13: quarter stream id 0, then the payload). A missing server DATAGRAM frame means the send was refused. |
+| the 14 payload bytes and nothing before them | Drops it. The first byte `0x68` is read as a quarter stream id, and session `0x1a0` does not exist. The connection stays up. |
+| anything else | Paste the hex. Do not pick a prefix from it in the same run. |
+
+No client DATAGRAM frame at all means Safari did not send one (the transport parameter in row 1 is then the fact that matters).
+
 ## Recorded runs
 
 | Date | Host | Browser | Server | Result |
 | --- | --- | --- | --- | --- |
 | 2026-12-02 | Ubuntu (Linux x86_64), `no_new_privs`, headless | Chrome 158.0.0.0 (`HeadlessChrome`) | `BrowserInterop.Server` published with Native AOT, `--bind 127.0.0.1`, default drafts | `RESULT: PASS`: connect (`protocol=proto-a`, `reliability=supports-unreliable`), bidirectional echo (10 bytes), unidirectional send (9 bytes), datagram echo (14 bytes), close (`closeCode=7`, reason `done`) |
+| 2026-12-02 | macOS 27.2.1 arm64, loopback | Safari 27.2 | `BrowserInterop.Server` Release, default drafts, and `Draft07,Draft13,Draft17` | Page FAIL on the datagram step. Connect, bidirectional echo (10 bytes), unidirectional read (9 bytes) and close `7`/`done` succeeded. The server logged no datagram echo. The datagram bytes were not captured (Q2-Q38). |
 
 Server lines of that run (session `#3`): `draft=Draft02`; `peer settings: 0x1=65536 0x6=16384 0x7=100 0x33=1 0xffd277=1 0x2b603742=1`
 and one GREASE entry (the identifier changes at every connection); `request headers: sec-webtransport-http3-draft02: 1; origin: file://;
