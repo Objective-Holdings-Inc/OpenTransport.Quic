@@ -20,8 +20,16 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 
-// Package ids no Objective-Holdings repository may depend on; an id that starts with one is banned too (its extensions)
-string[] bannedPackages = ["FluentAssertions"];
+// Package ids no Objective-Holdings repository may depend on; an id that starts with one is banned too (its extensions).
+// FluentAssertions: commercial or community licence. JsonSchema.Net, JsonPointer.Net, Json.More.Net: owner decision of
+// 2026-12-06 (spec issue #87), no repository uses them.
+string[] bannedPackages =
+[
+    "FluentAssertions",
+    "JsonSchema.Net",
+    "JsonPointer.Net",
+    "Json.More.Net",
+];
 
 var mode = args.Length switch
 {
@@ -232,6 +240,14 @@ static int SelfTest(string[] banned)
         ("a.vbproj", "<PackageReference Include=\"FluentAssertions\" />", 1),
         ("packages.lock.json", "{\"net11.0\": {\"FluentAssertions\": {\"type\": \"Direct\"}}}", 1),
         ("Tool.cs", "#!/usr/bin/env dotnet\n#:package FluentAssertions@8.0.0\n", 1),
+        ("a.csproj", "<PackageReference Include=\"JsonSchema.Net\" Version=\"9.0.0\" />", 1),
+        ("a.csproj", "<PackageReference Include=\"jsonschema.net.generation\" />", 1),
+        (
+            "Directory.Packages.props",
+            "<PackageVersion Include=\"JsonPointer.Net\" Version=\"6.0.0\" />",
+            1
+        ),
+        ("packages.lock.json", "{\"net11.0\": {\"Json.More.Net\": {\"type\": \"Transitive\"}}}", 1),
         ("a.csproj", "<PackageReference Include=\"TUnit\" Version=\"1.90.0\" />", 0),
         (
             "a.csproj",
