@@ -250,6 +250,7 @@ most 128 x about 130 KiB = 17 MiB, and the handshakes in flight are at most 512 
 by multiplying `MaxConnections` by the ceiling of one connection, and lower `MaxConnections` or `MaxConnectionMemory` on a small host.
 The windows of QUIC are set from `ConnectionReceiveWindow` and `StreamReceiveWindow` on both ends (issue #4, open point Q2-Q15): a
 listener that serves small messages can lower the ceiling of a connection to its budget plus the connection window.
+Owner decision (2026-12-06, issue #4): the defaults stay the QUIC ones, accepted for now and revisited with the benchmark (issue #22).
 
 ### 4.4 Issue #3: handshakes that never finish
 
@@ -272,7 +273,9 @@ address: a host that answers the Retry with its token is held like any other.
 What is not bounded: a flood from many addresses, each under its limit, still holds up to 512 places for up to
 `HandshakeTimeout` each. With the defaults (no per-address limit) one host can still lock the listener out. Choosing a default
 for `MaxConnectionsPerAddress` or a separate limit for handshakes per address, and whether the QUIC listener should keep the
-handshakes in progress out of the accept backlog, are owner decisions (asked on issue #3).
+handshakes in progress out of the accept backlog, were put to the owner on issue #3. Owner decision (2026-12-06, issue #3): the
+shipped defaults (the per-address cap counting the IPv6 /64, `HandshakeTimeout`) are accepted for now and revisited with the
+benchmark (issue #22).
 
 The tests drive the flood on the wire: `SilentInitialPeer` records the ClientHello of a real client once, then sends it in
 Initial packets of its own (RFC 9001 section 5) from one socket per handshake, answers msquic's Retry with its token, resends

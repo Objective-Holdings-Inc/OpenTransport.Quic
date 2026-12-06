@@ -79,7 +79,15 @@ CSharpier, OpenTelemetry) apply here except for these recorded deviations:
    set: these are libraries, and the host decides.
 6. **Telemetry** is `System.Diagnostics.Metrics` meters and `EventSource` only, with no OpenTelemetry SDK reference: a
    library emits, the host exports (OpenTelemetry, `dotnet-counters` or a `MeterListener` read the meters as they are).
-   Recorded for issue #27; owner sign-off pending.
+   Owner decision (2026-12-06, issue #27): this library stays on `System.Diagnostics.Metrics`, with no
+   OpenTelemetry SDK package; a host exports the meters through its own OpenTelemetry setup.
+
+## Accepted defaults (design note, not a Section F exception)
+
+The shipped defaults of the WebTransport layer are accepted for now and revisited with the benchmark (issue #22): the
+per-address handshake cap counts an IPv4 address or the IPv6 /64 and is off by default, `HandshakeTimeout` is 10 s, and the
+QUIC receive windows taken from the WebTransport options stay the QUIC ones (16 MiB and 64 KiB). Owner decision
+(2026-12-06, issues #3 and #4); see `docs/design/webtransport-lift.md` section 4.
 
 ## Git identity (before the first commit in any new clone)
 
