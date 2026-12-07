@@ -48,7 +48,7 @@ internal sealed record Http3Limits(
     }
 
     // The receive windows of QUIC: the bytes a peer may send that the application has not read yet, per stream and for the
-    // whole connection (issue #4)
+    // whole connection (issue OpenTransport.Quic-archive#4)
     public const int DefaultConnectionReceiveWindow = 16 * 1024 * 1024;
     public const int DefaultStreamReceiveWindow = 64 * 1024;
 

@@ -138,7 +138,7 @@ public sealed class ConnectionLockoutTests
         CancellationToken cancellationToken
     )
     {
-        // The handshakes in progress count with the connections of their address (issue #3), so the third connection of the
+        // The handshakes in progress count with the connections of their address (issue OpenTransport.Quic-archive#3), so the third connection of the
         // address is refused when its ClientHello arrives, whether the first two are still in their handshake or served
         await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
             new WebTransportListenerOptions { MaxConnectionsPerAddress = 2 }

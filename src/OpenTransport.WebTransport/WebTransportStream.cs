@@ -90,7 +90,7 @@ public sealed class WebTransportStream : Stream
         "RS0027:API with optional parameter(s) should have the most parameters amongst its public overloads",
         Justification = "The override mirrors System.IO.Stream, whose overload set fixes the optional parameters."
     )]
-    // The wrapper maps the exception of a failed read; its state machine is pooled, not allocated per read (issue #14)
+    // The wrapper maps the exception of a failed read; its state machine is pooled, not allocated per read (issue OpenTransport.Quic-archive#14)
     [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     public override async ValueTask<int> ReadAsync(
         Memory<byte> buffer,

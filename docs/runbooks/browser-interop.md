@@ -72,7 +72,7 @@ afterwards. Try the hash first; if Safari refuses the hash, record that (it is a
 3. Read the page (each step is PASS or FAIL, then `RESULT: PASS` or `RESULT: FAIL`) and the server's lines for session `#n`: `draft=`,
    `peer settings:` and `request headers:`.
 4. Stop the server with Ctrl+C. Repeat for each browser and for each `--drafts` row you want. A server started as a background
-   job of a script (`&` in a non-interactive shell) starts with SIGINT ignored and keeps ignoring it (issue #34, observed:
+   job of a script (`&` in a non-interactive shell) starts with SIGINT ignored and keeps ignoring it (issue OpenTransport.Quic-archive#34, observed:
    `SigIgn` 0x6); stop such a server with `kill <pid>` (SIGTERM). Plain GNU `timeout -s INT` did not stop it either (not
    explained); `timeout --foreground -s INT` does.
 

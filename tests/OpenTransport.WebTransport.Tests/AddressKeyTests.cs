@@ -7,7 +7,7 @@ using TUnit.Core;
 namespace OpenTransport.WebTransport.Tests;
 
 /// <summary>
-/// Round 1 of the review of PR #36, security blocker 1: <see cref="WebTransportListenerOptions.MaxConnectionsPerAddress"/>
+/// Round 1 of the review of PR OpenTransport.Quic-archive#36, security blocker 1: <see cref="WebTransportListenerOptions.MaxConnectionsPerAddress"/>
 /// counted every IPv6 address on its own, so one host with an ordinary /64 had 2^64 addresses to fill the 512 places of the QUIC
 /// backlog with. An IPv6 address is counted under its /64 (with its scope), an IPv4 address and an IPv4 address mapped into IPv6
 /// under the IPv4 address itself.

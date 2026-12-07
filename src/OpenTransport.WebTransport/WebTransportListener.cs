@@ -33,7 +33,7 @@ public sealed class WebTransportListener : IAsyncDisposable
     private readonly List<Http3Connection> _connections = [];
 
     // The QUIC handshakes in progress, from the connection options callback until the accept loop takes the connection or the
-    // handshake ends, and their number per remote address; under _lock (issue #3)
+    // handshake ends, and their number per remote address; under _lock (issue OpenTransport.Quic-archive#3)
     private readonly Dictionary<QuicConnection, IPAddress> _handshakes = [];
     private readonly Dictionary<IPAddress, int> _handshakesPerAddress = [];
     private QuicListener _listener = null!;
@@ -67,7 +67,7 @@ public sealed class WebTransportListener : IAsyncDisposable
     // The options of the QUIC connections the listener accepts
     internal QuicServerConnectionOptions ConnectionOptions => _connectionOptions;
 
-    // The QUIC handshakes in progress (issue #3)
+    // The QUIC handshakes in progress (issue OpenTransport.Quic-archive#3)
     internal int HandshakesInFlight
     {
         get
@@ -204,7 +204,7 @@ public sealed class WebTransportListener : IAsyncDisposable
 
     // Called by the QUIC listener for each new connection once its ClientHello has arrived, before the TLS handshake goes on:
     // each handshake holds one of the 512 places of the QUIC accept backlog until it ends, so a connection the listener would
-    // refuse anyway is refused here, where its place is given back at once (issue #3, finding N5 of round 2). A handshake that
+    // refuse anyway is refused here, where its place is given back at once (issue OpenTransport.Quic-archive#3, finding N5 of round 2). A handshake that
     // goes on is counted with its address until the accept loop takes the connection, or until the token ends it (the QUIC
     // listener cancels the token when the handshake fails, times out or the listener stops; it is not cancelled after a
     // handshake that succeeded).
@@ -284,7 +284,7 @@ public sealed class WebTransportListener : IAsyncDisposable
 
     // The key one remote host is counted under for MaxConnectionsPerAddress: an IPv4 address (also when mapped into IPv6) is a
     // host; an IPv6 address counts under its /64 with its scope, because one host commonly owns a whole /64 and could otherwise
-    // fill the QUIC backlog from 512 of its addresses (review of PR #36, security blocker 1)
+    // fill the QUIC backlog from 512 of its addresses (review of PR OpenTransport.Quic-archive#36, security blocker 1)
     internal static IPAddress AddressKey(IPAddress address)
     {
         if (address.IsIPv4MappedToIPv6)
@@ -408,7 +408,7 @@ public sealed class WebTransportListener : IAsyncDisposable
         }
 
         // Nothing that can reach msquic runs under _lock: the registration of a handshake takes the lock on an msquic thread,
-        // and closing a connection from another thread waits for that thread (review of PR #36, security blocker 2)
+        // and closing a connection from another thread waits for that thread (review of PR OpenTransport.Quic-archive#36, security blocker 2)
         if (listenerDisposed)
         {
             await connection.DisposeAsync().ConfigureAwait(false);
@@ -717,7 +717,7 @@ public sealed class WebTransportListener : IAsyncDisposable
             _connections.Clear();
 
             // The handshakes still counted are over for this listener: one that succeeded and waited in the QUIC accept queue
-            // is never taken now and its token is no longer linked (review of PR #36, N1). Each place is given back once;
+            // is never taken now and its token is no longer linked (review of PR OpenTransport.Quic-archive#36, N1). Each place is given back once;
             // a registration that fires later finds nothing to forget.
             foreach (var _ in _handshakes)
             {

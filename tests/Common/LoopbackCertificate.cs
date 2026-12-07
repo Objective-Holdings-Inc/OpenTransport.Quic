@@ -13,7 +13,7 @@ namespace OpenTransport.Quic.Tests;
 /// nothing. On Linux its key stays in memory (observed). On Windows the PKCS#12 import below writes the key to a temporary key
 /// container of the user, deleted when the certificate is disposed, and on macOS to a temporary keychain; <c>EphemeralKeySet</c>
 /// would keep it in memory on Windows, but Schannel does not take an ephemeral key as a server credential, and macOS refuses
-/// the flag, so it is not used [from third-party text, not observed here: issue #34, other-OS column].
+/// the flag, so it is not used [from third-party text, not observed here: issue OpenTransport.Quic-archive#34, other-OS column].
 /// </summary>
 internal static class LoopbackCertificate
 {

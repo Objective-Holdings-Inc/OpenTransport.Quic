@@ -25,7 +25,7 @@ public sealed class LoopbackIsolationTests
         RegexOptions.CultureInvariant
     );
 
-    // A bind to a literal port in code, written on one line or wrapped by the formatter (issue #34): the listen endpoint of a
+    // A bind to a literal port in code, written on one line or wrapped by the formatter (issue OpenTransport.Quic-archive#34): the listen endpoint of a
     // listener or the address a socket binds, as an IPEndPoint built or parsed with a port other than 0
     private static readonly Regex s_literalBind = new(
         @"(?:ListenEndPoint\s*=\s*|\.Bind\(\s*)(?:new\s+IPEndPoint\s*\([^;]*?,\s*[1-9][0-9]*\s*\)|IPEndPoint\.Parse\(\s*""[^""]*:[1-9][0-9]*"")",

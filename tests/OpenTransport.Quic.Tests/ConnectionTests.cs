@@ -101,7 +101,7 @@ public sealed class ConnectionTests
         CancellationToken cancellationToken
     )
     {
-        // Issue #34: the pin of the first-party tests ignores the name check, so no handshake proved that the certificate names
+        // Issue OpenTransport.Quic-archive#34: the pin of the first-party tests ignores the name check, so no handshake proved that the certificate names
         // the host the client connects to. The validation of the library reports a name mismatch on its own; a certificate for
         // another name is the control.
         using X509Certificate2 certificate = forTheTarget

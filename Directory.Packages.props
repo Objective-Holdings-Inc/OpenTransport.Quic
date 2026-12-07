@@ -1,5 +1,5 @@
 <Project>
-  <!-- Central package management (issue #25): every package version of the repository is here, and nowhere else. -->
+  <!-- Central package management (issue OpenTransport.Quic-archive#25): every package version of the repository is here, and nowhere else. -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>

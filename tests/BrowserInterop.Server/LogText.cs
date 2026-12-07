@@ -7,7 +7,7 @@ namespace OpenTransport.WebTransport.BrowserInterop;
 /// <summary>
 /// What the server prints of a peer. Any client can reach the server, and a close reason, an exception message or a header of a
 /// response can hold an escape sequence that a terminal would execute (title, clipboard), or characters that print nothing or
-/// reorder the rest of the line (issue #10). Everything of a peer goes through here.
+/// reorder the rest of the line (issue OpenTransport.Quic-archive#10). Everything of a peer goes through here.
 /// </summary>
 internal static class LogText
 {

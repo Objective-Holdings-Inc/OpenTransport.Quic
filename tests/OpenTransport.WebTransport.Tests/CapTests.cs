@@ -111,7 +111,7 @@ public sealed class CapTests
         await using WebTransportSession goodServer = serverSession;
 
         // Five more connections for the two places that are left: three are refused. A connection whose ClientHello finds the
-        // limit reached is refused before its handshake (the client sees the TLS alert user_canceled, issue #3); one whose
+        // limit reached is refused before its handshake (the client sees the TLS alert user_canceled, issue OpenTransport.Quic-archive#3); one whose
         // handshake was in progress when the last place was taken is closed with H3_EXCESSIVE_LOAD when it ends.
         List<RawHttp3Client> abusers = [];
         try
@@ -395,7 +395,7 @@ public sealed class CapTests
         await Assert.That(unanswered.Count).IsEqualTo(1);
 
         // The fields of the waiting request are in the budget, in bytes: a request that waits is memory the peer pinned (issue
-        // #6: a bound of 40,000 passed when the characters were counted instead, round 2 finding B1c). When the application
+        // OpenTransport.Quic-archive#6: a bound of 40,000 passed when the characters were counted instead, round 2 finding B1c). When the application
         // takes it, its fields go back (what stays is the buffers of its CONNECT stream).
         long held = Http3Connection.HeldSize(fields);
         await Assert.That(held).IsGreaterThanOrEqualTo(2 * 40_000);

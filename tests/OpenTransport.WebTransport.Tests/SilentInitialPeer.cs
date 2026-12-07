@@ -14,7 +14,7 @@ using OpenTransport.Quic.Tests;
 namespace OpenTransport.WebTransport.Tests;
 
 /// <summary>
-/// A hostile peer that starts QUIC handshakes and never finishes them (issue #3). It records the ClientHello of a real QUIC
+/// A hostile peer that starts QUIC handshakes and never finishes them (issue OpenTransport.Quic-archive#3). It records the ClientHello of a real QUIC
 /// client once (sent to a socket that never answers), then starts one handshake per socket with it (a server tells
 /// connections apart by the address and port of the peer): Initial packets of QUIC version 1 that carry the ClientHello
 /// (RFC 9001 section 5). When the server asks for address validation with a Retry packet, the peer sends its Initial packets

@@ -244,7 +244,7 @@ public sealed partial class QuicConnection
     /// <exception cref="ArgumentException"><paramref name="buffer"/> is shorter than the next datagram. The datagram stays in the queue.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
     /// <exception cref="QuicException">The connection was closed or aborted. The datagrams still queued are discarded.</exception>
-    // The state machine of a call that waits is pooled, not allocated per datagram (issue #13)
+    // The state machine of a call that waits is pooled, not allocated per datagram (issue OpenTransport.Quic-archive#13)
     [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     public async ValueTask<int> ReceiveDatagramAsync(
         Memory<byte> buffer,

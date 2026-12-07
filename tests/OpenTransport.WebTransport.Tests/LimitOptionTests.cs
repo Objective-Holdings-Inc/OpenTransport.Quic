@@ -29,7 +29,7 @@ public sealed class LimitOptionTests
         TimeSpan.FromHours(2),
     ];
 
-    // The QUIC receive windows are powers of two (issue #4)
+    // The QUIC receive windows are powers of two (issue OpenTransport.Quic-archive#4)
     private static readonly int[] s_invalidWindows = [0, -1, 3, 100_000];
 
     private static IEnumerable<(
@@ -204,7 +204,7 @@ public sealed class LimitOptionTests
         CancellationToken cancellationToken
     )
     {
-        // Issue #4: the windows QUIC holds for a peer are set from the options, on both ends, for every stream type
+        // Issue OpenTransport.Quic-archive#4: the windows QUIC holds for a peer are set from the options, on both ends, for every stream type
         await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
             new WebTransportListenerOptions
             {

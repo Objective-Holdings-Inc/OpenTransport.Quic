@@ -14,7 +14,7 @@ namespace OpenTransport.Quic.Tests;
 /// <summary>
 /// The token <see cref="QuicListenerOptions.ConnectionOptionsCallback"/> receives is cancelled when the handshake of that
 /// connection fails, also after the callback has returned, and is not cancelled when the handshake succeeds. A caller can count
-/// the handshakes in progress with it (the WebTransport listener does, issue #3). Upstream disposes the linked source before
+/// the handshakes in progress with it (the WebTransport listener does, issue OpenTransport.Quic-archive#3). Upstream disposes the linked source before
 /// the failure is handled, so a peer that ends a handshake left the token uncancelled (docs/design/accepted-differences.md).
 /// </summary>
 [NotInParallel]

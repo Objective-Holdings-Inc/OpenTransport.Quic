@@ -144,7 +144,7 @@ public sealed class LoopbackCertificateTests
     [Test]
     public async Task TheCertificateIsAServerCertificateAndNotACertificateAuthority()
     {
-        // Issue #34: only the names were asserted; the extensions are what a TLS stack checks before the names
+        // Issue OpenTransport.Quic-archive#34: only the names were asserted; the extensions are what a TLS stack checks before the names
         using X509Certificate2 certificate = LoopbackCertificate.Create();
 
         X509BasicConstraintsExtension constraints = certificate

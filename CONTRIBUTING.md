@@ -14,7 +14,7 @@
    Objective-Holdings repository. `dotnet Scripts/BannedTerms.cs --packages` fails (exit 1, with file:line) on a package id
    that equals or starts with a banned one, in any tracked `*.csproj`, `*.props`, `*.targets`, `*.fsproj`, `*.vbproj`,
    `packages.lock.json` or `#:package` directive, whatever the layout. Also banned (owner decision of 2026-12-06, spec issue
-   #87): `JsonSchema.Net`, `JsonPointer.Net` and `Json.More.Net`. It needs no secret, and CI runs it on every push;
+   OpenTransport-archive#87): `JsonSchema.Net`, `JsonPointer.Net` and `Json.More.Net`. It needs no secret, and CI runs it on every push;
    `dotnet Scripts/BannedTerms.cs --self-test` checks the matcher. Without `--packages` the script runs the package check
    first and then the term scan, which needs `OT_BANNED_TERMS` (exit 2 when it is not set and no package was found).
    To see it fail, reference the package in a scratch project, make git list it, and run the check:

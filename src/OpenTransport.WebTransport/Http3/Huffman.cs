@@ -82,7 +82,7 @@ internal static partial class Huffman
     public static int GetMaxDecodedLength(int encodedLength) => encodedLength * 8 / 5;
 
     // Decodes into the destination, which holds at least GetMaxDecodedLength bytes, and returns the number written; nothing is
-    // allocated (issue #16: a list, an array and the string were three allocations per string)
+    // allocated (issue OpenTransport.Quic-archive#16: a list, an array and the string were three allocations per string)
     public static int Decode(ReadOnlySpan<byte> encoded, Span<byte> destination)
     {
         var written = 0;

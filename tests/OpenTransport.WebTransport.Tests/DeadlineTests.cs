@@ -289,7 +289,7 @@ public sealed class DeadlineTests
     }
 
     /// <summary>
-    /// Issue #20: the listener arms two waits of the SETTINGS time, one for the SETTINGS of the peer and one for the credit to open
+    /// Issue OpenTransport.Quic-archive#20: the listener arms two waits of the SETTINGS time, one for the SETTINGS of the peer and one for the credit to open
     /// its own control stream. The peer grants the credit, so the second ends once the control stream is written. Exactly one
     /// pending timer is a moment before the second is armed as well as the state after it ended; moving the clock in that moment
     /// fires both (H3_STREAM_CREATION_ERROR instead of H3_MISSING_SETTINGS). Waiting for both to have been armed first makes the
@@ -571,7 +571,7 @@ public sealed class DeadlineTests
         CancellationToken cancellationToken
     )
     {
-        // Issue #6: the wait of CloseAsync for the end of the CONNECT stream had no test. A client that reads nothing more on its
+        // Issue OpenTransport.Quic-archive#6: the wait of CloseAsync for the end of the CONNECT stream had no test. A client that reads nothing more on its
         // request stream and allows 128 bytes there cannot receive a CLOSE capsule with a reason of 1,024 bytes, so the end of
         // the stream is never acknowledged; the close ends when CloseTimeout (5 s, on the clock of the options) has passed.
         ManualTimeProvider time = new(DateTimeOffset.UtcNow);

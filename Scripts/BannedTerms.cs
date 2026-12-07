@@ -22,7 +22,7 @@ using System.Text.RegularExpressions;
 
 // Package ids no Objective-Holdings repository may depend on; an id that starts with one is banned too (its extensions).
 // FluentAssertions: commercial or community licence. JsonSchema.Net, JsonPointer.Net, Json.More.Net: owner decision of
-// 2026-12-06 (spec issue #87), no repository uses them.
+// 2026-12-06 (spec issue OpenTransport-archive#87), no repository uses them.
 string[] bannedPackages =
 [
     "FluentAssertions",

@@ -23,13 +23,13 @@ internal static class AllocationBudgets
     // the copy of a 1,200-byte capsule value (1,200 + 24), the reason string and its tuple
     internal const double HeadersFramePayload = 128; // measured 112
     internal const double SettingsParse = 552; // measured 536
-    internal const double QPackDecodeConnect = 656; // measured 640 (1,376 before the span decode of issue #16)
+    internal const double QPackDecodeConnect = 656; // measured 640 (1,376 before the span decode of issue OpenTransport.Quic-archive#16)
     internal const double DatagramCapsule = 1240; // measured 1,224
     internal const double CloseCapsule = 144; // measured 128
 
     // Transport (whole process, per round trip: two operations, one on each end), neither end takes a token
     internal const double QuicStreamRoundTrip = 515; // measured, largest of 8 runs 467.4
-    internal const double QuicDatagramRoundTrip = 14; // measured, largest of 12 runs 12.62 (from 6.66: a few bytes per receive vary by run; 300.5 before the pooled receive of issue #13)
-    internal const double WebTransportStreamRoundTrip = 630; // measured, largest of 8 runs 572.07 (1,020.2 before the pooled wrappers of issue #14)
-    internal const double WebTransportDatagramRoundTrip = 3127; // measured, largest of 8 runs 2,841.97 (3,129.9 before issue #13)
+    internal const double QuicDatagramRoundTrip = 14; // measured, largest of 12 runs 12.62 (from 6.66: a few bytes per receive vary by run; 300.5 before the pooled receive of issue OpenTransport.Quic-archive#13)
+    internal const double WebTransportStreamRoundTrip = 630; // measured, largest of 8 runs 572.07 (1,020.2 before the pooled wrappers of issue OpenTransport.Quic-archive#14)
+    internal const double WebTransportDatagramRoundTrip = 3127; // measured, largest of 8 runs 2,841.97 (3,129.9 before issue OpenTransport.Quic-archive#13)
 }

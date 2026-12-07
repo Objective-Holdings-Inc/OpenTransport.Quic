@@ -79,7 +79,7 @@ public sealed class KitServerTests
     [Timeout(TIMEOUT_MS)]
     public async Task AStopDuringStartUpEndsTheServerQuietly(CancellationToken cancellationToken)
     {
-        // Issue #34: only the accept loop handled the stop; Ctrl+C while the server was starting (its listen, its start-up
+        // Issue OpenTransport.Quic-archive#34: only the accept loop handled the stop; Ctrl+C while the server was starting (its listen, its start-up
         // lines) escaped as an unhandled OperationCanceledException
         using var stop = new CancellationTokenSource();
         await stop.CancelAsync();

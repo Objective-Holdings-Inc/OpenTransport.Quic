@@ -66,7 +66,7 @@ public sealed class DraftKitTests
         string expected
     )
     {
-        // Issue #10: these characters print nothing or reorder the rest of the line, so a peer could make a log line read as
+        // Issue OpenTransport.Quic-archive#10: these characters print nothing or reorder the rest of the line, so a peer could make a log line read as
         // something else. Built from code points: a formatter may rewrite them in the source.
         string text = "a" + char.ConvertFromUtf32(codePoint) + "b";
 
@@ -77,7 +77,7 @@ public sealed class DraftKitTests
     [Test]
     public async Task ABackslashIsEscapedSoAnEscapeCannotBeForged()
     {
-        // Issue #10: a peer that sends the four characters \x1b printed exactly like an escaped ESC
+        // Issue OpenTransport.Quic-archive#10: a peer that sends the four characters \x1b printed exactly like an escaped ESC
         string forged = "a\\x1bb";
         string real = "a\u001bb";
 

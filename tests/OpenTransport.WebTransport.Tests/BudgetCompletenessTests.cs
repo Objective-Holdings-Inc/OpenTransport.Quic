@@ -84,7 +84,7 @@ public sealed class BudgetCompletenessTests
         // charged. A further request whose fields do not fit what is left is answered 503 although the SETTINGS never came; the
         // held fields were not charged at all before.
         //
-        // Issue #20: the buffer of each request stream's frame reader grows from 512 bytes to 16 KiB depending on how its bytes
+        // Issue OpenTransport.Quic-archive#20: the buffer of each request stream's frame reader grows from 512 bytes to 16 KiB depending on how its bytes
         // arrive (a read that fills it doubles it), and it is charged to the same budget. With a fixed size for the last request
         // the outcome depended on that: when the readers had grown, its HEADERS frame no longer fit and the connection was
         // closed with H3_EXCESSIVE_LOAD instead of a 503 (every time when the test ran alone). The last request is now sized

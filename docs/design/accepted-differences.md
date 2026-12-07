@@ -93,7 +93,7 @@ transport error) the token is never cancelled. Here the source lives until the o
 the token is cancelled when a handshake fails, also after the callback returned, and is still never
 cancelled after a handshake that succeeded. A caller can count the handshakes in progress with it: the
 WebTransport listener does, to hold each remote address to its limit while handshakes are in progress
-(issue #3, [webtransport-lift.md § 4.4](webtransport-lift.md#44-issue-3-handshakes-that-never-finish)).
+(issue OpenTransport.Quic-archive#3, [webtransport-lift.md § 4.4](webtransport-lift.md#44-issue-opentransportquic-archive3-handshakes-that-never-finish)).
 A registration on the token can now run on the msquic thread that completes the shutdown, as it already
 could for a shutdown during the callback. Pinned by
 `tests/OpenTransport.Quic.Tests/ConnectionOptionsCallbackTokenTests.cs`.

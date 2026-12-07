@@ -14,7 +14,7 @@ using TUnit.Core;
 namespace OpenTransport.WebTransport.Tests;
 
 /// <summary>
-/// Issue #3: every QUIC handshake the listener has started holds one of the 512 places of the QUIC accept backlog until it
+/// Issue OpenTransport.Quic-archive#3: every QUIC handshake the listener has started holds one of the 512 places of the QUIC accept backlog until it
 /// ends, and a peer that sends its ClientHello and then nothing holds its place for the whole handshake timeout: 512 silent
 /// handshakes in that time lock every other client out. The listener counts the handshakes in progress per address with the
 /// connections it serves (<see cref="WebTransportListenerOptions.MaxConnectionsPerAddress"/>), refuses a connection it would
@@ -158,7 +158,7 @@ public sealed class HandshakeAdmissionTests
         CancellationToken cancellationToken
     )
     {
-        // Review of PR #36, security blocker 1: an IPv6 host counts under its /64. Loopback has one IPv6 address (::1), so the
+        // Review of PR OpenTransport.Quic-archive#36, security blocker 1: an IPv6 host counts under its /64. Loopback has one IPv6 address (::1), so the
         // wire test shows the IPv6 path of the count with it; AddressKeyTests covers addresses of one /64
         await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
             new WebTransportListenerOptions { MaxConnectionsPerAddress = 4 },
@@ -187,7 +187,7 @@ public sealed class HandshakeAdmissionTests
         CancellationToken cancellationToken
     )
     {
-        // Review of PR #36, N1: a handshake that succeeded waits in the QUIC accept queue until the accept loop takes it. Here
+        // Review of PR OpenTransport.Quic-archive#36, N1: a handshake that succeeded waits in the QUIC accept queue until the accept loop takes it. Here
         // the loop never does; when the listener is disposed that place and the process-wide count must be given back.
         long before = ReadHandshakesCounter();
         TaskCompletionSource never = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -220,7 +220,7 @@ public sealed class HandshakeAdmissionTests
         CancellationToken cancellationToken
     )
     {
-        // Review of PR #36, security blocker 2 (argued, not reproduced): the end of a failed handshake takes the lock of the
+        // Review of PR OpenTransport.Quic-archive#36, security blocker 2 (argued, not reproduced): the end of a failed handshake takes the lock of the
         // listener on an msquic thread, so nothing under that lock may close a connection. Clients that refuse the certificate
         // fail their handshakes while the listener is disposed; the dispose must end, and leave nothing counted.
         for (int round = 0; round < 5; round++)
