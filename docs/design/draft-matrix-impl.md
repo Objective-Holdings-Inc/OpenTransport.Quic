@@ -239,7 +239,7 @@ names, never numbers, and each at most once; a malformed argument prints the usa
 
 ## 10. Safari datagrams (Q2-2c, issue 8)
 
-The macOS browser rows (Safari 27.2, loopback, the kit on `main` at `6641ae1`) connect. The default list is reported as `Draft13`. The list `Draft07,Draft13,Draft17` is reported as `Draft07`. Both rows echo a bidirectional stream (10 bytes) and read a unidirectional stream (9 bytes), then close with code `7` and reason `done`. The page fails on the datagram step. The server never prints `datagram N: echoed`. Chrome 158 and Firefox 160 on the same server pass that step as `Draft02`. No protocol change is made here: the bytes of a Safari datagram are not in any capture, and a guessed prefix would be a workaround.
+The macOS browser rows (Safari 27.2, loopback, the kit on `main` at `6ae98f3`) connect. The default list is reported as `Draft13`. The list `Draft07,Draft13,Draft17` is reported as `Draft07`. Both rows echo a bidirectional stream (10 bytes) and read a unidirectional stream (9 bytes), then close with code `7` and reason `done`. The page fails on the datagram step. The server never prints `datagram N: echoed`. Chrome 158 and Firefox 160 on the same server pass that step as `Draft02`. No protocol change is made here: the bytes of a Safari datagram are not in any capture, and a guessed prefix would be a workaround.
 
 ### 10.1 What the code and the drafts already decide
 

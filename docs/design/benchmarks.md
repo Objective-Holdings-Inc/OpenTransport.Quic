@@ -125,7 +125,7 @@ promotes a method. (c) The transport counts agreed to within 5 percent in 8 runs
 | WebTransport stream: write and read of 1 KiB, echoed, per round trip | 572 B | 630 | bounded, linux-x64 only; 1,020 B before issue OpenTransport.Quic-archive#14 |
 | WebTransport datagram: send and receive of 1,200 bytes, echoed, per round trip | 2,842 B | 3,127 | bounded, linux-x64 only; 3,130 B before issue OpenTransport.Quic-archive#13 |
 
-A round trip is two operations, one on each end, so the figures are per pair. Measured on linux-x64, msquic 2.6.4, in an all-Release build: the first rows on `main` at `a93705a` with the Q2-3 package, the QPACK and the three round-trip rows that changed, and the QUIC stream row, re-measured on the branch of PR OpenTransport.Quic-archive#36 (8 runs, 4 of them on one core; the largest value).
+A round trip is two operations, one on each end, so the figures are per pair. Measured on linux-x64, msquic 2.6.4, in an all-Release build: the first rows on `main` at `dd91bfb` with the Q2-3 package, the QPACK and the three round-trip rows that changed, and the QUIC stream row, re-measured on the branch of PR OpenTransport.Quic-archive#36 (8 runs, 4 of them on one core; the largest value).
 That the gate gates was shown by injecting `static byte[]? Sink; Sink = new byte[1];` into `Http3FrameReader.TryReadFrameHeader`: the test
 failed with 32 B against a limit of 0 (a one-byte array is 24 B; the header of a frame sometimes straddles the end of the buffer, so the test calls
 the method 1.33 times per operation on average, which is 32 B), and the change was removed. Run them with the test host of the project (through the runner of the host; a TUnit
@@ -180,7 +180,7 @@ or a reader would expect. Fixes were not made here, because none is clearly a bu
 6. **The QUIC stream rows allocate 12 to 29 percent *less* than `System.Net.Quic`** and are within its time (section 7), so the lift has not made the stream path worse.
 7. **The QUIC handshake allocates 62% more than `System.Net.Quic`** (83 KB against 51 KB per connect, in the one recorded run, with datagrams enabled or not) and was slower in that run (+8.7% and +1.3%; section 7). Not explained; Q2-Q33.
 8. **Found while running the suite, resolved on `main`:** `RequestGateTests.ARequestOfAPeerThatNeverSendsSettingsIsNeverHandedOver` failed in a Release build of
-   the WebTransport suite (3 of 3 full runs, 10 s `TimeoutException` in `ManualTimeProvider.WaitUntilAsync`, on `main` at `a93705a` too) and passed alone and in Debug builds
+   the WebTransport suite (3 of 3 full runs, 10 s `TimeoutException` in `ManualTimeProvider.WaitUntilAsync`, on `main` at `dd91bfb` too) and passed alone and in Debug builds
    (480 of 480, twice). The root cause was in the test: it waited for two pending timers, which is a moment and not a state, so the product was fine. Fixed on `main` by
    pull request 19 (merged into this branch); the residual risk of the same kind in `DeadlineTests` is issue 20. Issue 18 and Q2-Q34 are closed. CI runs the suite with
    `dotnet test --configuration Release`, so that failure would have shown in CI (Q2-Q34, resolved).

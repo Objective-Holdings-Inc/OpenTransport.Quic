@@ -2,7 +2,7 @@
 
 # macOS functional suite (ported upstream tests), 2026-11-30 run
 
-Host: Apple M4 Max laptop, macOS 27.2.1 (26B131), arm64, .NET SDK 11.0.100. Repo `main` at `132db2597b18302a18b9e94550f9b398073a5d42`. Library: the self-built, ad hoc signed `libmsquic.dylib` (msquic v2.6.4, quictls), sha256 `83bf6bcf259ee9972459b62fe6f1f6f60f662a6cba325f84e81c73ebcbc78b6b`, copied beside the host; no `DYLD_*` variable, Homebrew not involved. The host reported at start: `MsQuic supported and using 'msquic 2.6.4.0 (4504c53564948c8075d6854a08c77e574c5cd3f9)' (OpenSSL).`
+Host: Apple M4 Max laptop, macOS 27.2.1 (26B131), arm64, .NET SDK 11.0.100. Repo `main` at `2d47b26db5437949c00cf6e1485310ddbd7e9a72`. Library: the self-built, ad hoc signed `libmsquic.dylib` (msquic v2.6.4, quictls), sha256 `83bf6bcf259ee9972459b62fe6f1f6f60f662a6cba325f84e81c73ebcbc78b6b`, copied beside the host; no `DYLD_*` variable, Homebrew not involved. The host reported at start: `MsQuic supported and using 'msquic 2.6.4.0 (4504c53564948c8075d6854a08c77e574c5cd3f9)' (OpenSSL).`
 
 ## Result
 
@@ -122,7 +122,7 @@ Started: one `dotnet build` and one run of the test host (about 2.5 min), both t
 
 ## Baseline: the framework `System.Net.Quic` on macOS (DifferentialTests), added 2026-11-30
 
-Question from the owner: does the real `System.Net.Quic` fail `MsQuicTests.ConnectWithCertificateChain` on macOS too? Repo `main` at `19b054a4d2064460a3ddc2304cab1694f66e43b2`, project `tests/OpenTransport.Quic.DifferentialTests` (the same ported tests built against the framework's `System.Net.Quic`), same host and switches as above.
+Question from the owner: does the real `System.Net.Quic` fail `MsQuicTests.ConnectWithCertificateChain` on macOS too? Repo `main` at `b228813578b8c88087976c1cfb195f63ffea3839`, project `tests/OpenTransport.Quic.DifferentialTests` (the same ported tests built against the framework's `System.Net.Quic`), same host and switches as above.
 
 Setup (dev/test only, for this project and nothing else): `DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib`, so the framework finds Homebrew's `libmsquic` 2.6.4 (`brew list --versions libmsquic` prints `libmsquic 2.6.4`). The self-built library was not beside the host, and the OpenTransport library does not read that variable. Command: `TESTINGPLATFORM_TELEMETRY_OPTOUT=1 DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib nice -n 10 timeout 2400 ./OpenTransport.Quic.DifferentialTests --parallel none --max-threads 1`, through the host's build lane. Build `-m:1`: 0 warnings, 0 errors. Host first line: `MsQuic supported and using 'libmsquic.dylib 2.6.4.0 (Unknown)' (OpenSSL).` (Homebrew's build, not the self-built quictls one.)
 

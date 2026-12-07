@@ -1,7 +1,7 @@
 # Capture snapshots
 
 Copies of capture files of the spec repository (`conformance/captures`, taken by its draft capture
-tool from real clients), at commit `e838736deb41d5fd05749d5f9972d34f57f9321c`. `CaptureReplayTests`
+tool from real clients), at commit `255ab3b15bdbaf4773e202b951cebf8a6d5a94fe`. `CaptureReplayTests`
 replays the SETTINGS payload and the CONNECT field section of each file against the listener.
 
 | File | Client |

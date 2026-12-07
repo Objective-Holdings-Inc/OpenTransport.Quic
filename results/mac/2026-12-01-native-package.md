@@ -2,7 +2,7 @@
 
 # macOS native packaging mechanics with the real dylib (2026-11-30 run)
 
-Host: Apple M4 Max laptop, macOS 27.2.1 (26B131), arm64, .NET SDK 11.0.100. Repo `main` at `89a62b92be06e0cbd4a8f2b04e824242f577ba6c` (merge `89a62b9`: `Scripts/FetchNative.cs`, `eng/msquic.json`, `src/OpenTransport.Quic.Native`, `NativeAssetTests`). Library: the self-built, ad hoc signed `libmsquic.dylib` (msquic v2.6.4, quictls), sha256 `83bf6bcf259ee9972459b62fe6f1f6f60f662a6cba325f84e81c73ebcbc78b6b`, 3,520,944 bytes. All build and publish commands ran single-threaded (`-m:1`, `nice`) through the host's build lane. The clone's `bin`/`obj`/`artifacts` had been deleted after the previous job, so nothing from earlier runs was present. I did not copy the dylib into any bin or publish folder by hand.
+Host: Apple M4 Max laptop, macOS 27.2.1 (26B131), arm64, .NET SDK 11.0.100. Repo `main` at `afd230ab3f833fcf2a1e40ee516fb0ae0a8a6113` (merge `afd230a`: `Scripts/FetchNative.cs`, `eng/msquic.json`, `src/OpenTransport.Quic.Native`, `NativeAssetTests`). Library: the self-built, ad hoc signed `libmsquic.dylib` (msquic v2.6.4, quictls), sha256 `83bf6bcf259ee9972459b62fe6f1f6f60f662a6cba325f84e81c73ebcbc78b6b`, 3,520,944 bytes. All build and publish commands ran single-threaded (`-m:1`, `nice`) through the host's build lane. The clone's `bin`/`obj`/`artifacts` had been deleted after the previous job, so nothing from earlier runs was present. I did not copy the dylib into any bin or publish folder by hand.
 
 ## Step 1: stage the dylib
 
