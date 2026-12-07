@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The opt-out of Always Retry: the runtime configuration of this project sets OpenTransport.Quic.AlwaysRetry to false, as a
+    host would. The switch is read once, when msquic is first opened, and the msquic counters are of the process, so the tests
+    need a process of their own. The default (the switch not set) is tested in OpenTransport.Quic.AlwaysRetryTests.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>OpenTransport.Quic.RetryOptOutTests</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="OpenTransport.Quic.AlwaysRetry" Value="false" />
+    <PackageReference Include="TUnit" />
+    <ProjectReference Include="../../src/OpenTransport.Quic/OpenTransport.Quic.csproj" />
+    <ProjectReference Include="../../src/OpenTransport.WebTransport/OpenTransport.WebTransport.csproj" />
+    <Compile Include="../Common/LoopbackCertificate.cs" Link="Common/LoopbackCertificate.cs" />
+    <Compile Include="../Common/QuicLoopback.cs" Link="Common/QuicLoopback.cs" />
+    <Compile Include="../Common/MsQuicGlobals.cs" Link="Common/MsQuicGlobals.cs" />
+    <Compile
+      Include="../OpenTransport.WebTransport.Tests/LoopbackWebTransport.cs"
+      Link="WebTransport/LoopbackWebTransport.cs"
+    />
+  </ItemGroup>
+</Project>

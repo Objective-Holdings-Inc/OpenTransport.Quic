@@ -44,14 +44,14 @@ three-way diff against upstream trivial.
 | `QuicConnection.cs` | 40872 | Connection, event dispatch | LIFT+: handle `DATAGRAM_STATE_CHANGED` / `DATAGRAM_RECEIVED` / `DATAGRAM_SEND_STATE_CHANGED` in `HandleConnectionEvent` (they fall to `_ => QUIC_STATUS_SUCCESS` today [verified: `QuicConnection.cs`@v11.0.0 L767-779]) |
 | `QuicConnection.SslConnectionOptions.cs` | 11862 | Remote certificate validation | LIFT+: calls the REWRITE `CertificateValidation` on Unix (§ 4) |
 | `QuicConnection.Unsupported.cs` | 412 | PNSE stub | DROP |
-| `QuicListener.cs` | 20620 | Listener | LIFT |
+| `QuicListener.cs` | 20620 | Listener | LIFT+: a failed handshake queues its result before its connection is disposed, so its place in the accept backlog is not held for the shutdown ([accepted-differences.md](accepted-differences.md)); `PendingConnections` for the tests |
 | `QuicListener.Unsupported.cs` | 410 | PNSE stub | DROP |
 | `QuicStream.cs` | 36253 | Stream state machine | LIFT |
 | `QuicStream.Stream.cs` | 8298 | `Stream` overrides | LIFT |
-| `LocalAppContextSwitches.cs` | 906 | `System.Net.Quic.DisableConfigurationCache`, `System.Net.Quic.AppLocalMsQuic` | LIFT+: switch names (open decision 4) |
+| `LocalAppContextSwitches.cs` | 906 | `System.Net.Quic.DisableConfigurationCache`, `System.Net.Quic.AppLocalMsQuic` | LIFT+: switch names (open decision 4); the added switch `OpenTransport.Quic.AlwaysRetry` (on by default, `false` is the opt-out; [webtransport-lift.md](webtransport-lift.md) section 4.4) |
 | `NetEventSource.Quic.cs` | 595 | `EventSource` `Private.InternalDiagnostics.System.Net.Quic` | LIFT+: rename to `Private.InternalDiagnostics.OpenTransport.Quic`; a second source with the framework's name in one process would share its GUID [unverified: whether `EventSource` throws or silently merges] |
 | `NetEventSource.Quic.Counters.cs` | 13270 | Meter `Private.InternalDiagnostics.System.Net.Quic.MsQuic` | LIFT+: rename the meter the same way |
-| `Internal/MsQuicApi.cs` | 11526 | Loads msquic, opens the API table, version gates | LIFT+: native load path per RID (§ 2 of [native-build-and-packaging.md](native-build-and-packaging.md)); registration `AppName` `"OpenTransport.Quic"` |
+| `Internal/MsQuicApi.cs` | 11526 | Loads msquic, opens the API table, version gates | LIFT+: native load path per RID (§ 2 of [native-build-and-packaging.md](native-build-and-packaging.md)); registration `AppName` `"OpenTransport.Quic"`; with the `AlwaysRetry` switch on (the default), `AllocateMsQuicApi` sets the global parameter `QUIC_PARAM_GLOBAL_RETRY_MEMORY_PERCENT` to 0 right after opening the API table, and `EveryConnectionIsRetried` reads it back for the WebTransport listener |
 | `Internal/MsQuicApi.NativeMethods.cs` | 12000 | SafeHandle-taking wrappers over the API table, including an unused `DatagramSend` wrapper [verified: L379] | LIFT |
 | `Internal/MsQuicBuffers.cs` | 3916 | Copies managed buffers into native `QUIC_BUFFER`s | LIFT, then cherry-pick runtime#135591 (send buffer leak, main only) |
 | `Internal/MsQuicConfiguration.cs` | 16091 | `QUIC_SETTINGS` + credential load | LIFT+: `DatagramReceiveEnabled` setting; cherry-pick runtime#136645 and #134585 |
@@ -198,3 +198,5 @@ Intentional additions (the only ones): the datagram members in
 guard (`SurfaceParityTests.PublicSurfaceMatchesSystemNetQuicExceptDatagrams`, D1 in
 `DESIGN-LOCK.md`), which compares our public API (reflection over our own assembly at test time is
 not a product hack) with `System.Net.Quic`'s after removing the datagram allow-list.
+
+Internals shared with the layers above and the tests (`InternalsVisibleTo`, no public surface): `OpenTransport.Quic` shows its internals to `OpenTransport.WebTransport` (`MsQuicApi.EveryConnectionIsRetried`, `QuicListener.PendingConnections`) and to the test projects `OpenTransport.Quic.Tests`, `OpenTransport.Quic.AlwaysRetryTests` and `OpenTransport.Quic.RetryOptOutTests`; `OpenTransport.WebTransport` shows its internals to its tests, `OpenTransport.Quic.AllocationTests`, `OpenTransport.Quic.AlwaysRetryTests` and `OpenTransport.Quic.RetryOptOutTests` (`WebTransportListener.BacklogPlacesInUse` is read by the flood tests).

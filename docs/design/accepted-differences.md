@@ -97,3 +97,30 @@ WebTransport listener does, to hold each remote address to its limit while hands
 A registration on the token can now run on the msquic thread that completes the shutdown, as it already
 could for a shutdown during the callback. Pinned by
 `tests/OpenTransport.Quic.Tests/ConnectionOptionsCallbackTokenTests.cs`.
+
+## A failed handshake gives its place in the accept backlog back before its connection is disposed
+
+Upstream disposes the connection of a failed handshake and only then queues the failure for
+`AcceptConnectionAsync`, and the place of the handshake in the accept backlog (`ListenBacklog`) is
+given back when the accept loop reads the queue. The disposal is a normal shutdown that waits for
+SHUTDOWN_COMPLETE, and for a peer that never answers the close that takes seconds (about 4 s measured
+for a peer that echoes the Retry and then stays silent), so one host could keep every place of the
+backlog taken by handshakes that were already refused or failed (issue OpenTransport.Quic-archive#1). Here the token of the
+options callback is cancelled and the failure is queued first, and the connection is disposed after
+that; a place is held until the result is read, not until msquic has finished with the connection.
+msquic still holds the closing connection for those seconds, so the memory of a connection that is
+closing is not bounded by the backlog but by the rate at which a host can start handshakes (each is
+refused in the options callback, or fails, after its Retry round trip). Pinned by
+`tests/OpenTransport.WebTransport.Tests/HandshakeAdmissionTests.cs`
+(`ASustainedFloodFromOneAddressKeepsTheBacklogFree`).
+
+## Retry for every connection by default
+
+`System.Net.Quic` leaves the Retry memory limit of msquic alone, so msquic sends a Retry packet only while the handshakes in progress
+hold more memory than that limit. This library sets the limit to 0 when it opens msquic, so every connection is answered with a Retry
+packet, unless the AppContext switch `OpenTransport.Quic.AlwaysRetry` is set to `false`; the surface is unchanged (the switch adds no
+member). The parameter belongs to the msquic module of the process, so in a process that also uses `System.Net.Quic` through the same
+module (Linux) the behaviour of that listener changes too. Owner decision (2026-12-07, issue OpenTransport.Quic-archive#1): "Option 1:
+Retry + cap". A listener of the WebTransport layer with `MaxHandshakesPerAddress` above 0 does not start when the switch is `false` (the cap would count addresses nobody validated): that deployment sets the cap to 0. The cost, the process-wide effect, and where it must be turned off are in
+[webtransport-lift.md § 4.4](webtransport-lift.md#44-issue-opentransportquic-archive3-handshakes-that-never-finish). Pinned by
+`tests/OpenTransport.Quic.AlwaysRetryTests` (the default) and `tests/OpenTransport.Quic.RetryOptOutTests` (the opt-out).

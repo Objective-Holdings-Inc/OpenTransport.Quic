@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Always Retry is on by default: this project sets nothing, so every test here runs with the default of the library. The
+    switch is read once, when msquic is first opened, and the msquic counters are of the process, so the tests need a process
+    of their own. The opt-out (the switch set to false) is tested in OpenTransport.Quic.RetryOptOutTests.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>OpenTransport.Quic.AlwaysRetryTests</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="TUnit" />
+    <ProjectReference Include="../../src/OpenTransport.Quic/OpenTransport.Quic.csproj" />
+    <ProjectReference Include="../../src/OpenTransport.WebTransport/OpenTransport.WebTransport.csproj" />
+    <Compile Include="../Common/LoopbackCertificate.cs" Link="Common/LoopbackCertificate.cs" />
+    <Compile Include="../Common/QuicLoopback.cs" Link="Common/QuicLoopback.cs" />
+    <Compile Include="../Common/MsQuicGlobals.cs" Link="Common/MsQuicGlobals.cs" />
+    <!-- The flood peer and the loopback listener of the WebTransport tests, for RetryAdmissionTests (the per-address cap with Retry on). -->
+    <Compile
+      Include="../OpenTransport.WebTransport.Tests/SilentInitialPeer.cs"
+      Link="WebTransport/SilentInitialPeer.cs"
+    />
+    <Compile
+      Include="../OpenTransport.WebTransport.Tests/LoopbackWebTransport.cs"
+      Link="WebTransport/LoopbackWebTransport.cs"
+    />
+    <Compile
+      Include="../OpenTransport.WebTransport.Tests/FloodMeasurement.cs"
+      Link="WebTransport/FloodMeasurement.cs"
+    />
+  </ItemGroup>
+</Project>

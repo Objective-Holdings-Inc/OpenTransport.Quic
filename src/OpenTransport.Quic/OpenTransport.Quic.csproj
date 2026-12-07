@@ -19,6 +19,9 @@
     </AssemblyAttribute>
     <EmbeddedResource Update="Resources/Strings.resx" ClassName="SR" EmitFormatMethods="true" />
     <InternalsVisibleTo Include="OpenTransport.Quic.Tests" />
+    <InternalsVisibleTo Include="OpenTransport.Quic.AlwaysRetryTests" />
+    <InternalsVisibleTo Include="OpenTransport.Quic.RetryOptOutTests" />
+    <InternalsVisibleTo Include="OpenTransport.WebTransport" />
     <!-- The msquic libraries travel in OpenTransport.Quic.Native as runtimes/<rid>/native assets; pack turns this reference
          into a package dependency (with ReferenceOutputAssembly=false it would not, and consumers would get no library). -->
     <ProjectReference Include="../OpenTransport.Quic.Native/OpenTransport.Quic.Native.csproj" />

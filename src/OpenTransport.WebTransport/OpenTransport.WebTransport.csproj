@@ -12,6 +12,8 @@
     <AdditionalFiles Include="PublicAPI.Shipped.txt" />
     <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
     <InternalsVisibleTo Include="OpenTransport.WebTransport.Tests" />
+    <InternalsVisibleTo Include="OpenTransport.Quic.AlwaysRetryTests" />
+    <InternalsVisibleTo Include="OpenTransport.Quic.RetryOptOutTests" />
     <InternalsVisibleTo Include="OpenTransport.Quic.AllocationTests" />
     <ProjectReference Include="../OpenTransport.Quic/OpenTransport.Quic.csproj" />
   </ItemGroup>

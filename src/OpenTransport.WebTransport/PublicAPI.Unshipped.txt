@@ -102,6 +102,8 @@ OpenTransport.WebTransport.WebTransportListenerOptions.MaxConnections.get -> int
 OpenTransport.WebTransport.WebTransportListenerOptions.MaxConnections.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.MaxConnectionsPerAddress.get -> int
 OpenTransport.WebTransport.WebTransportListenerOptions.MaxConnectionsPerAddress.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.MaxHandshakesPerAddress.get -> int
+OpenTransport.WebTransport.WebTransportListenerOptions.MaxHandshakesPerAddress.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.MaxIncomingStreams.get -> int
 OpenTransport.WebTransport.WebTransportListenerOptions.MaxIncomingStreams.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.MaxPendingIncomingStreams.get -> int

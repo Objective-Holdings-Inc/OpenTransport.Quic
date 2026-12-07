@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Linq;
 using System.Net;
 using System.Security.Authentication;
 using System.Threading;
@@ -58,6 +59,213 @@ public sealed class HandshakeAdmissionTests
         await using WebTransportSession serverScope = serverSession;
         await Assert.That(serverSession.SessionId).IsEqualTo(0);
         await Assert.That(server.Listener.HandshakesInFlight).IsLessThanOrEqualTo(4);
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task ASustainedFloodFromOneAddressKeepsTheBacklogFree(
+        CancellationToken cancellationToken
+    )
+    {
+        // Issue OpenTransport.Quic-archive#1, no option set. One host that echoes the Retry sends 600 handshakes in a row and never
+        // answers one. The cap holds 16 of them and refuses the others in the options callback. What this test measures is the
+        // places of the QUIC accept backlog that are taken while the flood runs, not the handshakes the listener tracks: a refused
+        // connection that is still being closed (a peer that never answers the close keeps it for seconds) must not hold its place,
+        // or the host keeps all 512 places with 16 counted. Red when the failed handshake is disposed before its result is queued
+        // (the place is given back only when the accept loop reads it): the peak was in the hundreds. The good client connects while
+        // the flood is going on, after 100 refusals
+        int cap = new WebTransportListenerOptions().MaxHandshakesPerAddress;
+        using var refusals = new RefusalCount("handshakes-per-address", target: 100);
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync();
+        await using var backlog = new BacklogSampler(server.Listener);
+        Task<SilentInitialPeer> flooding = SilentInitialPeer.FloodAsync(
+            server.Listener.LocalEndPoint,
+            s_floodAddress,
+            MoreThanTheBacklog,
+            cancellationToken
+        );
+
+        await refusals.Reached.WaitAsync(s_answered, cancellationToken);
+        (WebTransportSession client, WebTransportSession serverSession) = await server
+            .ConnectAsync(cancellationToken)
+            .WaitAsync(s_served, cancellationToken);
+        await using WebTransportSession clientScope = client;
+        await using WebTransportSession serverScope = serverSession;
+        await Assert.That(serverSession.SessionId).IsEqualTo(0);
+
+        await using SilentInitialPeer flood = await flooding;
+        await flood.WaitAnsweredAsync(cancellationToken).WaitAsync(s_answered, cancellationToken);
+        await Assert.That(refusals.Count).IsGreaterThanOrEqualTo(MoreThanTheBacklog - cap);
+        // The flood's own handshakes that wait for their first answer are the only other places: at most its window, and one more
+        // for the handshake the options callback is deciding on at that sample
+        await Assert.That(backlog.Peak).IsLessThanOrEqualTo(cap + SilentInitialPeer.Window + 1);
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task MaxHandshakesPerAddressZeroIsNoLimit(CancellationToken cancellationToken)
+    {
+        // The lever is off at 0: 40 handshakes of one address, more than the default of 16, are all kept, each in a place of
+        // the QUIC backlog
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
+            new WebTransportListenerOptions { MaxHandshakesPerAddress = 0 }
+        );
+        await using SilentInitialPeer flood = await SilentInitialPeer.FloodAsync(
+            server.Listener.LocalEndPoint,
+            s_floodAddress,
+            40,
+            cancellationToken
+        );
+        await flood.WaitAnsweredAsync(cancellationToken).WaitAsync(s_answered, cancellationToken);
+
+        await Assert.That(server.Listener.HandshakesInFlight).IsEqualTo(40);
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task ThirtyOneHostsAtTheDefaultCapDoNotFillTheBacklogAndTheGoodClientIsServed(
+        CancellationToken cancellationToken
+    )
+    {
+        // The arithmetic of the backlog behind section 4.4: 512 places, 16 for each host, so 31 hosts hold 496 and leave 16. Each host
+        // sends exactly the cap, so this pins the places of the backlog, not the refusals of the cap (the sustained flood test does)
+        await using LoopbackWebTransport server = await StartWithLongHandshakeTimeoutAsync();
+        await using HostFloods floods = await HostFloods.StartAsync(
+            server.Listener.LocalEndPoint,
+            hosts: 31,
+            cancellationToken
+        );
+
+        await Assert.That(server.Listener.HandshakesInFlight).IsEqualTo(31 * s_defaultCap);
+        (WebTransportSession client, WebTransportSession serverSession) = await server
+            .ConnectAsync(cancellationToken)
+            .WaitAsync(s_served, cancellationToken);
+        await using WebTransportSession clientScope = client;
+        await using WebTransportSession serverScope = serverSession;
+        await Assert.That(serverSession.SessionId).IsEqualTo(0);
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task ThirtyTwoHostsAtTheDefaultCapHoldAllPlacesAndTheGoodClientIsNotServed(
+        CancellationToken cancellationToken
+    )
+    {
+        // What the cap does not bound: 32 hosts that each own their address hold 32 x 16 = 512 places, all of the QUIC accept
+        // backlog, and the ClientHello of the good client finds none: the QUIC listener refuses it and its connect fails
+        await using LoopbackWebTransport server = await StartWithLongHandshakeTimeoutAsync();
+        await using HostFloods floods = await HostFloods.StartAsync(
+            server.Listener.LocalEndPoint,
+            hosts: 32,
+            cancellationToken
+        );
+
+        await Assert.That(server.Listener.HandshakesInFlight).IsEqualTo(32 * s_defaultCap);
+        await Assert
+            .That(async () =>
+                await WebTransportSession
+                    .ConnectAsync(
+                        server.GetUri("/"),
+                        server.CreateClientOptions(),
+                        cancellationToken
+                    )
+                    .AsTask()
+                    .WaitAsync(s_served, cancellationToken)
+            )
+            .Throws<WebTransportException>();
+        await Assert.That(server.Listener.HandshakesInFlight).IsEqualTo(32 * s_defaultCap);
+    }
+
+    // The default cap, 16, from the options: the tests of the bound read it from there, not from a copy
+    private static readonly int s_defaultCap =
+        new WebTransportListenerOptions().MaxHandshakesPerAddress;
+
+    // A handshake timeout longer than the floods of 32 hosts need (about 9 s, close to the default of 10 s): no place is given back
+    // by the timeout while they are sent
+    private static Task<LoopbackWebTransport> StartWithLongHandshakeTimeoutAsync() =>
+        LoopbackWebTransport.StartAsync(
+            new WebTransportListenerOptions { HandshakeTimeout = TimeSpan.FromMinutes(10) }
+        );
+
+    // One flood for each of several hosts (127.0.0.2, 127.0.0.3, ...), each of exactly the default cap of handshakes, with the
+    // ClientHello of one recording. A handshake beyond the cap is refused, and a peer that never answers the close keeps the
+    // closing connection in msquic for seconds, so no host sends more than the cap. The hosts start in groups of four, a group
+    // after the other: a burst of all of them makes the server drop datagrams and refuse handshakes for other reasons than the cap.
+    // The places of a silent handshake are given back by msquic after about 16 to 20 s whatever the handshake timeout, so the
+    // floods of all hosts must be in before the first of them ends; that is checked, not assumed
+    private sealed class HostFloods : IAsyncDisposable
+    {
+        private const int Group = 4;
+        private static readonly TimeSpan s_sendingBudget = TimeSpan.FromSeconds(12);
+        private readonly List<SilentInitialPeer> _floods = [];
+
+        public static async Task<HostFloods> StartAsync(
+            IPEndPoint target,
+            int hosts,
+            CancellationToken cancellationToken
+        )
+        {
+            var floods = new HostFloods();
+            try
+            {
+                IPAddress[] sources = new IPAddress[hosts];
+                for (int host = 0; host < hosts; host++)
+                {
+                    sources[host] = new IPAddress([127, 0, 0, (byte)(2 + host)]);
+                }
+
+                var recorded = await SilentInitialPeer.RecordClientHelloAsync(
+                    sources[0],
+                    cancellationToken
+                );
+                var sending = Stopwatch.StartNew();
+                foreach (IPAddress[] group in sources.Chunk(Group))
+                {
+                    Task<SilentInitialPeer>[] starting = new Task<SilentInitialPeer>[group.Length];
+                    for (int i = 0; i < group.Length; i++)
+                    {
+                        starting[i] = SilentInitialPeer.FloodAsync(
+                            target,
+                            group[i],
+                            s_defaultCap,
+                            cancellationToken,
+                            recorded: recorded
+                        );
+                    }
+
+                    SilentInitialPeer[] started = await Task.WhenAll(starting);
+                    floods._floods.AddRange(started);
+                    foreach (SilentInitialPeer flood in started)
+                    {
+                        await flood
+                            .WaitAnsweredAsync(cancellationToken)
+                            .WaitAsync(s_answered, cancellationToken);
+                    }
+                }
+
+                if (sending.Elapsed > s_sendingBudget)
+                {
+                    throw new InvalidOperationException(
+                        $"The floods of {hosts} hosts took {sending.Elapsed.TotalSeconds:F1} s: the first handshakes would end before the last host has sent its own."
+                    );
+                }
+            }
+            catch
+            {
+                await floods.DisposeAsync();
+                throw;
+            }
+
+            return floods;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            foreach (SilentInitialPeer flood in _floods)
+            {
+                await flood.DisposeAsync();
+            }
+        }
     }
 
     [Test]
@@ -128,7 +336,7 @@ public sealed class HandshakeAdmissionTests
         // Finding N5: the listener serves one connection; the next handshake is refused when the ClientHello arrives, before
         // the server pays for the TLS handshake (the client sees the TLS alert user_canceled), and the refusal is counted
         long refusals = 0;
-        using MeterListener meters = RefusalListener(
+        using MeterListener meters = FloodMeasurement.RefusalListener(
             "connections",
             () => Interlocked.Increment(ref refusals)
         );
@@ -279,38 +487,10 @@ public sealed class HandshakeAdmissionTests
         return value;
     }
 
-    private static MeterListener RefusalListener(string reason, Action onRefusal)
-    {
-        MeterListener meters = new();
-        meters.InstrumentPublished = (instrument, listener) =>
-        {
-            if (
-                instrument.Meter.Name == WebTransportDiagnostics.MeterName
-                && instrument.Name == WebTransportDiagnostics.RefusalsName
-            )
-            {
-                listener.EnableMeasurementEvents(instrument);
-            }
-        };
-        meters.SetMeasurementEventCallback<long>(
-            (_, _, tags, _) =>
-            {
-                foreach (KeyValuePair<string, object?> tag in tags)
-                {
-                    if (tag.Key == "reason" && tag.Value is string value && value == reason)
-                    {
-                        onRefusal();
-                    }
-                }
-            }
-        );
-        meters.Start();
-        return meters;
-    }
-
     // Counts the failed handshakes the accept loop takes (the dropped-exceptions counter, tag handshake-*): when one is counted,
-    // the listener has already forgotten that handshake, because the QUIC listener disposes the connection (which cancels the
-    // token of the options callback) before it queues the failure
+    // the listener has already forgotten that handshake, because the QUIC listener cancels the token of the options callback
+    // before it queues the failure of a failed handshake (not when the handshake timeout ended it, or when the shutdown of the
+    // connection is already cancelling the token on the msquic thread: the handshake can be counted for a moment longer)
     private sealed class FailedHandshakes : IDisposable
     {
         private readonly MeterListener _meters = new();

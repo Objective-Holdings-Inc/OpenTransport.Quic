@@ -29,6 +29,7 @@ internal sealed record Http3Limits(
     public static readonly TimeSpan MaxTimeout = TimeSpan.FromHours(1);
 
     public const int DefaultMaxConnections = 256;
+    public const int DefaultMaxHandshakesPerAddress = 16;
     public const int DefaultMaxPendingRequestsPerConnection = 16;
     public const int DefaultMaxStreamsPerSession = 100;
     public const int DefaultMaxConnectionMemory = 8 * 1024 * 1024;

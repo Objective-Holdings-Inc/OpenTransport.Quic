@@ -20,5 +20,14 @@ namespace System
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get => GetCachedSwitchValue("OpenTransport.Quic.AppLocalMsQuic", ref s_appLocalMsQuic);
         }
+
+        // Process-wide: read once, when msquic is first opened (MsQuicApi.AllocateMsQuicApi). On by default: every connection is
+        // answered with a Retry packet. Set to false to opt out: the library then leaves the retry memory limit of msquic untouched.
+        private static int s_alwaysRetry;
+        internal static bool AlwaysRetry
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get => GetCachedSwitchValue("OpenTransport.Quic.AlwaysRetry", ref s_alwaysRetry, defaultValue: true);
+        }
     }
 }

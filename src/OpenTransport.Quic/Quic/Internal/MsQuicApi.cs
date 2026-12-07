@@ -219,7 +219,42 @@ internal sealed unsafe partial class MsQuicApi
             throw ThrowHelper.GetExceptionForMsQuicStatus(openStatus);
         }
 
+        if (LocalAppContextSwitches.AlwaysRetry)
+        {
+            // msquic answers a new connection with a Retry packet while the memory held by handshakes exceeds this limit (in 1/65535 of
+            // the host's memory); 0 makes it every connection. The setting is global to the msquic module of the process, so it holds
+            // for every user of the module: every listener of this library, and System.Net.Quic (a Kestrel HTTP/3 listener) where it
+            // loads the same libmsquic. The switch is on by default; set OpenTransport.Quic.AlwaysRetry to false to leave msquic's own limit.
+            ushort retryMemoryLimit = 0;
+            int status = apiTable->SetParam(null, QUIC_PARAM_GLOBAL_RETRY_MEMORY_PERCENT, sizeof(ushort), &retryMemoryLimit);
+            if (StatusFailed(status))
+            {
+                MsQuicClose(apiTable);
+                throw ThrowHelper.GetExceptionForMsQuicStatus(status, message: "SetParam(QUIC_PARAM_GLOBAL_RETRY_MEMORY_PERCENT) failed");
+            }
+        }
+
         return new MsQuicApi(apiTable);
+    }
+
+    /// <summary>
+    /// OpenTransport: true when msquic answers every connection with a Retry packet right now: the switch is on (the default) and the
+    /// retry memory limit of msquic still reads 0 (another user of the msquic module can set it again). A listener that relies on the
+    /// Retry (the per-address cap of the WebTransport layer counts only addresses that echoed a token) refuses to start otherwise.
+    /// </summary>
+    internal static bool EveryConnectionIsRetried() => LocalAppContextSwitches.AlwaysRetry && ReadRetryMemoryLimit() == 0;
+
+    private static ushort ReadRetryMemoryLimit()
+    {
+        ushort retryMemoryLimit = 0;
+        uint size = sizeof(ushort);
+        int status = Api.ApiTable->GetParam(null, QUIC_PARAM_GLOBAL_RETRY_MEMORY_PERCENT, &size, &retryMemoryLimit);
+        if (StatusFailed(status))
+        {
+            throw ThrowHelper.GetExceptionForMsQuicStatus(status, message: "GetParam(QUIC_PARAM_GLOBAL_RETRY_MEMORY_PERCENT) failed");
+        }
+
+        return retryMemoryLimit;
     }
 
     private static bool TryOpenMsQuic(out QUIC_API_TABLE* apiTable, out int openStatus)

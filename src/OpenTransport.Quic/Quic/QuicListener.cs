@@ -108,6 +108,10 @@ public sealed partial class QuicListener : IAsyncDisposable
     /// Starts as <see cref="QuicListenerOptions.ListenBacklog"/>, decrements with each NEW_CONNECTION, increments with <see cref="AcceptConnectionAsync" />.
     /// </summary>
     private int _pendingConnectionsCapacity;
+    private readonly int _listenBacklog;
+
+    /// <summary>OpenTransport: the places of the accept backlog that are taken now (handshakes in progress and results not yet accepted), for the tests of the WebTransport layer.</summary>
+    internal int PendingConnections => _listenBacklog - Volatile.Read(ref _pendingConnectionsCapacity);
 
     /// <summary>
     /// The actual listening endpoint.
@@ -144,6 +148,7 @@ public sealed partial class QuicListener : IAsyncDisposable
         // Save the connection options before starting the listener
         _connectionOptionsCallback = options.ConnectionOptionsCallback;
         _acceptQueue = Channel.CreateUnbounded<object>();
+        _listenBacklog = options.ListenBacklog;
         _pendingConnectionsCapacity = options.ListenBacklog;
 
         // Start the listener, from now on MsQuic events will come.
@@ -283,12 +288,14 @@ public sealed partial class QuicListener : IAsyncDisposable
                 NetEventSource.Error(connection, $"{connection} Connection handshake timed out: {oce}");
             }
 
+            // OpenTransport: the result is queued before the connection is disposed, see the generic catch block below.
             Exception ex = ExceptionDispatchInfo.SetCurrentStackTrace(new QuicException(QuicError.ConnectionTimeout, null, SR.Format(SR.net_quic_handshake_timeout, handshakeTimeout), oce));
-            await connection.DisposeAsync().ConfigureAwait(false);
             if (!_acceptQueue.Writer.TryWrite(ex))
             {
-                // Channel has been closed, connection is already disposed, do nothing.
+                // Channel has been closed, nothing is handed out.
             }
+
+            await connection.DisposeAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -319,14 +326,33 @@ public sealed partial class QuicListener : IAsyncDisposable
                 NetEventSource.Error(connection, $"{connection} Connection handshake failed: {ex}");
             }
 
-            await connection.DisposeAsync().ConfigureAwait(false);
-            if (!_acceptQueue.Writer.TryWrite(
-                    wrapException ?
-                        ExceptionDispatchInfo.SetCurrentStackTrace(new QuicException(QuicError.CallbackError, null, SR.net_quic_callback_error, ex)) :
-                        ex))
+            // OpenTransport: the place of the handshake in the accept backlog is given back when the accept loop reads this result,
+            // so the result is queued before the connection is disposed. The disposal is a shutdown that waits for the peer (or for
+            // msquic to give up on a peer that never answers, seconds), and a place held that long lets one host that refuses to
+            // answer fill the backlog with handshakes that are already over. The token of the options callback is cancelled first,
+            // so the registrations of a caller that counts handshakes run before the failure can be read, unless the shutdown of the
+            // connection is already cancelling the token on the msquic thread (then they may still be running, and the caller
+            // counts the handshake for a moment longer). A registration that throws is reported as the failure of the handshake:
+            // an exception must not leave this async void method, and the result must be queued and the connection disposed.
+            // See docs/design/accepted-differences.md.
+            Exception failure = wrapException ?
+                ExceptionDispatchInfo.SetCurrentStackTrace(new QuicException(QuicError.CallbackError, null, SR.net_quic_callback_error, ex)) :
+                ex;
+            try
             {
-                // Channel has been closed, connection is already disposed, do nothing.
+                await linkedCts.CancelAsync().ConfigureAwait(false);
             }
+            catch (Exception cancelFailure)
+            {
+                failure = ExceptionDispatchInfo.SetCurrentStackTrace(new QuicException(QuicError.CallbackError, null, SR.net_quic_callback_error, cancelFailure));
+            }
+
+            if (!_acceptQueue.Writer.TryWrite(failure))
+            {
+                // Channel has been closed, nothing is handed out.
+            }
+
+            await connection.DisposeAsync().ConfigureAwait(false);
         }
     }
 

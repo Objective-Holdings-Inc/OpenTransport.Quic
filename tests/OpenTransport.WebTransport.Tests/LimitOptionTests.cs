@@ -59,6 +59,7 @@ public sealed class LimitOptionTests
         }
 
         yield return ("MaxConnections 0", o => o.MaxConnections = 0);
+        yield return ("MaxHandshakesPerAddress -1", o => o.MaxHandshakesPerAddress = -1);
         yield return ("MaxSessionsPerConnection 0", o => o.MaxSessionsPerConnection = 0);
         yield return (
             "MaxSessionsPerConnection above MaxIncomingStreams",
@@ -191,6 +192,7 @@ public sealed class LimitOptionTests
         await Assert.That(client.ConnectionReceiveWindow).IsEqualTo(16 * 1024 * 1024);
         await Assert.That(client.StreamReceiveWindow).IsEqualTo(64 * 1024);
         await Assert.That(listener.MaxConnections).IsEqualTo(256);
+        await Assert.That(listener.MaxHandshakesPerAddress).IsEqualTo(16);
         await Assert.That(listener.MaxSessionsPerConnection).IsEqualTo(100);
         await Assert.That(listener.MaxPendingRequestsPerConnection).IsEqualTo(16);
         await Assert.That(listener.MaxStreamsPerSession).IsEqualTo(100);

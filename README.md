@@ -37,6 +37,33 @@ msquic, `SendDatagram` and a connection with `DatagramReceiveEnabled = true` thr
 `PlatformNotSupportedException`; streams are not affected. The macOS and Windows packages ship an
 msquic that meets the minimum; on Linux it is whatever `libmsquic.so.2` the system provides.
 
+## Retry on every connection (default)
+
+A server of this library answers the first Initial packet of **every** connection with a Retry packet, so a handshake exists only
+for a peer that receives at its address (RFC 9000 section 8.1). It is the AppContext switch `OpenTransport.Quic.AlwaysRetry`, **on by
+default**; set it to `false` in the runtime configuration to opt out (the library then leaves msquic's own limit untouched). Know
+before you ship:
+
+- every new connection pays **one extra round trip**, and a returning client pays it every time (msquic does not issue NEW_TOKEN);
+  this surface enables no 0-RTT, which a Retry would discard;
+- **upgrading turns it on**: a deployment of several instances without a balancer that pins a client to one instance, or with
+  clients that ignore a Retry, stalls its clients with nothing in a counter or a log; check this before you upgrade;
+- the setting is **process-wide**: it belongs to the msquic module, so it also covers other users of the module in the same process,
+  such as System.Net.Quic (a Kestrel HTTP/3 listener) on Linux (on Windows only where the module is shared, unverified);
+- the token of a Retry is protected with a per-process key: **several instances or a load balancer** that can send the echo to another
+  instance than the first Initial packet drop the client until its timeout, so such deployments need the opt-out, and a NAT mapping
+  that changes between the Retry and the echo stalls the client too;
+- the WebTransport option `MaxHandshakesPerAddress` (default 16) relies on it: a listener with the cap above 0 does not start when
+  the switch is `false`, so a deployment that opts out sets the cap to 0; it is also 0 behind a proxy or load balancer that rewrites
+  the source address, behind NAT64 or a carrier-grade NAT;
+- it is not a rate limit: msquic answers a Retry with a stateless operation that it caps, about 1000 a second for each binding, and a
+  spoofed flood of that size blocks new connections; 1000 simultaneous real clients on one listener did not all finish within the
+  10 s handshake timeout in the test;
+- the statements about msquic's limits, token key and NEW_TOKEN come from msquic's main sources and are not checked against the pinned
+  2.6.4, and browsers' handling of a Retry on this surface was not captured.
+
+The reasons, the numbers and the tests are in [docs/design/webtransport-lift.md](docs/design/webtransport-lift.md) section 4.4.
+
 ## Build
 
 ```text

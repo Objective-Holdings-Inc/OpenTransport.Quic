@@ -21,6 +21,7 @@ public sealed class WebTransportListener : IAsyncDisposable
     private readonly Http3Limits _limits;
     private readonly int _maxConnections;
     private readonly int _maxConnectionsPerAddress;
+    private readonly int _maxHandshakesPerAddress;
     private readonly int _datagramQueueCapacity;
     private readonly int _datagramQueueMaxBytes;
     private readonly int _pendingStreamCapacity;
@@ -51,6 +52,7 @@ public sealed class WebTransportListener : IAsyncDisposable
         _limits = limits;
         _maxConnections = options.MaxConnections;
         _maxConnectionsPerAddress = options.MaxConnectionsPerAddress;
+        _maxHandshakesPerAddress = options.MaxHandshakesPerAddress;
         _datagramQueueCapacity = options.ReceivedDatagramQueueCapacity;
         _datagramQueueMaxBytes = options.ReceivedDatagramQueueMaxBytes;
         _pendingStreamCapacity = options.MaxPendingIncomingStreams;
@@ -66,6 +68,9 @@ public sealed class WebTransportListener : IAsyncDisposable
 
     // The options of the QUIC connections the listener accepts
     internal QuicServerConnectionOptions ConnectionOptions => _connectionOptions;
+
+    // The places of the QUIC accept backlog that are taken now: handshakes in progress and results the accept loop has not read yet
+    internal int BacklogPlacesInUse => _listener.PendingConnections;
 
     // The QUIC handshakes in progress (issue OpenTransport.Quic-archive#3)
     internal int HandshakesInFlight
@@ -141,6 +146,7 @@ public sealed class WebTransportListener : IAsyncDisposable
         );
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxConnections, 1);
         ArgumentOutOfRangeException.ThrowIfNegative(options.MaxConnectionsPerAddress);
+        ArgumentOutOfRangeException.ThrowIfNegative(options.MaxHandshakesPerAddress);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(
             options.MaxSessionsPerConnection,
             options.MaxIncomingStreams
@@ -158,6 +164,26 @@ public sealed class WebTransportListener : IAsyncDisposable
             options.MaxConnectionMemory,
             WebTransportDraftProfiles.Resolve(options.Drafts, nameof(options))
         );
+
+        // The cap counts only addresses that echoed the token of a Retry packet when msquic sends one for every connection (the
+        // OpenTransport.Quic.AlwaysRetry switch, on by default). With the switch set to false, or when another user of the msquic
+        // module has set the limit again, it would count source addresses nobody has validated, and a spoofer could use it to get
+        // the clients of a victim address refused: the listener does not start, it is not left to spoofing. The limit is read once
+        if (
+            options.MaxHandshakesPerAddress > 0
+            && QuicListener.IsSupported
+            && !MsQuicApi.EveryConnectionIsRetried()
+        )
+        {
+            throw new InvalidOperationException(
+                "MaxHandshakesPerAddress is above 0, but msquic does not answer every connection with a Retry packet: either "
+                    + "OpenTransport.Quic.AlwaysRetry is set to false, or another user of the msquic module of this process set the Retry "
+                    + "memory limit again. The limit would count source addresses that have not received a Retry packet, and a peer that "
+                    + "spoofs the address of a victim could use it to get the clients of that address refused. Set "
+                    + "MaxHandshakesPerAddress to 0 (the deployments that opt out of the Retry need that anyway), or remove the opt-out or "
+                    + "the other setting."
+            );
+        }
 
         var connectionOptions = new QuicServerConnectionOptions
         {
@@ -230,6 +256,13 @@ public sealed class WebTransportListener : IAsyncDisposable
             )
             {
                 refusal = "connections-per-address";
+            }
+            else if (
+                _maxHandshakesPerAddress > 0
+                && _handshakesPerAddress.GetValueOrDefault(address) >= _maxHandshakesPerAddress
+            )
+            {
+                refusal = "handshakes-per-address";
             }
             else
             {

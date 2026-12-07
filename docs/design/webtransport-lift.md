@@ -163,6 +163,7 @@ it had one:
 | `CapsuleReadTimeout` | 10 s | a frame header or a capsule left half-read on a CONNECT stream: the stream is aborted with H3_MESSAGE_ERROR and the session faults with `ProtocolError`; an idle stream has no deadline, a header that arrived whole arms none, and a capsule that is being skipped (unknown type, or a DATAGRAM above 1,500 bytes) has none either, because nothing of it is held beyond the charged reader; a header that arrives in pieces inside a pending capsule keeps the deadline of the capsule |
 | `MaxConnections` | 256 | the connection is closed with H3_EXCESSIVE_LOAD |
 | `MaxConnectionsPerAddress` | 0 (no limit) | the connection is closed with H3_EXCESSIVE_LOAD; off by default because clients share addresses, a lever against one host and against whoever shares its address |
+| `MaxHandshakesPerAddress` | 16 (0 is no limit) | the ClientHello is refused before the TLS handshake goes on (the peer sees the TLS alert user_canceled) and counted in `opentransport.webtransport.refusals` with the reason `handshakes-per-address`; counts only the handshakes in progress of one host, not its connections; spoof-safe only against off-path spoofers and only with the `OpenTransport.Quic.AlwaysRetry` switch on (its default); one malicious client behind a shared address can hold the 16 places of that address, and a load balancer that rewrites the source address, NAT64 and similar translators need it at 0 (section 4.4) |
 | `NoSessionTimeout` | 30 s | a connection that has no session and no request waiting for this long is closed with H3_NO_ERROR (QUIC PINGs do not keep it alive); the decision is taken under the lock that reserves a request, so a request that arrives meanwhile is answered 503 and is not lost in the close |
 | `MaxSessionsPerConnection` | 100 | the value of `SETTINGS_WEBTRANSPORT_MAX_SESSIONS`, enforced: the request is answered 503 |
 | `MaxPendingRequestsPerConnection` | 16 | 503 (so a few connections cannot take every slot of `MaxPendingRequests`) |
@@ -255,35 +256,214 @@ Owner decision (2026-12-06, issue OpenTransport.Quic-archive#4): the defaults st
 ### 4.4 Issue OpenTransport.Quic-archive#3: handshakes that never finish
 
 Every QUIC handshake the listener has started holds one of the 512 places of the QUIC accept backlog (`ListenBacklog`, the
-lifted `QuicListener` default, not an option of this layer) from the ClientHello until it ends; a ClientHello that finds no place
-is refused by the QUIC listener and its client waits for its own handshake timeout. A peer that sends its ClientHello and then
-nothing holds its place for the whole handshake timeout, so 512 such handshakes in 10 s (about 51 a second) lock every other
-client out. msquic's own defence, a Retry packet once the handshakes use more than its memory limit (`RetryMemoryLimit`, about
-0.1 % of the host's memory; on the test host it started after about 33 handshakes), stops only peers that do not own their
-address: a host that answers the Retry with its token is held like any other.
+lifted `QuicListener` default, not an option of this layer) from the ClientHello until the accept loop has read its result (a
+connection that is handed out, or the failure of a handshake that did not finish); a ClientHello that finds no place is refused by
+the QUIC listener and its client is not served (in the 32-host test below its connect fails with a `WebTransportException`; in the
+600-handshake flood from one host on main, before the cap, the good client had neither a session nor an answer within 10 s). A peer
+that sends its ClientHello and then nothing holds its place for the whole handshake timeout, so 512 such handshakes in 10 s (about
+51 a second) lock every other client out. msquic's own defence, a Retry packet once the handshakes use more than its memory limit
+(the Retry memory limit, about 0.1 % of the host's memory; on the test host it started after about 33 handshakes), stops only peers
+that do not own their address: a host that answers the Retry with its token is held like any other. Owner decision (2026-12-07, issue OpenTransport.Quic-archive#1): option 1, Retry plus the cap: every connection is answered with a Retry packet by
+default (`OpenTransport.Quic.AlwaysRetry`), and `MaxHandshakesPerAddress` (default 16) holds one host to 16 places.
 
 | Lever | What it does | Bound |
 | --- | --- | --- |
-| `MaxConnectionsPerAddress` | counts the handshakes in progress with the connections of their host (an IPv4 address, or the /64 of an IPv6 address: one host commonly owns a whole /64, review of PR OpenTransport.Quic-archive#36; the prefix length is an owner question); a ClientHello beyond the limit is refused in the connection options callback, so its place is given back at once (the peer sees the TLS alert user_canceled) | one address holds at most this many places; off by default (0), because clients share addresses |
+| `OpenTransport.Quic.AlwaysRetry` (AppContext switch of the QUIC layer, **on by default**) | msquic answers the first Initial packet of every connection with a Retry packet, so a handshake exists only for a peer that received it (see "Always Retry" below) | an off-path peer that spoofs its address holds no place and cannot fill the places of the address it names (RFC 9000 section 8.1; tested with a peer that never answers the Retry, since the lab cannot spoof a source: `RetryAdmissionTests`); a peer that owns its address is held like any other; replayed tokens are not stopped (see below) |
+| `MaxHandshakesPerAddress` | counts only the handshakes in progress of one host (the same host key as `MaxConnectionsPerAddress`: an IPv4 address, or the /64 of an IPv6 address); a ClientHello beyond the limit is refused in the connection options callback, before the TLS handshake goes on, and counted with the reason `handshakes-per-address`; the place of a refused or failed handshake in the backlog is given back when its result is queued, not when msquic has finished closing it ([accepted-differences.md](accepted-differences.md)) | one host holds at most this many places, 16 by default, 0 is no limit; spoof-safe only against off-path spoofers and only with `AlwaysRetry` on (see "The cap and address validation"); the listener does not start with the cap above 0 unless msquic answers every connection with a Retry packet (the switch set to false, or the limit written again by another user of the msquic module, stops it) |
+| `MaxConnectionsPerAddress` | counts the handshakes in progress with the connections of their host (the host as above: one host commonly owns a whole /64, review of PR OpenTransport.Quic-archive#36; the prefix length is an owner question); a ClientHello beyond the limit is refused in the connection options callback (the peer sees the TLS alert user_canceled) | one address holds at most this many places; off by default (0), because clients share addresses |
 | `MaxConnections` | a ClientHello that finds the limit reached is refused in the callback (finding N5); handshakes in progress do not count in it | a full listener does not pay for TLS handshakes it would refuse |
 | `HandshakeTimeout` | the time a handshake may take from the ClientHello (system clock); the QUIC listener ends it then and its place is given back | a silent handshake holds a place at most this long; 10 s by default |
-| `opentransport.webtransport.handshakes` | an observable up-down counter of the handshakes in progress (all listeners of the process): the places of the backlog they hold, for a host to scrape; observable because a handshake can end on the msquic thread, where no listener callback may run | |
-| `opentransport.webtransport.refusals` | the refusals in the callback, with the reasons `connections` and `connections-per-address` | |
+| `opentransport.webtransport.handshakes` | an observable up-down counter of the handshakes in progress (all listeners of the process): the handshakes the listener tracks, for a host to scrape; it is not the occupancy of the backlog (the places a refused handshake holds while its result is queued are not in it); observable because a handshake can end on the msquic thread, where no listener callback may run | |
+| `opentransport.webtransport.refusals` | the refusals in the callback, with the reasons `connections`, `connections-per-address` and `handshakes-per-address` | |
 
-What is not bounded: a flood from many addresses, each under its limit, still holds up to 512 places for up to
-`HandshakeTimeout` each. With the defaults (no per-address limit) one host can still lock the listener out. Choosing a default
-for `MaxConnectionsPerAddress` or a separate limit for handshakes per address, and whether the QUIC listener should keep the
-handshakes in progress out of the accept backlog, were put to the owner on issue OpenTransport.Quic-archive#3. Owner decision (2026-12-06, issue OpenTransport.Quic-archive#3): the
-shipped defaults (the per-address cap counting the IPv6 /64, `HandshakeTimeout`) are accepted for now and revisited with the
-benchmark (issue OpenTransport.Quic-archive#22).
+What is not bounded, with the cap at its default of 16: a flood from 32 hosts that each own their address (512 divided by the
+limit) still holds all 512 places for up to `HandshakeTimeout` each, and then a ClientHello that finds no place is refused by the QUIC
+listener (it returns `QUIC_STATUS_CONNECTION_REFUSED`) and its client is not served (its connect fails in the test); the listener of
+System.Net.Quic does the same. `HandshakeAdmissionTests` pins the arithmetic of the backlog on the wire, with exactly 16 silent handshakes from
+each host (so the cap itself refuses nothing there; the sustained flood test and `RetryAdmissionTests` pin the refusals): 31 hosts
+hold 496 places and the good client is served, 32 hosts hold 512 and it is not. The places are given back by msquic
+only after the handshake timeout, or earlier: in a probe with a `HandshakeTimeout` of 10 minutes, the silent handshakes ended after
+16 to 20 s, consistent with the default disconnect timeout of msquic (16 s) that the library does not change, but one handshake of
+each flood of 20 outlived that and stayed until the handshake timeout, for a reason not found. So a `HandshakeTimeout` above 16 s
+does not hold most places of a peer that never acknowledges anything for longer, and an attacker keeps the 512 places by sending
+again; the probe is a measurement, not a test, and the 31 and 32-host tests send all floods within 12 s (checked in the test) so that
+no place has ended yet. A host sees it as the gauge `opentransport.webtransport.handshakes` at 512 (the QUIC accept queue holds the
+handshakes that finished too, so a slow accept loop reaches the same count). Keeping the handshakes in progress out of the accept
+backlog (issue OpenTransport.Quic-archive#3, option 4) would differ from System.Net.Quic and stays open (design lock D1).
+
+**The place of a refused handshake.** A handshake that is refused in the callback or fails is disposed, and disposing a connection is
+a shutdown that waits for the peer; a peer that never answers the close keeps msquic's closing connection for seconds (about 4 s
+measured). In the upstream listener the place in the backlog was given back only after that wait, so one host that echoed the Retry
+could send handshakes at about 130 a second, never have more than 16 counted, and keep all 512 places taken by handshakes that were
+already refused (found by the security review of this change; the old order measured a peak of 408 places taken by one host at a rate
+of about 65 handshakes a second). The listener now cancels the token of the callback and queues the failure before it disposes the
+connection ([accepted-differences.md](accepted-differences.md)). `HandshakeAdmissionTests.ASustainedFloodFromOneAddressKeepsTheBacklogFree`
+measures the places of the backlog that are taken (`QuicListener.PendingConnections`, sampled every 2 ms) while 600 handshakes
+from one host arrive and the good client connects after 100 refusals: the peak stays within the cap plus the window of the flood's
+own unanswered handshakes (16 + 32), and it measured 408 with the old order. msquic still holds the closing connections for those
+seconds, so their memory is bounded by the rate at which one host can start handshakes (each needs a Retry round trip, and each is
+refused), not by the backlog; the benchmark below must measure it.
+
+A place is taken when msquic announces the connection and counted only when the options callback runs, a hop to the thread pool
+later, so a host that echoes the Retry at the rate msquic allows holds its rate times that delay in places that no counter shows; the
+16 + 32 of the sustained test was measured on an idle loopback host, and the benchmark must measure it under load. Each refusal also
+leaves a native connection closing for seconds and a managed `QuicConnection` with its asynchronous state, and nothing bounds how
+many are closing at once except the rate.
+
+**The bound for IPv6.** The cap counts the /64 of an IPv6 address as one host. A subscriber that holds a /56 owns 256 /64s, so one
+party with a /56 is 256 hosts to the cap, and 32 of those /64s hold all 512 places by themselves; a /48 owns 65,536. For IPv6 the
+bound is therefore "16 places for each /64 the peer owns", which one subscriber can multiply by the size of its allocation, and not
+"16 places for each party". The cap makes a flood cost an attacker the allocation of 32 /64s (and the echo of the Retry token from
+each); it does not make the listener safe against a peer with a /56 (no per-subscriber prefix is knowable from the address).
+
+**The cap is a shared-address lever, and a malicious client on a shared address can use it.** The cap counts the source address the
+listener sees. One malicious subscriber behind a shared address (a NAT, a carrier-grade NAT, a shared IPv6 /64) can hold the 16
+places of that public address by echoing the Retry and then staying silent, and every other client behind the same address is refused
+until those handshakes end (at most `HandshakeTimeout`, and the peer starts new ones). Retry does not help here: the attacker owns
+its address and echoes the token. The cap trades that exposure against the lock-out of the whole listener by one host, and every
+internet-facing listener receives traffic from carrier-grade NATs. A handshake is not "milliseconds": after the Retry it takes two to
+three round trips, which on a mobile link with loss is seconds, so honest clients behind one address are refused when 16 of them
+start within that time.
+
+**Deployments that must set the cap to 0.** Where many unrelated clients share one source address by design, set
+`MaxHandshakesPerAddress` to 0 and rely on `MaxConnections` and the other levers:
+
+- a load balancer or proxy in front of the listener that rewrites the source address: every client arrives from the address of the
+  balancer, so the 16 places are the places of all clients together (this includes the first hub behind a proxy on a service port);
+- NAT64, SIIT-DC and other stateless NAT46 translators (all IPv4 clients arrive from one /64), Teredo, and any translator that maps
+  many clients to a few addresses;
+- a carrier-grade NAT with few public addresses in front of a listener that serves mostly its subscribers.
+
+#### The cap and address validation
+
+msquic sends a Retry packet (which proves that the peer receives at its address, RFC 9000 section 8.1) only once the handshakes in
+progress use more than its memory limit, about 33 handshakes on the test host. Until then the source address of an Initial packet
+is not validated: an off-path peer can send Initial packets with the address of a victim, and each is counted against that address.
+**With the switch off the cap would therefore not be spoof-safe, and the listener refuses to start with it**: a spoofer that sends 16 Initial packets with the victim's address,
+while msquic still sends no Retry, fills the victim's 16 places for `HandshakeTimeout`, and the victim's real clients are refused
+(the victim being any address in its IPv6 /64) while the spoofer owns nothing. This is reasoned from the measured Retry threshold
+and not exercised by a spoofed flood (no spoofed source in the lab, and the threshold depends on the memory of the host); the refusal
+to start is tested (`RetryOptOutTests`).
+
+With the switch on (the default) every address the cap counts has received the Retry and echoed its token, so only a peer that
+receives at that address holds places of it: **spoof-safe against off-path spoofers**. It is not safe against a peer on the path of
+the victim, which can see a Retry token and replay it: msquic's tokens have no replay protection (the key lives about 30 s, plus the
+previous key, and the port is compared), so a peer that sees one token can send it again from that address and port while it is valid.
+`RetryAdmissionTests` of `OpenTransport.Quic.AlwaysRetryTests` shows the rest with the default: 600 handshakes from the address of the
+good client that never answer the Retry hold no place (the places of the backlog taken are 0 at every sample, no handshake is counted
+and the cap refuses none) and the good client is served, and 600 that answer the Retry from another address are held at exactly 16,
+the others refused and counted. The lab cannot send a spoofed source (it needs a raw socket), so the first test is the nearest honest
+thing: a peer that receives the Retry and never echoes the token; the server sees the same in both cases (a Retry sent to an address,
+nothing back).
+
+The listener does not start with the cap above 0 unless msquic answers every connection with a Retry packet: it throws an
+`InvalidOperationException` that says what to change when `OpenTransport.Quic.AlwaysRetry` is set to false, or when the Retry memory
+limit of msquic no longer reads 0 because another user of the msquic module of the process wrote it again. Without that the cap
+would count addresses that nobody validated, and a spoofer could use it to get the clients of one address refused (a denial of
+service of one address, not of the listener: other addresses are served). The limit is read once, at the start; a change after the
+start is not seen (smaller than a gauge that would have to be scraped and acted on, and it fails closed). A deployment that opts out
+of the Retry (several instances behind a balancer, clients that ignore a Retry) sets the cap to 0, as it needs for its shared
+addresses anyway; it then has no per-address bound, and one host that echoes nothing can still fill the 512 places, which is the state
+before issue OpenTransport.Quic-archive#1.
+
+History of the defaults: issue OpenTransport.Quic-archive#3 put four options to the owner, and the owner decision of 2026-12-06 accepted the
+defaults then shipped (`MaxConnectionsPerAddress` off, `HandshakeTimeout` 10 s) for a revisit with the benchmark (issue
+OpenTransport.Quic-archive#22). Issue OpenTransport.Quic-archive#1 (silent Initial packets fill the backlog, must-fix) is met by a new option and a
+default of the QUIC layer, not by changing the accepted default of `MaxConnectionsPerAddress` (which counts connections too, so it
+hurts shared addresses): `MaxHandshakesPerAddress` is option 2 of that list with the default of 16 that the list suggested, and the
+Retry for every connection is its option 1. Owner decision (2026-12-07): "Option 1: Retry + cap". Choosing the other
+option instead would be the cap at 0 and the switch set to false, and a one-line change of `Http3Limits.DefaultMaxHandshakesPerAddress`
+with the tests that read the default.
+
+#### Always Retry (on by default, process-wide)
+
+What this section says about the internals of msquic (the limit of the stateless operations, the key of the Retry token and its
+replay, that msquic issues no NEW_TOKEN) is read from msquic's main sources by the security review, and is not checked against the
+pinned 2.6.4.
+
+The AppContext switch `OpenTransport.Quic.AlwaysRetry` is **on by default**. When the library opens msquic it sets the msquic global
+parameter `QUIC_PARAM_GLOBAL_RETRY_MEMORY_PERCENT` (the Retry memory limit, in 1/65535 of the host's memory) to 0, so that every
+connection is answered with a Retry packet. Set the switch to `false` in the runtime configuration of the host (under
+`configProperties` of `runtimeconfig.json`) to opt out: the library then never writes the parameter and msquic keeps its own limit.
+It is a switch and not a listener option because the parameter belongs to the msquic library of the process, not to a listener, and
+because a public option on `QuicListenerOptions` would add to the surface that design lock D1 holds identical to `System.Net.Quic`
+except for datagrams; the switch adds no public member and is read once, at the first use of the library: this library sets the
+parameter once and never again.
+
+- **Cost.** One extra round trip before every connection starts its handshake (the client repeats its Initial packet with the token it
+  was given), and one Retry packet sent for each connection attempt. msquic does not issue NEW_TOKEN, so a returning client pays the
+  round trip every time. This surface does not enable resumption or 0-RTT (the library sets no server resumption setting), so the Retry
+  discarding 0-RTT data costs nothing today; a later change that enables 0-RTT must account for it. The server keeps no state of the
+  connection for the first Initial packet; msquic sends the Retry from a stateless operation. A client must handle a Retry (RFC 9000
+  sections 8.1.2 and 17.2.5.2); a client that ignores it cannot connect, so set the switch to false for such peers.
+- **What it stops.** A peer that sends Initial packets from addresses it cannot receive at (an off-path peer that spoofs the source
+  address) never receives the Retry packet, so it never holds one of the 512 places of the backlog, nor one of the 16 places of the
+  address it names (RFC 9000 section 8.1; `RetryAdmissionTests` sends the nearest flood a lab can). Retry proves only that the peer
+  receives at its address: a peer on the path of its addresses, or one that owns many addresses (a whole IPv6 /64), echoes the token
+  and is held like any other, by `MaxHandshakesPerAddress` and `HandshakeTimeout`.
+- **The limit of the stateless operations.** A Retry costs one stateless operation, and msquic caps them for each binding
+  (`QUIC_MAX_BINDING_STATELESS_OPERATIONS`, 100, each expiring after `QUIC_STATELESS_OPERATION_EXPIRATION_MS`, 100 ms): about 1000
+  Retry packets a second for each binding, from msquic's main sources (not checked against the pinned 2.6.4). A flood of Initial
+  packets from spoofed addresses of about 1000 a second (1200 bytes each, about 10 Mbit/s) uses all of them, and the new connections
+  of real clients are then dropped until it stops. The switch replaces a full backlog by that cost; it is not a rate limit, and a
+  spoofed flood at that rate is a denial of service of new connections that the cap does not touch. Both limits are msquic settings
+  (`MaxBindingStatelessOperations`, `StatelessOperationExpirationMs`) that this library does not set. The benchmark must measure it
+  (below).
+- **Bursts.** With the default on, 250 clients that connect at once to one listener all connect inside the handshake timeout
+  (`ABurstOfClientsAllConnectThroughTheirRetries`). 1000 clients at once do not (the cause is inferred from msquic's sources, not
+  measured: no counter shows dropped stateless operations, and the threshold between 250 and 1000 is not found; issue
+  OpenTransport.Quic#25): the ported test that starts 1000 connections to a
+  listener with a backlog of 10 (`Listener_BacklogLimitRefusesConnection_ParallelClients_ClientThrows_Slow`, 10 and 1000) failed in
+  5 of 5 runs with the default on, because some client did not finish its handshake within 10 s, and passed in 2 of 2 runs with
+  the default switched off in code and on the base commit in 2 of 2 runs (the ported functional project therefore opts out; the
+  default is tested in `OpenTransport.Quic.AlwaysRetryTests`). A listener that must take about a thousand connection attempts within a second
+  from real clients (a reconnect storm after a restart, a deploy or a failover reaches that with no attacker, and an attacker only has
+  to use the budget during it) needs the opt-out, or a larger stateless-operation limit (msquic setting), which this library does not
+  expose; msquic shows no counter for the operations it drops, so an operator cannot see it. Version negotiation and stateless reset may
+  draw on the same per-binding budget (unverified): a spoofed flood of small packets could then use it up at far less than the 10
+  Mbit/s stated above. The same outer-loop group also lost the race of a client that disposes its connection before the server's handshake is
+  confirmed (the server then queues an authentication failure with the TLS alert user_canceled) in a few runs with any setting; that
+  race is in the test and was not seen in two runs on the base commit.
+- **Browsers.** RFC 9000 requires every client to handle a Retry packet. How Chrome, Safari and Firefox behave with it on this
+  surface was not captured: the browser interop kit was not run for this change.
+- **If msquic cannot be set up.** The `SetParam` call that writes the limit is part of opening msquic; if it fails, opening msquic
+  fails for the whole process, for clients too, and the failure is the cached result of the library (it does not retry). It is fail
+  closed, and not expected.
+- **Process-wide.** The parameter belongs to the msquic module of the process. It applies to every listener of this library, QUIC and
+  WebTransport, from the first one on, and to every client that connects to any of them; a host cannot have one listener with Retry
+  and another without, and a listener cannot switch it on or off. It applies to every other user of the same msquic module too: on
+  Linux `System.Net.Quic` (for example a Kestrel HTTP/3 listener) loads the same `libmsquic.so.2`, so a process that also serves
+  HTTP/3 through Kestrel sends a Retry for every connection of that listener as well, without having asked for it; on Windows the
+  module is shared when the application sets `System.Net.Quic.AppLocalMsQuic` to `true` or is self-contained
+  ([native-build-and-packaging.md](native-build-and-packaging.md) section 2a, unverified on Windows; a framework-dependent application
+  without that switch has two modules, and the framework's keeps its own limit). Another user of the module can also set the
+  parameter again (the listener of the WebTransport layer notices this when it starts with the cap, and does not start). Outgoing connections of the
+  process are not affected (Retry is sent by a server); they answer the Retry of a server as usual.
+- **Several instances and load balancers.** The token of a Retry is protected with a key that each process picks at random, so a
+  client whose first Initial packet reached one instance and whose echo reaches another is dropped by the second, and waits until its
+  own timeout. A deployment of several instances behind a balancer that can send the echo to another instance than the first Initial packet
+  needs the opt-out, or msquic's shared Retry configuration, and the cap at 0 (see above). A NAT mapping that changes between the Retry and the echo (the source address or port
+  differs) stalls the client for the same reason.
+- **Evidence.** `OpenTransport.Quic.AlwaysRetryTests` runs with nothing set in its runtime configuration: the parameter reads back 0,
+  and one loopback connection sends exactly one Retry packet (`SEND_STATELESS_RETRY`), connects and transfers data; with the switch set
+  to `false` (the built runtime configuration edited once) its tests fail. `OpenTransport.Quic.RetryOptOutTests` sets the switch to
+  `false` in its runtime configuration: the parameter is not 0 (msquic's own limit, which the test does not copy) and a lone
+  connection is not sent a Retry packet.
+
+**What the benchmark (issue OpenTransport.Quic-archive#15) must measure** for this default, once it is unblocked: the cost of the
+setup with the Retry (connection time with and without the extra round trip, on a loopback and on a link with delay); a sustained
+flood from one host that echoes the Retry and stays silent, measured by the places of the backlog taken and by the memory of the
+closing connections, not by the handshakes the listener tracks; and a flood of spoofed Initial packets at the limit of the stateless
+operations, with the rate at which a real client still connects. No benchmark or soak was run for this decision.
 
 The tests drive the flood on the wire: `SilentInitialPeer` records the ClientHello of a real client once, then sends it in
-Initial packets of its own (RFC 9001 section 5) from one socket per handshake, answers msquic's Retry with its token, resends
-after a probe timeout until the server answers, and then stays silent. `HandshakeAdmissionTests` sends 600 such handshakes from
-127.0.0.2 and connects a good client from 127.0.0.1: before the fix the client is not served within 10 s (all 600 reached the
-listener), after it the flood holds 4 places (`MaxConnectionsPerAddress` 4) and the client is served at once. The same class
-checks that `HandshakeTimeout` ends a silent handshake, that a handshake the client refuses is forgotten (the QUIC listener now
-cancels the callback's token when a handshake fails: [accepted-differences.md](accepted-differences.md)), and N5.
+Initial packets of its own (RFC 9001 section 5) from one socket per handshake, answers msquic's Retry with its token (or, for the test
+of an unanswered Retry, does not), resends after a probe timeout until the server answers, and then stays silent. A flood comes from
+127.0.0.2 and the good client from 127.0.0.1. `HandshakeAdmissionTests` sends 600 such handshakes from 127.0.0.2 with no option set
+and connects the good client while the flood is going on, as described above; with `MaxConnectionsPerAddress` 4 the flood holds 4
+places and the client is served at once (before the fix of #3 the client was not served within 10 s). The same class checks that
+`HandshakeTimeout` ends a silent handshake, that a handshake the client refuses is forgotten (the QUIC listener cancels the callback's
+token when a handshake fails: [accepted-differences.md](accepted-differences.md)), and N5.
 
 ## 5. Replay of the captured clients, and the draft matrix (Q2-2)
 

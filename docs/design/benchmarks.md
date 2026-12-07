@@ -240,3 +240,13 @@ The numbers of the one recorded run are in [bench/results/2026-12-02-linux-x64.m
 | Datagram allocations in steady state | send 0 B; receive a few bytes (6.7 to 12.6 B per round trip of two receives, issue OpenTransport.Quic-archive#13) | zero: met for send, nearly for receive (Q2-Q29) |
 
 The timing numbers are a reading of one host on one day, not a gate; section 5 is how they become one.
+
+## Always Retry by default (issue OpenTransport.Quic-archive#1)
+
+The harness and the allocation gates connect with Always Retry on (the default of the library since 2026-12-07), so every connection
+they set up pays the Retry round trip; the results recorded before that date were taken without it and do not include that round trip. The benchmark of issue OpenTransport.Quic-archive#15 has three measurements to add for it, none of which
+has been run: the cost of the setup with the Retry (connection time with the switch on and off, on a loopback and on a link with delay);
+a sustained flood from one host that echoes the Retry and stays silent, measured by the places of the accept backlog taken and the
+memory of the closing connections, not by the handshakes the listener tracks; and a flood of spoofed Initial packets at the limit of the
+stateless operations of msquic, with the rate at which a real client still connects. See
+[webtransport-lift.md](webtransport-lift.md) section 4.4.

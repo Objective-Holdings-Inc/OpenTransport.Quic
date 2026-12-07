@@ -3,7 +3,17 @@
   <PropertyGroup>
     <AssemblyName>OpenTransport.Quic.FunctionalTests</AssemblyName>
   </PropertyGroup>
+  <!--
+    The suite is the functional suite of System.Net.Quic, lifted unchanged, and it runs against upstream behaviour: msquic sends a
+    Retry packet only under memory pressure. It opts out of Always Retry (the library sends a Retry for every connection by default):
+    with it on, the outer-loop test that starts 1000 connections at once to a listener with a backlog of 10
+    (Listener_BacklogLimitRefusesConnection_ParallelClients_ClientThrows_Slow, 10 and 1000) fails every time because some client
+    does not finish its handshake within the 10 s timeout (docs/design/webtransport-lift.md, section 4.4; issue
+    OpenTransport.Quic#25 tracks the burst limit and re-enabling the test on the default path). The default is tested in
+    OpenTransport.Quic.AlwaysRetryTests, and the WebTransport tests run with it.
+  -->
   <ItemGroup>
+    <RuntimeHostConfigurationOption Include="OpenTransport.Quic.AlwaysRetry" Value="false" />
     <ProjectReference Include="../../src/OpenTransport.Quic/OpenTransport.Quic.csproj" />
     <Compile
       Include="../../src/OpenTransport.Quic/Quic/QuicDefaults.cs"

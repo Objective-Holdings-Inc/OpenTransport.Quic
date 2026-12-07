@@ -26,7 +26,7 @@ internal sealed class SilentInitialPeer : IAsyncDisposable
 {
     // Handshakes that wait for the first answer of the server: a burst of all of them would overflow the receive buffer of the
     // server's socket, and the datagrams the kernel drops are handshakes the server never sees
-    private const int Window = 32;
+    internal const int Window = 32;
 
     // RFC 9000 section 14.1: a client pads its Initial datagrams to at least 1200 bytes
     private const int DatagramSize = 1200;
@@ -44,6 +44,7 @@ internal sealed class SilentInitialPeer : IAsyncDisposable
     private readonly byte[] _clientHello;
     private readonly byte[] _source;
     private readonly IPEndPoint _target;
+    private readonly bool _answerRetry;
     private readonly List<Socket> _sockets = [];
     private readonly List<Task> _handshakes = [];
     private readonly CancellationTokenSource _stop = new();
@@ -51,14 +52,23 @@ internal sealed class SilentInitialPeer : IAsyncDisposable
     private int _answered;
     private int _retries;
 
-    private SilentInitialPeer(byte[] clientHello, byte[] source, IPEndPoint target)
+    private SilentInitialPeer(
+        byte[] clientHello,
+        byte[] source,
+        IPEndPoint target,
+        bool answerRetry
+    )
     {
         _clientHello = clientHello;
         _source = source;
         _target = target;
+        _answerRetry = answerRetry;
     }
 
-    /// <summary>The number of handshakes the server has answered with something other than a Retry: the ones it holds or refused.</summary>
+    /// <summary>
+    /// The number of handshakes the server has answered: with something other than a Retry (the ones it holds or refused), or,
+    /// when the peer does not answer Retry packets, with its Retry.
+    /// </summary>
     public int Answered => Volatile.Read(ref _answered);
 
     /// <summary>The number of Retry packets the server sent: its own defence against floods, which this peer answers.</summary>
@@ -66,20 +76,23 @@ internal sealed class SilentInitialPeer : IAsyncDisposable
 
     /// <summary>
     /// Records the ClientHello of a client, then starts <paramref name="count"/> handshakes to <paramref name="target"/> from
-    /// sockets bound to <paramref name="source"/>, at most <see cref="Window"/> of them waiting for their first answer.
+    /// sockets bound to <paramref name="source"/>, at most <see cref="Window"/> of them waiting for their first answer. With
+    /// <paramref name="answerRetry"/> false the peer never echoes the token of a Retry: it receives the Retry and goes silent,
+    /// the nearest a lab on one machine comes to a peer that spoofs its source address (a spoofer never receives the Retry; the
+    /// server cannot tell the two apart, because in both it sends the Retry and gets nothing back).
     /// </summary>
     public static async Task<SilentInitialPeer> FloodAsync(
         IPEndPoint target,
         IPAddress source,
         int count,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        bool answerRetry = true,
+        (byte[] ClientHello, byte[] SourceId)? recorded = null
     )
     {
-        (byte[] clientHello, byte[] sourceId) = await RecordClientHelloAsync(
-            source,
-            cancellationToken
-        );
-        var peer = new SilentInitialPeer(clientHello, sourceId, target);
+        (byte[] clientHello, byte[] sourceId) =
+            recorded ?? await RecordClientHelloAsync(source, cancellationToken);
+        var peer = new SilentInitialPeer(clientHello, sourceId, target, answerRetry);
         try
         {
             for (int i = 0; i < count; i++)
@@ -145,6 +158,11 @@ internal sealed class SilentInitialPeer : IAsyncDisposable
                 if (IsRetry(buffer[0]))
                 {
                     Interlocked.Increment(ref _retries);
+                    if (!_answerRetry)
+                    {
+                        break;
+                    }
+
                     (destination, token) = ReadRetry(buffer.AsSpan(0, length));
                     packetNumber = await SendClientHelloAsync(
                         socket,
@@ -275,7 +293,7 @@ internal sealed class SilentInitialPeer : IAsyncDisposable
     // A client connects to a socket that records its datagrams and never answers, until the CRYPTO frames of its Initial packets
     // hold the whole ClientHello (a TLS handshake message: type 1 byte, length 3 bytes); the source connection ID it used is
     // kept, because its transport parameters name it (RFC 9000 section 7.3)
-    private static async Task<(byte[] ClientHello, byte[] Source)> RecordClientHelloAsync(
+    internal static async Task<(byte[] ClientHello, byte[] Source)> RecordClientHelloAsync(
         IPAddress source,
         CancellationToken cancellationToken
     )

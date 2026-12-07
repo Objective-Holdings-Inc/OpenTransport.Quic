@@ -85,9 +85,18 @@ CSharpier, OpenTelemetry) apply here except for these recorded deviations:
 ## Accepted defaults (design note, not a Section F exception)
 
 The shipped defaults of the WebTransport layer are accepted for now and revisited with the benchmark (issue OpenTransport.Quic-archive#22): the
-per-address handshake cap counts an IPv4 address or the IPv6 /64 and is off by default, `HandshakeTimeout` is 10 s, and the
-QUIC receive windows taken from the WebTransport options stay the QUIC ones (16 MiB and 64 KiB). Owner decision
-(2026-12-06, issues OpenTransport.Quic-archive#3 and OpenTransport.Quic-archive#4); see `docs/design/webtransport-lift.md` section 4.
+per-connection address limit (`MaxConnectionsPerAddress`, which counts an IPv4 address or the IPv6 /64) is off by default,
+`HandshakeTimeout` is 10 s, and the QUIC receive windows taken from the WebTransport options stay the QUIC ones (16 MiB and 64 KiB).
+Owner decision (2026-12-06, issues OpenTransport.Quic-archive#3 and OpenTransport.Quic-archive#4); see `docs/design/webtransport-lift.md` section 4.
+
+Owner decision (2026-12-07, issue OpenTransport.Quic-archive#1), "Option 1: Retry + cap": every connection is answered with a
+Retry packet by default (the AppContext switch `OpenTransport.Quic.AlwaysRetry`, on by default; `false` is the documented opt-out and
+leaves the msquic parameter untouched), and a new option, `MaxHandshakesPerAddress`, holds one host (an IPv4 address or the IPv6 /64)
+to 16 handshakes in progress by default (0 is no limit). `MaxConnectionsPerAddress` is not changed: it stays off by default. The
+cap needs the Retry: a listener with the cap above 0 does not start when the switch is false, so a deployment that opts out sets the
+cap to 0. What the default costs and where it must be turned off (one more round trip for every connection, a process-wide setting that also covers System.Net.Quic in
+the same process, instances behind a balancer, shared addresses, a spoofed flood at the limit of msquic's stateless operations): see
+`docs/design/webtransport-lift.md` section 4.4 and `DESIGN-LOCK.md` C5. Revisited with the benchmark (issue OpenTransport.Quic-archive#15).
 
 ## Git identity (before the first commit in any new clone)
 
