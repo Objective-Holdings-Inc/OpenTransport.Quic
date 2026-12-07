@@ -2,7 +2,7 @@
 
 # macOS datagram validation (2026-11-30 run)
 
-Host: Apple M4 Max laptop, macOS 27.2.1 (26B131), arm64, .NET SDK 11.0.100. Repo `main` at `7ebf941b6d64e945410b5e1435a77e72f8d7b6e7` (contains the datagram core, merge `7d6cd14`). Library: the same self-built, ad hoc signed `libmsquic.dylib` (msquic v2.6.4, quictls) as in the earlier results, sha256 `83bf6bcf259ee9972459b62fe6f1f6f60f662a6cba325f84e81c73ebcbc78b6b`, 3,520,944 bytes, copied beside each test host. No `DYLD_*` variable was set (`env | grep -c "^DYLD_"` printed 0). No trace build was made. The laptop was in use by other work (load average 13 to 30); jobs ran through the host's build lane, `nice -n 10`, `-m:1`.
+Host: Apple M4 Max laptop, macOS 27.2.1 (26B131), arm64, .NET SDK 11.0.100. Repo `main` at `fd0d6da92edcfc88b27aa000168f899b56ee1502` (contains the datagram core, merge `70b085a`). Library: the same self-built, ad hoc signed `libmsquic.dylib` (msquic v2.6.4, quictls) as in the earlier results, sha256 `83bf6bcf259ee9972459b62fe6f1f6f60f662a6cba325f84e81c73ebcbc78b6b`, 3,520,944 bytes, copied beside each test host. No `DYLD_*` variable was set (`env | grep -c "^DYLD_"` printed 0). No trace build was made. The laptop was in use by other work (load average 13 to 30); jobs ran through the host's build lane, `nice -n 10`, `-m:1`.
 
 ## Steps
 
