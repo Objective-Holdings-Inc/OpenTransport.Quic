@@ -56,8 +56,9 @@ we convert by changing a namespace, and a contribution to dotnet/runtime stays e
    `dotnet build` with warnings as errors.
 9. **No product, tenant or personal names** in files, tests or commit messages
    (`dotnet Scripts/BannedTerms.cs`; the pattern comes from `OT_BANNED_TERMS`).
-10. **No secrets** in the repository, ever. Registry keys live in repository secrets that the
-    owner adds; agents never create registry accounts or keys.
+10. **No secrets** in the repository, ever. The registry key lives only in the protected
+    environment of the release train of OpenTransport.NET, in no repository secret here; agents never
+    create registry accounts or keys.
 11. **Native AOT.** Every library project is AOT and trim compatible (`IsAotCompatible` is on for `src/`, warnings are errors). No reflection-only path: use source generators; native calls use source-generated `LibraryImport` or function pointers; generics used across the public API are AOT-safe. `tests/AotSmoke` is published with `PublishAot` and run in CI. Libraries expose extension-method setup so they can be built into other projects.
 
 ## Section F exceptions (recorded deviations from the organisation's shared standards)
@@ -148,9 +149,10 @@ package with a stored login).
 
 ## Releases
 
-`main` is development and never publishes. `beta` publishes `X.Y.Z-beta.N` automatically;
-`production` is only ever fast-forwarded to a commit that already carries a beta tag. Publish
-steps run only when the registry secret exists.
+`main` is development and never publishes. This repository has no release workflow and no tags: its
+packages are packed, checked and published in lockstep with those of the other four repositories by the
+release train of OpenTransport.NET (`docs/release.md` there), at the commit pinned in that repository's
+`build/release-pins.txt`, behind an approval.
 
 ## Agent skills (process config — not coding MUSTS)
 

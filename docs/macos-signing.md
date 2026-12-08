@@ -67,7 +67,6 @@ carries a signature, and nothing else.
 
 ## What changes when a Developer ID exists
 
-The `signing` default flips to `developer-id` in the release workflow, the library is notarised, and
+The `signing` default flips to `developer-id` in the macOS native build workflow, the library is notarised, and
 the consumer's re-signing step is only needed for hardened-runtime apps from another team. This
-document is updated in the same change, and the secrets above are listed in the registry setup
-notes for the owner.
+document is updated in the same change; the secrets above are the owner's to add.
