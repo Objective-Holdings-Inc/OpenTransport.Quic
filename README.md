@@ -7,7 +7,7 @@ Microsoft's signed `msquic.dll` on Windows (unmodified, so Native AOT and self-c
 work without a shared framework) and a statically linked OpenSSL build of msquic on macOS (no
 Homebrew install). Linux uses the system `libmsquic`.
 
-Status: **pre-alpha, private**. Nothing is published.
+Status: **pre-release**. The source is public under the MIT license; no package is published yet. Packages are published by the release process in [docs/release.md of OpenTransport.NET](https://github.com/Objective-Holdings-Inc/OpenTransport.NET/blob/main/docs/release.md).
 
 ## Why
 
