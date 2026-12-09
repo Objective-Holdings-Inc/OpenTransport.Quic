@@ -171,7 +171,7 @@ public sealed class LoopbackCertificateTests
     [Test]
     public async Task EveryCertificateHasItsOwnRandomSerialNumber()
     {
-        // RFC 5280 section 4.1.2.2: positive, at most 20 bytes; two runs never share one (CertificateRequest draws 8 random bytes)
+        // RFC 5280 section 4.1.2.2: positive, at most 20 bytes; two runs never share one (16 random bytes, the first not zero)
         byte[][] serials = Enumerable
             .Range(0, 16)
             .Select(_ =>
@@ -186,8 +186,9 @@ public sealed class LoopbackCertificateTests
             .IsEqualTo(serials.Length);
         foreach (byte[] serial in serials)
         {
-            await Assert.That(serial.Length).IsGreaterThanOrEqualTo(8);
-            await Assert.That(serial.Length).IsLessThanOrEqualTo(20);
+            // 16 bytes, always: the first byte is not zero, so DER keeps it, and its high bit is clear, so the number is positive
+            await Assert.That(serial.Length).IsEqualTo(16);
+            await Assert.That(serial[0] & 0x80).IsEqualTo(0);
         }
     }
 

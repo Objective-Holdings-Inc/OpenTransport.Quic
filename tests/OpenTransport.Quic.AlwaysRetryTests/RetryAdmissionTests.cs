@@ -26,6 +26,10 @@ public sealed class RetryAdmissionTests
     private static readonly TimeSpan s_served = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan s_answered = TimeSpan.FromSeconds(60);
 
+    // Refused handshakes give their places back within milliseconds; the old order held them for the seconds msquic needs to
+    // close a connection whose peer never answers (about 4 s)
+    private static readonly TimeSpan s_settled = TimeSpan.FromSeconds(2);
+
     [Test]
     [Timeout(TimeoutMs)]
     public async Task APeerThatNeverAnswersTheRetryHoldsNoPlaceOfTheVictimAddress(
@@ -84,7 +88,13 @@ public sealed class RetryAdmissionTests
             server.Listener.LocalEndPoint,
             IPAddress.Parse("127.0.0.2"),
             Flood,
-            cancellationToken
+            cancellationToken,
+            settle: token =>
+                FloodMeasurement.WaitForRefusedPlacesGivenBackAsync(
+                    server.Listener,
+                    s_settled,
+                    token
+                )
         );
         await flood.WaitAnsweredAsync(cancellationToken).WaitAsync(s_answered, cancellationToken);
         await refusals.Reached.WaitAsync(s_answered, cancellationToken);
@@ -92,7 +102,8 @@ public sealed class RetryAdmissionTests
         await Assert.That(flood.Retries).IsGreaterThanOrEqualTo(Flood);
         await Assert.That(server.Listener.HandshakesInFlight).IsEqualTo(cap);
         await Assert.That(refusals.Count).IsGreaterThanOrEqualTo(Flood - cap);
-        // The cap, the flood's window of handshakes that wait for a first answer, and the one the options callback decides on
+        // The cap, the flood's window of handshakes that wait for a first answer (each window starts when the places of the
+        // previous one were given back), and the one the options callback decides on
         await Assert.That(backlog.Peak).IsLessThanOrEqualTo(cap + SilentInitialPeer.Window + 1);
         (WebTransportSession client, WebTransportSession serverSession) = await server
             .ConnectAsync(cancellationToken)

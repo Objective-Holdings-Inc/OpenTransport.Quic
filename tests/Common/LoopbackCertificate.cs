@@ -75,10 +75,20 @@ internal static class LoopbackCertificate
             new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.1")], true)
         );
 
-        using X509Certificate2 created = request.CreateSelfSigned(
+        // RFC 5280 section 4.1.2.2: a positive serial number of at most 20 bytes. Sixteen random bytes whose first byte is not
+        // zero and has its high bit clear are 16 bytes in DER whatever the draw; the serial number CertificateRequest draws
+        // (8 random bytes) loses its first byte in DER when that byte is zero, about one certificate in 128
+        Span<byte> serialNumber = stackalloc byte[16];
+        RandomNumberGenerator.Fill(serialNumber);
+        serialNumber[0] = (byte)RandomNumberGenerator.GetInt32(1, 128);
+        using X509Certificate2 signed = request.Create(
+            request.SubjectName,
+            X509SignatureGenerator.CreateForECDsa(key),
             DateTimeOffset.UtcNow.AddHours(-1),
-            DateTimeOffset.UtcNow + validity
+            DateTimeOffset.UtcNow + validity,
+            serialNumber
         );
+        using X509Certificate2 created = signed.CopyWithPrivateKey(key);
 
         // The library hands the server credential to msquic as a PKCS#12 blob it exports from this certificate on
         // every platform except Windows. On macOS a key loaded without Exportable is a non-exportable keychain item,

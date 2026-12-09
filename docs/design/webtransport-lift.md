@@ -300,7 +300,10 @@ of about 65 handshakes a second). The listener now cancels the token of the call
 connection ([accepted-differences.md](accepted-differences.md)). `HandshakeAdmissionTests.ASustainedFloodFromOneAddressKeepsTheBacklogFree`
 measures the places of the backlog that are taken (`QuicListener.PendingConnections`, sampled every 2 ms) while 600 handshakes
 from one host arrive and the good client connects after 100 refusals: the peak stays within the cap plus the window of the flood's
-own unanswered handshakes (16 + 32), and it measured 408 with the old order. msquic still holds the closing connections for those
+own unanswered handshakes (16 + 32), and it measured 408 with the old order. The flood goes on in windows of 32 handshakes: the next
+window starts when the server has answered the previous one and the places of its refused handshakes are given back (within 2 s, where
+the old order held them about 4 s), so what the test measures does not depend on how fast the host runs; a flood that does not wait
+is the rate-dependent bound of the paragraph below, which the benchmark measures. msquic still holds the closing connections for those
 seconds, so their memory is bounded by the rate at which one host can start handshakes (each needs a Retry round trip, and each is
 refused), not by the backlog; the benchmark below must measure it.
 

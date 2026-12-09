@@ -258,6 +258,12 @@ public sealed partial class QuicListener : IAsyncDisposable
             linkedCts.CancelAfter(handshakeTimeout);
 
             await connection.FinishHandshakeAsync(options, clientHello.ServerName, cancellationToken).ConfigureAwait(false);
+
+            // OpenTransport: the token is never cancelled after a handshake that succeeded. The source is released before the
+            // connection is visible to the accept loop: left to the end of the method, a peer that closes the connection right after
+            // it was accepted could cancel the token first (the shutdown of the connection is linked to it), when this thread is
+            // descheduled between queueing the connection and leaving the method. See docs/design/accepted-differences.md.
+            linkedCts.Dispose();
             if (!_acceptQueue.Writer.TryWrite(connection))
             {
                 // Channel has been closed, dispose the connection as it'll never be handed out.

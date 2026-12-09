@@ -13,6 +13,70 @@ namespace OpenTransport.WebTransport.Tests;
 /// </summary>
 internal static class FloodMeasurement
 {
+    /// <summary>
+    /// Waits until the listener tracks no handshake. The accept loop reports a failed handshake when the QUIC listener has queued
+    /// its failure; the handshake leaves the count when the cancellation of the token of its options callback has run the
+    /// registration of the listener, which can still be running on the thread that cancelled the token (the timer of the
+    /// handshake timeout, or the msquic thread that completes the shutdown of the connection): the count is that moment longer,
+    /// and then it is gone (docs/design/accepted-differences.md).
+    /// </summary>
+    public static async Task WaitForNoHandshakesAsync(
+        WebTransportListener listener,
+        TimeSpan limit,
+        CancellationToken cancellationToken
+    )
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(limit);
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(2));
+        try
+        {
+            while (listener.HandshakesInFlight != 0)
+            {
+                await timer.WaitForNextTickAsync(deadline.Token);
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"After {limit} the listener still tracks {listener.HandshakesInFlight} handshakes."
+            );
+        }
+    }
+
+    /// <summary>
+    /// Waits until every place of the accept backlog that is taken is a handshake the listener tracks: the refused and failed
+    /// handshakes of a flood have given theirs back (the accept loop has read their results). The flood tests send their
+    /// handshakes in windows and wait here between two, so that the places they measure are those of one window and the
+    /// handshakes the listener holds, whatever the speed of the host. The old order (a failed handshake disposed before its
+    /// result is queued) holds a place until msquic has finished closing the connection, about 4 s for a peer that never
+    /// answers the close, so it does not pass this wait within <paramref name="limit"/>.
+    /// </summary>
+    public static async Task WaitForRefusedPlacesGivenBackAsync(
+        WebTransportListener listener,
+        TimeSpan limit,
+        CancellationToken cancellationToken
+    )
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(limit);
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(2));
+        try
+        {
+            while (listener.BacklogPlacesInUse != listener.HandshakesInFlight)
+            {
+                await timer.WaitForNextTickAsync(deadline.Token);
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"After {limit} {listener.BacklogPlacesInUse} places of the accept backlog are taken and the listener tracks "
+                    + $"{listener.HandshakesInFlight} handshakes: refused handshakes still hold places."
+            );
+        }
+    }
+
     /// <summary>Calls <paramref name="onRefusal"/> for each refusal of the listeners of the process with the reason <paramref name="reason"/>.</summary>
     public static MeterListener RefusalListener(string reason, Action onRefusal)
     {

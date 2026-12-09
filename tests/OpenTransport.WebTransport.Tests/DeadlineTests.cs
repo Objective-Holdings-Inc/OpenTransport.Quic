@@ -285,7 +285,7 @@ public sealed class DeadlineTests
         byte[] buffer = new byte[5];
         await accepted.ReadExactlyAsync(buffer, cancellationToken);
         await Assert.That(System.Text.Encoding.ASCII.GetString(buffer)).IsEqualTo("early");
-        await Assert.That(time.PendingTimers(s_buffered)).IsEqualTo(0);
+        await time.WaitForTimersToEndAsync(s_buffered, cancellationToken);
     }
 
     /// <summary>
@@ -367,8 +367,9 @@ public sealed class DeadlineTests
         byte[] buffer = new byte[4];
         await stream.ReadExactlyAsync(buffer, cancellationToken);
         await Assert.That(System.Text.Encoding.ASCII.GetString(buffer)).IsEqualTo("ping");
-        await Assert.That(time.PendingTimers(s_preface)).IsEqualTo(0);
-        await Assert.That(time.PendingTimers(s_settings)).IsEqualTo(0);
+        // A timer ends when the task it bounds has completed and its continuation has run, a moment after the session is there
+        await time.WaitForTimersToEndAsync(s_preface, cancellationToken);
+        await time.WaitForTimersToEndAsync(s_settings, cancellationToken);
     }
 
     [Test]

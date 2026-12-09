@@ -76,7 +76,8 @@ internal sealed class SilentInitialPeer : IAsyncDisposable
 
     /// <summary>
     /// Records the ClientHello of a client, then starts <paramref name="count"/> handshakes to <paramref name="target"/> from
-    /// sockets bound to <paramref name="source"/>, at most <see cref="Window"/> of them waiting for their first answer. With
+    /// sockets bound to <paramref name="source"/>, at most <see cref="Window"/> of them waiting for their first answer (in windows
+    /// that each wait for <paramref name="settle"/> when it is given). With
     /// <paramref name="answerRetry"/> false the peer never echoes the token of a Retry: it receives the Retry and goes silent,
     /// the nearest a lab on one machine comes to a peer that spoofs its source address (a spoofer never receives the Retry; the
     /// server cannot tell the two apart, because in both it sends the Retry and gets nothing back).
@@ -87,7 +88,8 @@ internal sealed class SilentInitialPeer : IAsyncDisposable
         int count,
         CancellationToken cancellationToken,
         bool answerRetry = true,
-        (byte[] ClientHello, byte[] SourceId)? recorded = null
+        (byte[] ClientHello, byte[] SourceId)? recorded = null,
+        Func<CancellationToken, Task>? settle = null
     )
     {
         (byte[] clientHello, byte[] sourceId) =
@@ -100,6 +102,15 @@ internal sealed class SilentInitialPeer : IAsyncDisposable
                 while (i - peer.Answered >= Window)
                 {
                     await peer._answeredSignal.WaitAsync(cancellationToken);
+                }
+
+                // The flood goes on in windows: when settle is given, the next window starts only when the server has answered
+                // every handshake so far and settle (a wait on a state the server shows) has returned, so what the server holds
+                // at any moment does not depend on how fast it runs
+                if (settle is not null && i > 0 && i % Window == 0)
+                {
+                    await peer.WaitAnsweredAsync(cancellationToken);
+                    await settle(cancellationToken);
                 }
 
                 var socket = new Socket(source.AddressFamily, SocketType.Dgram, ProtocolType.Udp);

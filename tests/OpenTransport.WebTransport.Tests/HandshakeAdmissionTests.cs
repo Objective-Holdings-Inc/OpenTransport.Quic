@@ -33,6 +33,10 @@ public sealed class HandshakeAdmissionTests
     private static readonly TimeSpan s_served = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan s_answered = TimeSpan.FromSeconds(60);
 
+    // Refused handshakes give their places back within milliseconds; the old order held them for the seconds msquic needs to
+    // close a connection whose peer never answers (about 4 s)
+    private static readonly TimeSpan s_settled = TimeSpan.FromSeconds(2);
+
     [Test]
     [Timeout(TimeoutMs)]
     public async Task ASilentFloodFromOneAddressDoesNotLockOutTheOthers(
@@ -75,15 +79,33 @@ public sealed class HandshakeAdmissionTests
         // (the place is given back only when the accept loop reads it): the peak was in the hundreds. The good client connects while
         // the flood is going on, after 100 refusals
         int cap = new WebTransportListenerOptions().MaxHandshakesPerAddress;
+        // A handshake timeout longer than the flood: the 16 held handshakes end with the timeout, and the places they free would
+        // be taken by later handshakes of the flood instead of refusals (a flood that takes longer than the default of 10 s on a
+        // slow host would count fewer refusals than the 584 asserted below)
         using var refusals = new RefusalCount("handshakes-per-address", target: 100);
-        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync();
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
+            new WebTransportListenerOptions { HandshakeTimeout = TimeSpan.FromMinutes(10) }
+        );
         await using var backlog = new BacklogSampler(server.Listener);
         Task<SilentInitialPeer> flooding = SilentInitialPeer.FloodAsync(
             server.Listener.LocalEndPoint,
             s_floodAddress,
             MoreThanTheBacklog,
-            cancellationToken
+            cancellationToken,
+            settle: token =>
+                FloodMeasurement.WaitForRefusedPlacesGivenBackAsync(
+                    server.Listener,
+                    s_settled,
+                    token
+                )
         );
+
+        // A flood that fails (a window whose places were not given back) is reported at once, not as a missing refusal
+        await Task.WhenAny(refusals.Reached, flooding).WaitAsync(s_answered, cancellationToken);
+        if (flooding.IsFaulted)
+        {
+            await flooding;
+        }
 
         await refusals.Reached.WaitAsync(s_answered, cancellationToken);
         (WebTransportSession client, WebTransportSession serverSession) = await server
@@ -96,8 +118,9 @@ public sealed class HandshakeAdmissionTests
         await using SilentInitialPeer flood = await flooding;
         await flood.WaitAnsweredAsync(cancellationToken).WaitAsync(s_answered, cancellationToken);
         await Assert.That(refusals.Count).IsGreaterThanOrEqualTo(MoreThanTheBacklog - cap);
-        // The flood's own handshakes that wait for their first answer are the only other places: at most its window, and one more
-        // for the handshake the options callback is deciding on at that sample
+        // The flood's own handshakes that wait for their first answer are the only other places: at most its window (each window
+        // starts when the places of the previous one were given back), and one more for the handshake the options callback is
+        // deciding on at that sample
         await Assert.That(backlog.Peak).IsLessThanOrEqualTo(cap + SilentInitialPeer.Window + 1);
     }
 
@@ -293,7 +316,11 @@ public sealed class HandshakeAdmissionTests
         await failed.WaitForAsync(1, cancellationToken).WaitAsync(s_answered, cancellationToken);
         await Assert.That(held.Elapsed).IsGreaterThan(TimeSpan.FromSeconds(1.5));
         await Assert.That(held.Elapsed).IsLessThan(TimeSpan.FromSeconds(8));
-        await Assert.That(server.Listener.HandshakesInFlight).IsEqualTo(0);
+        await FloodMeasurement.WaitForNoHandshakesAsync(
+            server.Listener,
+            s_served,
+            cancellationToken
+        );
     }
 
     [Test]
@@ -316,7 +343,11 @@ public sealed class HandshakeAdmissionTests
             )
             .Throws<AuthenticationException>();
         await failed.WaitForAsync(1, cancellationToken).WaitAsync(s_served, cancellationToken);
-        await Assert.That(server.Listener.HandshakesInFlight).IsEqualTo(0);
+        await FloodMeasurement.WaitForNoHandshakesAsync(
+            server.Listener,
+            s_served,
+            cancellationToken
+        );
 
         // The place of the address is free again: one connection is served
         (WebTransportSession client, WebTransportSession serverSession) = await server

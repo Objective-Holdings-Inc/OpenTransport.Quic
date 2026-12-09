@@ -91,11 +91,14 @@ source as soon as the handshake code leaves its `try` block, before the failure 
 connection is disposed, so when the peer ends a handshake (it refuses the certificate, sends a
 transport error) the token is never cancelled. Here the source lives until the outcome is settled, so
 the token is cancelled when a handshake fails, also after the callback returned, and is still never
-cancelled after a handshake that succeeded. A caller can count the handshakes in progress with it: the
+cancelled after a handshake that succeeded (the source is released when the handshake succeeds, before
+the connection is queued, so a peer that closes the connection right after it was accepted cannot cancel it). A caller can count the handshakes in progress with it: the
 WebTransport listener does, to hold each remote address to its limit while handshakes are in progress
 (issue OpenTransport.Quic-archive#3, [webtransport-lift.md § 4.4](webtransport-lift.md#44-issue-opentransportquic-archive3-handshakes-that-never-finish)).
 A registration on the token can now run on the msquic thread that completes the shutdown, as it already
-could for a shutdown during the callback. Pinned by
+could for a shutdown during the callback, or on the thread of the handshake timeout: a caller that counts
+handshakes with it can still count a failed handshake for a moment after the failure was queued and read.
+Pinned by
 `tests/OpenTransport.Quic.Tests/ConnectionOptionsCallbackTokenTests.cs`.
 
 ## A failed handshake gives its place in the accept backlog back before its connection is disposed

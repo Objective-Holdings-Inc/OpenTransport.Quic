@@ -345,16 +345,33 @@ public sealed class CapTests
             expected: 1,
             cancellationToken
         );
+        // Either refusal is the outcome, and which one is seen first is the order of two events on the wire: the 503 of a
+        // request, or the close of the connection with H3_EXCESSIVE_LOAD. A read of a response that finds the connection
+        // already closed fails with ConnectionAborted: that is the second outcome seen from the read, and the close says why
         Task first = await Task.WhenAny(closed, refused).WaitAsync(s_refusal, cancellationToken);
-        if (first == closed)
+        string? status = null;
+        if (first == refused)
+        {
+            try
+            {
+                status = (await refused).Statuses.Single();
+            }
+            catch (QuicException exception)
+                when (exception.QuicError is QuicError.ConnectionAborted)
+            {
+                // The connection was closed under the read: the close below says why
+            }
+        }
+
+        if (status is null)
         {
             await Assert
-                .That((await closed).ApplicationErrorCode)
+                .That((await closed.WaitAsync(s_refusal, cancellationToken)).ApplicationErrorCode)
                 .IsEqualTo(Http3ErrorCode.ExcessiveLoad);
         }
         else
         {
-            await Assert.That((await refused).Statuses.Single()).IsEqualTo("503");
+            await Assert.That(status).IsEqualTo("503");
         }
 
         await Assert.That(server.Listener.InFlightBytes).IsLessThanOrEqualTo(256 * 1024);
