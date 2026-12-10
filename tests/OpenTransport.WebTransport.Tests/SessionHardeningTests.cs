@@ -1,3 +1,4 @@
+#pragma warning disable CA1031, CA1305, CA1307, CA1863
 using System;
 using System.Buffers;
 using System.Collections.Generic;
