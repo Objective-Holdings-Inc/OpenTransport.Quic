@@ -927,7 +927,7 @@ internal sealed class Http3Connection : IAsyncDisposable
             )
         {
             T(
-                $"stream {stream.Id}: generic catch {ex.GetType().Name} {(ex as QuicException)?.QuicError} critical={isCriticalStream}"
+                $"stream {stream.Id}: generic catch {ex.GetType().Name} {(ex is QuicException qe ? qe.QuicError.ToString() : "-")} critical={isCriticalStream}"
             );
             // The stream or the connection was closed
         }
