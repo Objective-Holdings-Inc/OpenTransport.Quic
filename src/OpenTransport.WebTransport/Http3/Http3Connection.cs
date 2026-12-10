@@ -693,6 +693,7 @@ internal sealed class Http3Connection : IAsyncDisposable
         var isCriticalStream = false;
         Http3FrameReader? reader = null;
         ReadDeadline? preface = null;
+        T($"inbound stream {stream.Id} {stream.Type} handler starts");
         try
         {
             // The token and the deadline are taken inside the try: a stream accepted while DisposeAsync disposes the source of
@@ -718,7 +719,12 @@ internal sealed class Http3Connection : IAsyncDisposable
                 .ReadAsync(stream, cancellationToken)
                 .ConfigureAwait(false);
             if (first is not { } type)
+            {
+                T($"stream {stream.Id}: ended before the type");
                 return;
+            }
+
+            T($"stream {stream.Id}: type={type}");
 
             if (stream.Type is QuicStreamType.Unidirectional)
             {
@@ -920,6 +926,9 @@ internal sealed class Http3Connection : IAsyncDisposable
                         or EndOfStreamException
             )
         {
+            T(
+                $"stream {stream.Id}: generic catch {ex.GetType().Name} {(ex as QuicException)?.QuicError} critical={isCriticalStream}"
+            );
             // The stream or the connection was closed
         }
         finally
