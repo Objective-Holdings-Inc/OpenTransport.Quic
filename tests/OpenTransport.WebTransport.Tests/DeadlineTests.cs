@@ -494,7 +494,9 @@ public sealed class DeadlineTests
         );
         await session.Draining.WaitAsync(LoopbackWebTransport.Timeout, cancellationToken);
 
-        await Assert.That(time.PendingTimers(s_capsule)).IsEqualTo(0);
+        // A capsule that arrives in two reads arms its deadline at the first, and the session ends the deadline after it
+        // dispatched the capsule (Draining is signalled first): the count reaches 0 once the capsule is done, not at the signal
+        await time.WaitForPendingTimersAsync(s_capsule, 0, cancellationToken);
         time.Advance(TimeSpan.FromHours(3));
         await Assert.That(session.Closed.IsCompleted).IsFalse();
     }
