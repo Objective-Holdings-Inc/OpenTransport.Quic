@@ -120,6 +120,8 @@ public sealed class GoAwayAndPushTests
         );
 
         await session.Draining.WaitAsync(s_refusal, cancellationToken);
+        // The peer closes the CONNECT stream as a server does, so that disposing the session does not wait for it
+        request.CompleteWrites();
     }
 
     [Test]

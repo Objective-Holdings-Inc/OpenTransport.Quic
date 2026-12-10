@@ -209,6 +209,16 @@ whole WebTransport suite passes with TUnit's `--fail-on-unobserved-task-exceptio
 - `CloseTimeout` (5 s) is not an option; it runs on the `TimeProvider` of the options. Its test (issue OpenTransport.Quic-archive#6,
   `DeadlineTests.ACloseThePeerCannotReceiveEndsAfterTheCloseTimeout`) holds the acknowledgement of the FIN back with a client whose
   request stream allows 128 bytes and which reads nothing more, so a CLOSE capsule with a reason of 1,024 bytes cannot arrive.
+- `CloseAsync` of a session that owns its connection (a client session) closes the connection only after the peer has closed or
+  reset the CONNECT stream, or after `CloseTimeout` in all (issue #39). An acknowledgement of the capsule says that the transport of
+  the peer has it, not that the session of the peer has read it; a connection closed in between can reach the peer first, which then
+  reports the connection error and not the code and the reason. The draft (draft-ietf-webtrans-http3-14, section 6, "Session
+  Termination": "SHOULD wait until all CONNECT streams have been closed by the peer before sending the CONNECTION_CLOSE") asks for
+  the wait. A peer that closes the
+  connection at once after its capsule is still not covered on the receiving side: the code and the reason are best effort then, as
+  the draft says (a throwaway test peer that closed the connection once its FIN was acknowledged lost the capsule in 1 of 301 runs
+  on a local host; that test is not kept). A reset of the CONNECT stream by the peer ends the wait like a close. Tests:
+  `CloseOrderingTests`.
 
 ### 4.3 Q2-1 round 2: the Opus review of `7c88099`
 

@@ -845,10 +845,10 @@ public sealed class WebTransportSession : IAsyncDisposable
             .ConfigureAwait(false);
     }
 
-    /// <summary>Closes the session with an application error code and a reason (CLOSE_WEBTRANSPORT_SESSION capsule). Its streams are aborted.</summary>
+    /// <summary>Closes the session with an application error code and a reason (CLOSE_WEBTRANSPORT_SESSION capsule). Its streams are aborted. A session that owns its connection (a client session) closes the connection after the peer has closed the CONNECT stream, or after 5 seconds.</summary>
     /// <param name="errorCode">The application error code.</param>
     /// <param name="reason">The reason, at most 1024 bytes in UTF-8.</param>
-    /// <param name="cancellationToken">The token to stop waiting for the peer to receive the capsule.</param>
+    /// <param name="cancellationToken">The token to stop waiting for the peer to receive the capsule and, for a session that owns its connection, to close the CONNECT stream.</param>
     public async ValueTask CloseAsync(
         uint errorCode = 0,
         string reason = "",
@@ -864,20 +864,36 @@ public sealed class WebTransportSession : IAsyncDisposable
         {
             await WriteCapsuleAsync(capsule, completeWrites: true, cancellationToken)
                 .ConfigureAwait(false);
-            await _connectStream
-                .WritesClosed.WaitAsync(
-                    CloseTimeout,
-                    _connection.Limits.TimeProvider,
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
+
+            // An acknowledgement says that the transport of the peer has the capsule, not that its session has read it. A
+            // connection that is closed now can reach the peer before the session of the peer has read the capsule, and
+            // the peer then reports the connection error, not the code and the reason. So the endpoint that closes the
+            // connection waits until the peer has closed or reset the CONNECT stream (draft-ietf-webtrans-http3, section 6),
+            // for the time of CloseTimeout in all.
+            using CancellationTokenSource timeout = new(
+                CloseTimeout,
+                _connection.Limits.TimeProvider
+            );
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken,
+                timeout.Token
+            );
+            await _connectStream.WritesClosed.WaitAsync(linked.Token).ConfigureAwait(false);
+            if (_ownsConnection)
+            {
+                try
+                {
+                    await _connectStream.ReadsClosed.WaitAsync(linked.Token).ConfigureAwait(false);
+                }
+                catch (QuicException ex) when (ex.QuicError == QuicError.StreamAborted)
+                {
+                    // The peer reset the stream: a reset ends the wait as a close does
+                }
+            }
         }
         catch (Exception ex)
-            when (ex
-                    is QuicException
-                        or TimeoutException
-                        or ObjectDisposedException
-                        or InvalidOperationException
+            when (ex is QuicException or ObjectDisposedException or InvalidOperationException
+                || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
             )
         {
             // The peer is gone or does not answer: the session is closed here all the same

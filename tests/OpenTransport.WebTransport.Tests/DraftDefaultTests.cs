@@ -215,5 +215,7 @@ public sealed class DraftDefaultTests
             cancellationToken
         );
         await Assert.That(session.Draft).IsEqualTo(WebTransportDraft.Draft02);
+        // The peer closes the CONNECT stream as a server does, so that disposing the session does not wait for it
+        request.CompleteWrites();
     }
 }
