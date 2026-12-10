@@ -354,9 +354,17 @@ public sealed class SessionHardeningTests
             cancellationToken
         );
 
-        // More than a receive window: this write can only finish after the server read the stream type, so the reset below
-        // hits a stream the server identified (a reset before that is a reset of an unknown stream, which is ignored)
+        // A reset of a stream the server has not identified yet is ignored (RFC 9114 section 6.2), so the reset has to wait for
+        // the server to have read the stream type. That the write of BulkLength bytes finished says nothing about it: msquic
+        // completes a write once its data is in the send buffer, which holds far less than BulkLength. The next write
+        // completes only when the data before it has shrunk to what the send buffer holds, and the server takes in only about
+        // 128 KiB unread (its stream window and the stream buffer), so it completes after the server has read, which is after
+        // it has read the type. What to check again if msquic changes: BulkLength against the send buffer plus those 128 KiB.
         await stream.WriteAsync(new byte[BulkLength], cancellationToken);
+        await stream
+            .WriteAsync(new byte[1], cancellationToken)
+            .AsTask()
+            .WaitAsync(s_refusal, cancellationToken);
         stream.Abort(QuicAbortDirection.Write, Http3ErrorCode.NoError);
 
         QuicException close = await raw.WaitForCloseAsync(cancellationToken)
@@ -379,8 +387,12 @@ public sealed class SessionHardeningTests
         );
         await raw.SendSettingsAsync(ListenerHardeningTests.s_settings, cancellationToken);
 
-        // An unknown frame longer than a receive window: the write finishes only after the server read the stream type
+        // An unknown frame longer than a receive window, then a second one that msquic completes only after the server has read
+        // most of the first (see AResetOfAQPackStreamClosesTheConnection): the reset hits a stream the server identified
         await raw.WriteControlFrameAsync(0x21, new byte[BulkLength], cancellationToken);
+        await raw.WriteControlFrameAsync(0x21, new byte[1], cancellationToken)
+            .AsTask()
+            .WaitAsync(s_refusal, cancellationToken);
         raw.AbortControl(Http3ErrorCode.NoError);
 
         QuicException close = await raw.WaitForCloseAsync(cancellationToken)
