@@ -845,7 +845,7 @@ public sealed class WebTransportSession : IAsyncDisposable
             .ConfigureAwait(false);
     }
 
-    /// <summary>Closes the session with an application error code and a reason (CLOSE_WEBTRANSPORT_SESSION capsule). Its streams are aborted. A session that owns its connection (a client session) closes the connection after the peer has closed the CONNECT stream, or after 5 seconds.</summary>
+    /// <summary>Closes the session with an application error code and a reason (CLOSE_WEBTRANSPORT_SESSION capsule). Its streams are aborted. A session that owns its connection (a client session) closes the connection after the peer has closed the CONNECT stream, after 5 seconds, or when the call is cancelled.</summary>
     /// <param name="errorCode">The application error code.</param>
     /// <param name="reason">The reason, at most 1024 bytes in UTF-8.</param>
     /// <param name="cancellationToken">The token to stop waiting for the peer to receive the capsule and, for a session that owns its connection, to close the CONNECT stream.</param>
@@ -899,8 +899,12 @@ public sealed class WebTransportSession : IAsyncDisposable
             // The peer is gone or does not answer: the session is closed here all the same
             WebTransportDiagnostics.Dropped("close-session");
         }
-
-        await CloseOwnedConnectionAsync().ConfigureAwait(false);
+        finally
+        {
+            // The session is terminated and owns the connection, so the connection is closed whichever way the wait ends,
+            // also when the caller cancelled it (issue #42)
+            await CloseOwnedConnectionAsync().ConfigureAwait(false);
+        }
     }
 
     /// <summary>Closes the session if it is open, with error code 0, and releases its resources.</summary>

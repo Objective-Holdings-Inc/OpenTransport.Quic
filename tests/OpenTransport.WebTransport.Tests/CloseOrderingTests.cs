@@ -120,7 +120,55 @@ public sealed class CloseOrderingTests
         }
     }
 
-    // A guard for the bound of the wait, not the proof of the ordering (the test above is): when the acknowledgement of the
+    // Issue #42: the token of CloseAsync stops the wait for the peer, it does not hand the connection back to the caller. The
+    // session is terminated by then and owns the connection, so the connection is closed whichever way the call ends.
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task ACancelledCloseStillClosesTheConnectionTheSessionOwns(
+        CancellationToken cancellationToken
+    )
+    {
+        await using RawHttp3Server server = await RawHttp3Server.StartAsync(cancellationToken);
+        (
+            QuicConnection connection,
+            QuicStream request,
+            WebTransportSession session,
+            ManualTimeProvider time,
+            Func<ValueTask> dispose
+        ) = await ConnectAsync(server, cancellationToken);
+        try
+        {
+            Task<QuicException> connectionClosed = RawHttp3Server
+                .WaitForCloseAsync(connection, cancellationToken)
+                .Observed();
+
+            using CancellationTokenSource closeToken =
+                CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Task closing = session.CloseAsync(7, "bye", closeToken.Token).AsTask().Observed();
+            // The peer has the capsule and the end of the stream, and it never closes its side
+            await ReadToTheEndAsync(request, cancellationToken);
+            await time.WaitForPendingTimersAsync(
+                    WebTransportSession.CloseTimeout,
+                    1,
+                    cancellationToken
+                )
+                .WaitAsync(s_refusal, cancellationToken);
+
+            await closeToken.CancelAsync();
+            await Assert
+                .That(async () => await closing.WaitAsync(s_refusal, cancellationToken))
+                .Throws<OperationCanceledException>();
+
+            QuicException closedBy = await connectionClosed.WaitAsync(s_refusal, cancellationToken);
+            await Assert.That(closedBy.ApplicationErrorCode).IsEqualTo(Http3ErrorCode.NoError);
+        }
+        finally
+        {
+            await dispose();
+        }
+    }
+
+    // A guard for the bound of the wait, not the proof of the ordering (the first test is): when the acknowledgement of the
     // peer is still on its way, the timer exists a moment earlier than it does with the ordering fix
     [Test]
     [Timeout(TimeoutMs)]

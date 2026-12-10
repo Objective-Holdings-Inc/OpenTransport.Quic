@@ -214,7 +214,9 @@ whole WebTransport suite passes with TUnit's `--fail-on-unobserved-task-exceptio
   the peer has it, not that the session of the peer has read it; a connection closed in between can reach the peer first, which then
   reports the connection error and not the code and the reason. The draft (draft-ietf-webtrans-http3-14, section 6, "Session
   Termination": "SHOULD wait until all CONNECT streams have been closed by the peer before sending the CONNECTION_CLOSE") asks for
-  the wait. A peer that closes the
+  the wait. A cancelled call stops the wait and still closes the connection (issue #42): the session is terminated by then and
+  owns the connection, and nothing else would close it before `DisposeAsync`. Test:
+  `CloseOrderingTests.ACancelledCloseStillClosesTheConnectionTheSessionOwns`. A peer that closes the
   connection at once after its capsule is still not covered on the receiving side: the code and the reason are best effort then, as
   the draft says (a throwaway test peer that closed the connection once its FIN was acknowledged lost the capsule in 1 of 301 runs
   on a local host; that test is not kept). A reset of the CONNECT stream by the peer ends the wait like a close. Tests:
