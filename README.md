@@ -70,8 +70,11 @@ The reasons, the numbers and the tests are in [docs/design/webtransport-lift.md]
 dotnet tool restore
 dotnet csharpier check .
 dotnet build
-dotnet test
+dotnet test --max-parallel-test-modules 1
 ```
+
+The test projects run one process at a time: on Linux, test processes that run together can be handed the same UDP port, see
+[docs/listeners-and-ports.md](docs/listeners-and-ports.md).
 
 The native libraries are not built or committed. To pack `OpenTransport.Quic.Native`, stage them first:
 

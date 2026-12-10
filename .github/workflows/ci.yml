@@ -94,4 +94,6 @@ jobs:
           ./artifacts/aot/AotSmoke
       - name: Test
         if: ${{ hashFiles('*.slnx', '*.sln') != '' }}
-        run: dotnet test --configuration Release --no-build
+        # One test process at a time: processes that run together can be handed the same UDP port on Linux (issue #31,
+        # docs/listeners-and-ports.md).
+        run: dotnet test --configuration Release --no-build --max-parallel-test-modules 1

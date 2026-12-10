@@ -112,9 +112,12 @@ Commits with this address are not attributed to a GitHub profile; that is intend
 dotnet tool restore
 dotnet csharpier format .
 dotnet build
-dotnet test
+dotnet test --max-parallel-test-modules 1
 dotnet Scripts/BannedTerms.cs
 ```
+
+`--max-parallel-test-modules 1` runs one test process at a time, as CI does: on Linux, msquic listeners on port 0 can share a port with
+a listener of another process ([docs/listeners-and-ports.md](docs/listeners-and-ports.md)).
 
 Large builds and test runs on a shared machine go through that machine's slot runner; never run
 more than one heavy job per agent.

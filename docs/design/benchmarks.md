@@ -140,7 +140,7 @@ Every test prints `ALLOCATION <path>: <bytes> B per operation (limit <limit>)`, 
 
 ### 3.1 Which platform a gate holds on
 
-CI (`ci.yml`) builds and tests the solution on ubuntu and windows with `dotnet test --configuration Release`, so this project runs on both. What was measured where:
+CI (`ci.yml`) builds and tests the solution on ubuntu and windows with `dotnet test --configuration Release --max-parallel-test-modules 1`, so this project runs on both. What was measured where:
 
 | Gates | Where measured | Where they run |
 | --- | --- | --- |
