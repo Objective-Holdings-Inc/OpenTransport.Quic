@@ -581,7 +581,7 @@ public sealed class DeadlineTests
         await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
             new WebTransportListenerOptions { TimeProvider = time }
         );
-        (RawHttp3Client raw, QuicStream request, WebTransportSession session) =
+        (RawHttp3Client raw, _, WebTransportSession session) =
             await SessionHardeningTests.OpenSessionAsync(
                 server,
                 cancellationToken,
@@ -589,8 +589,8 @@ public sealed class DeadlineTests
             );
         await using RawHttp3Client rawClient = raw;
         await using WebTransportSession serverSession = session;
-        await Assert.That(request).IsNotNull();
 
+        // The request stream of the raw client stays open (nothing more is read from it) until the raw client is disposed
         Task closing = session.CloseAsync(7, new string('r', 1024), cancellationToken).AsTask();
         await time.WaitForPendingTimersAsync(
             WebTransportSession.CloseTimeout,

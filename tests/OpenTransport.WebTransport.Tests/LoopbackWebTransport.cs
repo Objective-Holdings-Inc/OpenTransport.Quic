@@ -49,7 +49,7 @@ internal sealed class LoopbackWebTransport : IAsyncDisposable
         return new LoopbackWebTransport(listener, certificate);
     }
 
-    // The address, not "localhost": the listener binds the IPv4 loopback address, and a name may resolve to ::1 first
+    // The address, not "localhost": the listener binds the IPv4 loopback address unless the test passes another one, and a name may resolve to ::1 first
     public Uri GetUri(string path) =>
         new($"https://{IPAddress.Loopback}:{Listener.LocalEndPoint.Port}{path}");
 

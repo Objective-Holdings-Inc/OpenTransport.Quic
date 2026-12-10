@@ -447,8 +447,6 @@ public sealed class WebTransportSession : IAsyncDisposable
     internal const int MaxProtocolLength = 256;
     private const int Sha256Length = 32;
 
-    // Throws ArgumentException (or a subclass) for an option that cannot work; returns the certificate hashes, copied, and the
-    // limits of the connection: the options are not read again after this call (finding F17)
     // The QUIC options of the client connection, from the options checked by ValidateOptions
     internal static QuicClientConnectionOptions CreateQuicOptions(
         string host,
@@ -493,6 +491,8 @@ public sealed class WebTransportSession : IAsyncDisposable
             },
         };
 
+    // Throws ArgumentException (or a subclass) for an option that cannot work; returns the certificate hashes, copied, and the
+    // limits of the connection: the options are not read again after this call (finding F17)
     private static (byte[][] CertificateHashes, Http3Limits Limits) ValidateOptions(
         WebTransportClientOptions options
     )

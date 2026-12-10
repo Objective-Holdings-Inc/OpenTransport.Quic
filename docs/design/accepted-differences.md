@@ -127,3 +127,12 @@ module (Linux) the behaviour of that listener changes too. Owner decision (2026-
 Retry + cap". A listener of the WebTransport layer with `MaxHandshakesPerAddress` above 0 does not start when the switch is `false` (the cap would count addresses nobody validated): that deployment sets the cap to 0. The cost, the process-wide effect, and where it must be turned off are in
 [webtransport-lift.md § 4.4](webtransport-lift.md#44-issue-opentransportquic-archive3-handshakes-that-never-finish). Pinned by
 `tests/OpenTransport.Quic.AlwaysRetryTests` (the default) and `tests/OpenTransport.Quic.RetryOptOutTests` (the opt-out).
+
+## Pooled async builder on `ReceiveDatagramAsync`
+
+`QuicConnection.ReceiveDatagramAsync` is declared with a pooled async method builder (`AsyncMethodBuilder`), so a receive allocates
+a few bytes and not a state machine and a task. The attribute is not something a caller can write, and `SurfaceParityTests` ignores
+it on every method for that reason; it therefore also hides any future use of it on another method. The cost for a caller is the
+`ValueTask` contract made strict: awaiting the same `ValueTask` twice, or using it after it was awaited, corrupts the pooled state
+and does not merely return a stale result. Use each `ValueTask` once, as the `ValueTask` documentation says. Pinned by
+`tests/OpenTransport.Quic.AllocationTests` (`QuicDatagramRoundTrip`).

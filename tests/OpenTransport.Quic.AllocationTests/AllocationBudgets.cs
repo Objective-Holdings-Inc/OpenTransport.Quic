@@ -31,5 +31,7 @@ internal static class AllocationBudgets
     internal const double QuicStreamRoundTrip = 515; // measured, largest of 8 runs 467.4
     internal const double QuicDatagramRoundTrip = 14; // measured, largest of 12 runs 12.62 (from 6.66: a few bytes per receive vary by run; 300.5 before the pooled receive of issue OpenTransport.Quic-archive#13)
     internal const double WebTransportStreamRoundTrip = 630; // measured, largest of 8 runs 572.07 (1,020.2 before the pooled wrappers of issue OpenTransport.Quic-archive#14)
+
+    // The headroom (285 B) is as large as the gain of the pooled builder (288 B): this row stays within a few bytes of its limit when the pooled builder is removed (3,129.9 B before it against 3,127 now), so it does not protect that gain; the QUIC datagram row above does (296.9 B against its limit of 14)
     internal const double WebTransportDatagramRoundTrip = 3127; // measured, largest of 8 runs 2,841.97 (3,129.9 before issue OpenTransport.Quic-archive#13)
 }
