@@ -1,6 +1,7 @@
 // Lifted from https://github.com/meziantou/Meziantou.Framework (MIT, Copyright (c) Gérald Barré),
 // commit bfb923350dc1c0cebe1a622b899ac7c6458305a9, path src/Meziantou.Framework.WebTransport/Http3/Http3Connection.cs.
 // See THIRD-PARTY-NOTICES.md.
+using System.Collections.Concurrent;
 using OpenTransport.Quic;
 
 namespace OpenTransport.WebTransport.Http3;
@@ -605,8 +606,16 @@ internal sealed class Http3Connection : IAsyncDisposable
         }
     }
 
+    internal static readonly ConcurrentQueue<string> Trace = new();
+
+    internal static void T(string text) =>
+        Trace.Enqueue(
+            $"{System.Diagnostics.Stopwatch.GetElapsedTime(0).TotalMilliseconds:F1} {text}"
+        );
+
     private void CloseOnProtocolError(Http3ProtocolException exception)
     {
+        T($"CloseOnProtocolError code=0x{exception.ErrorCode:X} {exception.Message}");
         _closeException ??= exception;
         Observe(CloseAsync(exception.ErrorCode).AsTask());
     }
@@ -749,10 +758,31 @@ internal sealed class Http3Connection : IAsyncDisposable
                         preface.Dispose();
                         // Read with a small buffer: CopyToAsync would rent 80 KiB for the life of the connection
                         var ignored = new byte[256];
-                        while (
-                            await stream.ReadAsync(ignored, cancellationToken).ConfigureAwait(false)
-                            > 0
-                        ) { }
+                        long total = 0;
+                        int got;
+                        T($"qpack stream {stream.Id} type={type} read loop starts");
+                        try
+                        {
+                            while (
+                                (
+                                    got = await stream
+                                        .ReadAsync(ignored, cancellationToken)
+                                        .ConfigureAwait(false)
+                                ) > 0
+                            )
+                            {
+                                total += got;
+                            }
+                        }
+                        catch (Exception readException)
+                        {
+                            T(
+                                $"qpack read threw {readException.GetType().Name} {(readException as QuicException)?.QuicError} total={total} critical={isCriticalStream} cancelled={cancellationToken.IsCancellationRequested}"
+                            );
+                            throw;
+                        }
+
+                        T($"qpack read ended with 0 total={total}");
 
                         // The end of a QPACK stream is a connection error (RFC 9204, section 4.2), unless it is our own shutdown
                         if (!cancellationToken.IsCancellationRequested)

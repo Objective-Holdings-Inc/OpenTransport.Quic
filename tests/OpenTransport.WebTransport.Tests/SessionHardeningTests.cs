@@ -367,6 +367,72 @@ public sealed class SessionHardeningTests
     }
 
     [Test]
+    [Timeout(900_000)]
+    [Arguments(Http3StreamType.QPackEncoder)]
+    [Arguments(Http3StreamType.QPackDecoder)]
+    public async Task ZQPackResetLoopExperiment(
+        long streamType,
+        CancellationToken cancellationToken
+    )
+    {
+        var report = new StringBuilder();
+        var failures = 0;
+        long slowest = 0;
+        for (var i = 0; i < 150; i++)
+        {
+            while (Http3Connection.Trace.TryDequeue(out _)) { }
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            var step = "start";
+            try
+            {
+                await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync();
+                await using RawHttp3Client raw = await ListenerHardeningTests.ConnectAsync(
+                    server,
+                    cancellationToken
+                );
+                await raw.SendSettingsAsync(ListenerHardeningTests.s_settings, cancellationToken);
+                QuicStream stream = await raw.OpenUnidirectionalAsync(
+                    new byte[] { (byte)streamType },
+                    cancellationToken
+                );
+                step = "write";
+                await stream.WriteAsync(new byte[BulkLength], cancellationToken);
+                Http3Connection.T($"client: write of {BulkLength} completed");
+                step = "abort";
+                stream.Abort(QuicAbortDirection.Write, Http3ErrorCode.NoError);
+                Http3Connection.T("client: abort called");
+                step = "wait";
+                QuicException close = await raw.WaitForCloseAsync(cancellationToken)
+                    .WaitAsync(s_refusal, cancellationToken);
+                Http3Connection.T($"client: closed code=0x{close.ApplicationErrorCode:X}");
+                if (close.ApplicationErrorCode != Http3ErrorCode.ClosedCriticalStream)
+                {
+                    throw new InvalidOperationException(
+                        $"wrong code 0x{close.ApplicationErrorCode:X}"
+                    );
+                }
+            }
+            catch (Exception ex)
+            {
+                failures++;
+                report.AppendLine(
+                    $"ITER {i} FAILED at step {step} after {started.ElapsedMilliseconds} ms: {ex.GetType().Name}"
+                );
+                foreach (var line in Http3Connection.Trace.ToArray())
+                {
+                    report.AppendLine("   " + line);
+                }
+            }
+
+            slowest = Math.Max(slowest, started.ElapsedMilliseconds);
+        }
+
+        throw new InvalidOperationException(
+            $"EXPERIMENT SUMMARY type={streamType} failures={failures}/150 slowest={slowest} ms\n{report}"
+        );
+    }
+
+    [Test]
     [Timeout(TimeoutMs)]
     public async Task AResetOfTheControlStreamClosesTheConnection(
         CancellationToken cancellationToken
