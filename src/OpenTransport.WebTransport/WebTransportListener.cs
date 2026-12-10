@@ -37,6 +37,9 @@ public sealed class WebTransportListener : IAsyncDisposable
     // handshake ends, and their number per remote address; under _lock (issue OpenTransport.Quic-archive#3)
     private readonly Dictionary<QuicConnection, IPAddress> _handshakes = [];
     private readonly Dictionary<IPAddress, int> _handshakesPerAddress = [];
+
+    // Set once by ListenAsync before the accept loop starts, so `null!` is never read: the options callback of the QUIC listener is
+    // a method of this object, so this object exists before the QUIC listener does. The callback uses neither field (issue #21)
     private QuicListener _listener = null!;
     private Func<CancellationToken, ValueTask<QuicConnection>> _accept = null!;
     private int _disposed;

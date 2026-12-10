@@ -21,6 +21,15 @@ public sealed class LimitOptionTests
 {
     private const int TimeoutMs = 120_000;
 
+    // The length of the window tests: more than the window of the server and the 64 KiB the QUIC layer buffers for its
+    // application (ReceiveBuffers.MaxBufferedBytes) hold together, and less than the 1 MiB window of the control
+    private const int WindowTestLength = 512 * 1024;
+
+    // How long the stalled stream is watched. The check is one-sided: a load only makes the watch end sooner than the work,
+    // and a window that is applied is never failed by a short wait; the control, with a window of 1 MiB, finishes without a
+    // read, so a window that is ignored (the default is 64 KiB) fails it
+    private static readonly TimeSpan s_watch = TimeSpan.FromMilliseconds(500);
+
     private static readonly TimeSpan[] s_invalidTimeouts =
     [
         TimeSpan.Zero,
@@ -242,5 +251,90 @@ public sealed class LimitOptionTests
         await using WebTransportSession clientScope = clientSession;
         await using WebTransportSession serverScope = serverSession;
         await Assert.That(serverSession.SessionId).IsEqualTo(0);
+    }
+
+    // Issue #21, item 4: the test above reads the options handed to QUIC; these two put a window on the wire. The client writes
+    // more than the small window of the server holds, with the end of the stream, while the server reads nothing. The write
+    // itself returns when QUIC has buffered the data, so it says nothing about the peer; the writes of the stream are closed
+    // when the peer has acknowledged all of it, the end of the stream included, and that needs the data to have been sent,
+    // which the window of the peer allows only once its application reads.
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task ASmallStreamReceiveWindowHoldsBackAPeerThatWritesMoreThanItHolds(
+        CancellationToken cancellationToken
+    )
+    {
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
+            new WebTransportListenerOptions { StreamReceiveWindow = 16 * 1024 }
+        );
+        (WebTransportSession clientSession, WebTransportSession serverSession) =
+            await server.ConnectAsync(cancellationToken);
+        await using WebTransportSession clientScope = clientSession;
+        await using WebTransportSession serverScope = serverSession;
+        await using WebTransportStream opened = await clientSession.OpenBidirectionalStreamAsync(
+            cancellationToken
+        );
+        await opened.WriteAsync(
+            new byte[WindowTestLength],
+            completeWrites: true,
+            cancellationToken
+        );
+        await using WebTransportStream accepted = await serverSession.AcceptStreamAsync(
+            cancellationToken
+        );
+
+        await Assert
+            .That(async () => await opened.WritesClosed.WaitAsync(s_watch, cancellationToken))
+            .Throws<TimeoutException>();
+
+        // The server reads: the window opens again and the peer has all of it
+        await Assert
+            .That(await ReadToEndAsync(accepted, cancellationToken))
+            .IsEqualTo(WindowTestLength);
+        await opened.WritesClosed.WaitAsync(LoopbackWebTransport.Timeout, cancellationToken);
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task ALargeStreamReceiveWindowLetsAPeerFinishWhileTheServerReadsNothing(
+        CancellationToken cancellationToken
+    )
+    {
+        // The control of the test above: the same data fits into a window of 1 MiB, so the writes close with no read
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
+            new WebTransportListenerOptions { StreamReceiveWindow = 1024 * 1024 }
+        );
+        (WebTransportSession clientSession, WebTransportSession serverSession) =
+            await server.ConnectAsync(cancellationToken);
+        await using WebTransportSession clientScope = clientSession;
+        await using WebTransportSession serverScope = serverSession;
+        await using WebTransportStream opened = await clientSession.OpenBidirectionalStreamAsync(
+            cancellationToken
+        );
+        await opened.WriteAsync(
+            new byte[WindowTestLength],
+            completeWrites: true,
+            cancellationToken
+        );
+        await using WebTransportStream accepted = await serverSession.AcceptStreamAsync(
+            cancellationToken
+        );
+        await opened.WritesClosed.WaitAsync(LoopbackWebTransport.Timeout, cancellationToken);
+    }
+
+    private static async Task<int> ReadToEndAsync(
+        WebTransportStream stream,
+        CancellationToken cancellationToken
+    )
+    {
+        byte[] buffer = new byte[16 * 1024];
+        var total = 0;
+        int read;
+        while ((read = await stream.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            total += read;
+        }
+
+        return total;
     }
 }
