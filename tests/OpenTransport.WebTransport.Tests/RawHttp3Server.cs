@@ -34,12 +34,17 @@ internal sealed class RawHttp3Server : IAsyncDisposable
 
     internal static async Task<RawHttp3Server> StartAsync(
         CancellationToken cancellationToken,
-        int maxInboundUnidirectionalStreams = 16
+        int maxInboundUnidirectionalStreams = 16,
+        int? requestStreamReceiveWindow = null
     )
     {
         X509Certificate2 certificate = LoopbackCertificate.Create();
         QuicServerConnectionOptions connectionOptions = new()
         {
+            // What a client may send on a request stream that this server has not read (a test can keep it small)
+            InitialReceiveWindowSizes = requestStreamReceiveWindow is { } window
+                ? new QuicReceiveWindowSizes { RemotelyInitiatedBidirectionalStream = window }
+                : new QuicReceiveWindowSizes(),
             DatagramReceiveEnabled = true,
             MaxInboundBidirectionalStreams = 16,
             MaxInboundUnidirectionalStreams = maxInboundUnidirectionalStreams,

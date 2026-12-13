@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using OpenTransport.Quic;
@@ -19,6 +20,7 @@ public sealed class CloseOrderingTests
 {
     private const int TimeoutMs = 120_000;
     private static readonly TimeSpan s_refusal = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan s_drained = TimeSpan.FromSeconds(60);
 
     // How long the connection of the closing side is watched while the peer has not closed the CONNECT stream. The check
     // is one-sided: a library that closes the connection too early is seen within a few milliseconds of the acknowledgement,
@@ -168,8 +170,106 @@ public sealed class CloseOrderingTests
         }
     }
 
-    // A guard for the bound of the wait, not the proof of the ordering (the first test is): when the acknowledgement of the
-    // peer is still on its way, the timer exists a moment earlier than it does with the ordering fix
+    // Issue #47: a token that is cancelled before the call (the capsule is not written) ends the same way as one that is cancelled
+    // during the wait: the call throws, and the session that owns the connection has closed it
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task ACloseWithACancelledTokenStillClosesTheConnectionTheSessionOwns(
+        CancellationToken cancellationToken
+    )
+    {
+        await using RawHttp3Server server = await RawHttp3Server.StartAsync(cancellationToken);
+        (QuicConnection connection, _, WebTransportSession session, _, Func<ValueTask> dispose) =
+            await ConnectAsync(server, cancellationToken);
+        try
+        {
+            Task<QuicException> connectionClosed = RawHttp3Server
+                .WaitForCloseAsync(connection, cancellationToken)
+                .Observed();
+
+            using CancellationTokenSource closeToken = new();
+            await closeToken.CancelAsync();
+            await Assert
+                .That(async () => await session.CloseAsync(7, "bye", closeToken.Token))
+                .Throws<OperationCanceledException>();
+
+            QuicException closedBy = await connectionClosed.WaitAsync(s_refusal, cancellationToken);
+            await Assert.That(closedBy.ApplicationErrorCode).IsEqualTo(Http3ErrorCode.NoError);
+        }
+        finally
+        {
+            await dispose();
+        }
+    }
+
+    // Issue #47: CloseTimeout bounds the write of the CLOSE capsule too. The peer allows 16 KiB on its request stream and reads
+    // none of it, and 60,000 DRAIN capsules, each in its own DATA frame (420,000 bytes on the stream, more than the send buffer of
+    // msquic plus that window: the test checks it, the last drain must still be waiting), are queued, so a write of the stream waits
+    // for the peer and the capsule of CloseAsync waits for its place behind them. The timer of CloseTimeout must exist while it
+    // waits: with the timer made after the write, nothing ever ends this call
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task ACloseWhoseCapsuleCannotBeWrittenEndsAfterTheCloseTimeout(
+        CancellationToken cancellationToken
+    )
+    {
+        const int Drains = 60_000;
+        await using RawHttp3Server server = await RawHttp3Server.StartAsync(
+            cancellationToken,
+            requestStreamReceiveWindow: 16 * 1024
+        );
+        (
+            QuicConnection connection,
+            _,
+            WebTransportSession session,
+            ManualTimeProvider time,
+            Func<ValueTask> dispose
+        ) = await ConnectAsync(server, cancellationToken);
+        try
+        {
+            Task<QuicException> connectionClosed = RawHttp3Server
+                .WaitForCloseAsync(connection, cancellationToken)
+                .Observed();
+
+            List<Task> drains = new(Drains);
+            for (int i = 0; i < Drains; i++)
+            {
+                drains.Add(session.DrainAsync(cancellationToken).AsTask());
+            }
+
+            Task allDrains = Task.WhenAll(drains).Observed();
+            Task closing = session.CloseAsync(7, "bye", cancellationToken).AsTask().Observed();
+            await time.WaitForPendingTimersAsync(
+                    WebTransportSession.CloseTimeout,
+                    1,
+                    cancellationToken
+                )
+                .WaitAsync(s_refusal, cancellationToken);
+            await Assert.That(closing.IsCompleted).IsFalse();
+
+            // The close is stuck in the write: the last drain queued ahead of its capsule has not been written, so the capsule has not
+            // started to be (a close that only waited for the peer would also be incomplete, and would not prove the timer)
+            await Assert.That(drains[^1].IsCompleted).IsFalse();
+
+            time.Advance(WebTransportSession.CloseTimeout);
+            await closing.WaitAsync(s_refusal, cancellationToken);
+            QuicException closedBy = await connectionClosed.WaitAsync(s_refusal, cancellationToken);
+            await Assert.That(closedBy.ApplicationErrorCode).IsEqualTo(Http3ErrorCode.NoError);
+
+            // The drains that were queued end with the connection (whether they complete or fail): none is left running after the test
+            await Task.WhenAny(allDrains).WaitAsync(s_drained, cancellationToken);
+        }
+        finally
+        {
+            // A failing run ends here in seconds, not at the timeout of the test: the stream of the session waits for a peer that reads
+            // nothing, so its disposal waits until the connection is closed, and the peer's end is closed first
+            await connection.DisposeAsync();
+            await dispose();
+        }
+    }
+
+    // A guard for the bound of the wait, not the proof of the ordering (the first test is). The timer of CloseTimeout exists
+    // from the start of the call, so it also bounds the write of the capsule
     [Test]
     [Timeout(TimeoutMs)]
     public async Task AClosingClientClosesItsConnectionWhenThePeerDoesNotCloseTheConnectStream(

@@ -455,15 +455,7 @@ public sealed class WebTransportListener : IAsyncDisposable
         {
             // The listener serves as many connections as it was told to: this one is told why it is closed
             WebTransportDiagnostics.Refused(refusal);
-            try
-            {
-                await connection.CloseAsync(Http3ErrorCode.ExcessiveLoad).ConfigureAwait(false);
-            }
-            catch (QuicException)
-            {
-                WebTransportDiagnostics.Dropped("close-refused-connection");
-            }
-
+            await connection.CloseAsync(Http3ErrorCode.ExcessiveLoad).ConfigureAwait(false);
             await connection.DisposeAsync().ConfigureAwait(false);
             return;
         }

@@ -351,7 +351,18 @@ public sealed class WebTransportSession : IAsyncDisposable
             }
 
             await connection.CloseAsync(Http3ErrorCode.NoError).ConfigureAwait(false);
-            await connection.DisposeAsync().ConfigureAwait(false);
+
+            // The session owns the CONNECT stream and the connection: its disposal releases the reader, disposes the stream (the
+            // native handle of a stream holds a reference on the connection handle) and then the connection (issue #47)
+            if (session is not null)
+            {
+                await session.DisposeAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                await connection.DisposeAsync().ConfigureAwait(false);
+            }
+
             throw ex switch
             {
                 WebTransportException or OperationCanceledException => ex,
@@ -848,7 +859,9 @@ public sealed class WebTransportSession : IAsyncDisposable
     /// <summary>Closes the session with an application error code and a reason (CLOSE_WEBTRANSPORT_SESSION capsule). Its streams are aborted. A session that owns its connection (a client session) closes the connection after the peer has closed the CONNECT stream, after 5 seconds, or when the call is cancelled.</summary>
     /// <param name="errorCode">The application error code.</param>
     /// <param name="reason">The reason, at most 1024 bytes in UTF-8.</param>
-    /// <param name="cancellationToken">The token to stop waiting for the peer to receive the capsule and, for a session that owns its connection, to close the CONNECT stream.</param>
+    /// <param name="cancellationToken">The token to stop sending the capsule and waiting for the peer to receive it and, for a session that owns its connection, to close the CONNECT stream.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="reason"/> is <see langword="null"/>.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled. The session is closed all the same and a session that owns its connection has closed the connection, but the peer may have seen only the end of the connection, with no error code and no reason, when the capsule was not delivered.</exception>
     public async ValueTask CloseAsync(
         uint errorCode = 0,
         string reason = "",
@@ -862,14 +875,8 @@ public sealed class WebTransportSession : IAsyncDisposable
 
         try
         {
-            await WriteCapsuleAsync(capsule, completeWrites: true, cancellationToken)
-                .ConfigureAwait(false);
-
-            // An acknowledgement says that the transport of the peer has the capsule, not that its session has read it. A
-            // connection that is closed now can reach the peer before the session of the peer has read the capsule, and
-            // the peer then reports the connection error, not the code and the reason. So the endpoint that closes the
-            // connection waits until the peer has closed or reset the CONNECT stream (draft-ietf-webtrans-http3, section 6),
-            // for the time of CloseTimeout in all.
+            // CloseTimeout bounds the whole call, the write of the capsule included: a peer that does not take the capsule (its
+            // flow-control window is full) cannot hold the call for longer than the wait for its answer
             using CancellationTokenSource timeout = new(
                 CloseTimeout,
                 _connection.Limits.TimeProvider
@@ -878,6 +885,14 @@ public sealed class WebTransportSession : IAsyncDisposable
                 cancellationToken,
                 timeout.Token
             );
+            await WriteCapsuleAsync(capsule, completeWrites: true, linked.Token)
+                .ConfigureAwait(false);
+
+            // An acknowledgement says that the transport of the peer has the capsule, not that its session has read it. A
+            // connection that is closed now can reach the peer before the session of the peer has read the capsule, and
+            // the peer then reports the connection error, not the code and the reason. So the endpoint that closes the
+            // connection waits until the peer has closed or reset the CONNECT stream (draft-ietf-webtrans-http3, section 6),
+            // for the time of CloseTimeout in all.
             await _connectStream.WritesClosed.WaitAsync(linked.Token).ConfigureAwait(false);
             if (_ownsConnection)
             {

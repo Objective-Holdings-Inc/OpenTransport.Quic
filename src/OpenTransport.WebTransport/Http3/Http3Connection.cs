@@ -722,7 +722,6 @@ internal sealed class Http3Connection : IAsyncDisposable
                                 "The peer opened a second control stream."
                             );
 
-                        keepStream = true;
                         isCriticalStream = true;
                         preface.Dispose();
                         await ReadControlStreamAsync(stream, cancellationToken)
@@ -743,8 +742,7 @@ internal sealed class Http3Connection : IAsyncDisposable
                             );
 
                         // The dynamic table has capacity 0: the instructions of these streams are ignored, but the
-                        // streams are critical, so they are read until the connection ends
-                        keepStream = true;
+                        // streams are critical, so they are read until the connection ends (and disposed then, below)
                         isCriticalStream = true;
                         preface.Dispose();
                         // Read with a small buffer: CopyToAsync would rent 80 KiB for the life of the connection
