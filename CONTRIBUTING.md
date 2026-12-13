@@ -9,7 +9,8 @@
 4. Public API changes update `PublicAPI.Unshipped.txt` in the same change.
 5. Behaviour that two languages must share starts as a change to the `OpenTransport` spec repo.
 6. Reviews are done by maintainers and their review agents; there is no automated review bot.
-   A change merges after CI is green and the review ledger approves it.
+   A change merges after CI is green and the review ledger approves it; findings are fixed in the
+   change (`AGENTS.md`, "Findings are fixed, not deferred").
 7. Licence: MIT. By contributing you agree your contribution is MIT-licensed.
 8. No commercial or community-licensed test dependencies (for example `FluentAssertions`) in any
    Objective-Holdings repository. `dotnet Scripts/BannedTerms.cs --packages` fails (exit 1, with file:line) on a package id
