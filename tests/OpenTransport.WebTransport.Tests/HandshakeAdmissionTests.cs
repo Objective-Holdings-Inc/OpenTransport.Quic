@@ -146,6 +146,125 @@ public sealed class HandshakeAdmissionTests
 
     [Test]
     [Timeout(TimeoutMs)]
+    public async Task ACapSizedForAReverseProxyKeepsAllConcurrentHandshakesOfOneAddress(
+        CancellationToken cancellationToken
+    )
+    {
+        // Issue #51: behind a reverse proxy every client arrives from the address of the proxy, so the default of 16 refused the
+        // 17th concurrent handshake. A cap that the deployment sizes above its concurrent handshakes (64 here) keeps 40 of them
+        // from one address and refuses none
+        long refusals = 0;
+        using MeterListener meters = FloodMeasurement.RefusalListener(
+            "handshakes-per-address",
+            () => Interlocked.Increment(ref refusals)
+        );
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
+            new WebTransportListenerOptions { MaxHandshakesPerAddress = 64 }
+        );
+        await using SilentInitialPeer proxy = await SilentInitialPeer.FloodAsync(
+            server.Listener.LocalEndPoint,
+            s_floodAddress,
+            40,
+            cancellationToken
+        );
+        await proxy.WaitAnsweredAsync(cancellationToken).WaitAsync(s_answered, cancellationToken);
+
+        await Assert.That(server.Listener.HandshakesInFlight).IsEqualTo(40);
+        await Assert.That(Interlocked.Read(ref refusals)).IsEqualTo(0);
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task ACapSizedForAReverseProxyStillBoundsItsAddressAndTheOthersAreServed(
+        CancellationToken cancellationToken
+    )
+    {
+        // The proxy setting is a bound, not a switch: a flood of 600 handshakes through the address of the proxy holds the 64 places
+        // of the cap, the rest are refused and counted, and a client of another address is served from the places that are left of
+        // the 512 of the QUIC accept backlog. A handshake timeout longer than the flood keeps the 64 held handshakes held
+        const int cap = 64;
+        using var refusals = new RefusalCount("handshakes-per-address", target: 100);
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
+            new WebTransportListenerOptions
+            {
+                MaxHandshakesPerAddress = cap,
+                HandshakeTimeout = TimeSpan.FromMinutes(10),
+            }
+        );
+        // The flood goes on in windows, as in the sustained flood test: the next window starts when the places of the refused
+        // handshakes of the last were given back, so the number of refusals does not depend on the speed of the host
+        await using SilentInitialPeer proxy = await SilentInitialPeer.FloodAsync(
+            server.Listener.LocalEndPoint,
+            s_floodAddress,
+            MoreThanTheBacklog,
+            cancellationToken,
+            settle: token =>
+                FloodMeasurement.WaitForRefusedPlacesGivenBackAsync(
+                    server.Listener,
+                    s_settled,
+                    token
+                )
+        );
+        await proxy.WaitAnsweredAsync(cancellationToken).WaitAsync(s_answered, cancellationToken);
+        await refusals.Reached.WaitAsync(s_answered, cancellationToken);
+
+        (WebTransportSession client, WebTransportSession serverSession) = await server
+            .ConnectAsync(cancellationToken)
+            .WaitAsync(s_served, cancellationToken);
+        await using WebTransportSession clientScope = client;
+        await using WebTransportSession serverScope = serverSession;
+        await Assert.That(serverSession.SessionId).IsEqualTo(0);
+        await Assert.That(server.Listener.HandshakesInFlight).IsEqualTo(cap);
+        await Assert.That(refusals.Count).IsGreaterThanOrEqualTo(MoreThanTheBacklog - cap);
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task ManyConcurrentClientsOfOneAddressAreServedWhenTheCapIsOff(
+        CancellationToken cancellationToken
+    )
+    {
+        // Issue #51 with real sessions: 40 clients of the address of the loopback connect at the same time, more than the 16 handshakes
+        // of the default, and are all served when the deployment turned the cap off (MaxConnectionsPerAddress is off by default).
+        // The default cannot be pinned the same way: it refuses only when 17 handshakes overlap, which a fast loopback does not
+        // guarantee, so the refusal at the default is pinned with silent handshakes (ThirtyTwoHostsAtTheDefaultCap...)
+        const int clients = 40;
+        long refusals = 0;
+        using MeterListener meters = FloodMeasurement.RefusalListener(
+            "handshakes-per-address",
+            () => Interlocked.Increment(ref refusals)
+        );
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
+            new WebTransportListenerOptions { MaxHandshakesPerAddress = 0 }
+        );
+
+        Task<(WebTransportSession Client, WebTransportSession Server)>[] connecting = Enumerable
+            .Range(0, clients)
+            .Select(_ => server.ConnectAsync(cancellationToken))
+            .ToArray();
+        try
+        {
+            (WebTransportSession Client, WebTransportSession Server)[] pairs = await Task.WhenAll(
+                    connecting
+                )
+                .WaitAsync(s_answered, cancellationToken);
+            await Assert.That(pairs.Length).IsEqualTo(clients);
+            await Assert.That(Interlocked.Read(ref refusals)).IsEqualTo(0);
+        }
+        finally
+        {
+            // The sessions of every connect that finished are disposed, also when another connect failed or the wait timed out
+            foreach (var task in connecting.Where(task => task.IsCompletedSuccessfully))
+            {
+                (WebTransportSession client, WebTransportSession serverSession) = await task;
+                await client.DisposeAsync();
+                await serverSession.DisposeAsync();
+            }
+        }
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
     public async Task ThirtyOneHostsAtTheDefaultCapDoNotFillTheBacklogAndTheGoodClientIsServed(
         CancellationToken cancellationToken
     )

@@ -163,7 +163,7 @@ it had one:
 | `CapsuleReadTimeout` | 10 s | a frame header or a capsule left half-read on a CONNECT stream: the stream is aborted with H3_MESSAGE_ERROR and the session faults with `ProtocolError`; an idle stream has no deadline, a header that arrived whole arms none, and a capsule that is being skipped (unknown type, or a DATAGRAM above 1,500 bytes) has none either, because nothing of it is held beyond the charged reader; a header that arrives in pieces inside a pending capsule keeps the deadline of the capsule |
 | `MaxConnections` | 256 | the connection is closed with H3_EXCESSIVE_LOAD |
 | `MaxConnectionsPerAddress` | 0 (no limit) | the connection is closed with H3_EXCESSIVE_LOAD; off by default because clients share addresses, a lever against one host and against whoever shares its address |
-| `MaxHandshakesPerAddress` | 16 (0 is no limit) | the ClientHello is refused before the TLS handshake goes on (the peer sees the TLS alert user_canceled) and counted in `opentransport.webtransport.refusals` with the reason `handshakes-per-address`; counts only the handshakes in progress of one host, not its connections; spoof-safe only against off-path spoofers and only with the `OpenTransport.Quic.AlwaysRetry` switch on (its default); one malicious client behind a shared address can hold the 16 places of that address, and a load balancer that rewrites the source address, NAT64 and similar translators need it at 0 (section 4.4) |
+| `MaxHandshakesPerAddress` | 16 (0 is no limit) | the ClientHello is refused before the TLS handshake goes on (the peer sees the TLS alert user_canceled) and counted in `opentransport.webtransport.refusals` with the reason `handshakes-per-address`; counts only the handshakes in progress of one host, not its connections; spoof-safe only against off-path spoofers and only with the `OpenTransport.Quic.AlwaysRetry` switch on (its default); one malicious client behind a shared address can hold the 16 places of that address, and behind a reverse proxy that is the only way to the listener it is sized above the proxy's concurrent handshakes or 0 (a balancer that spreads one client over instances or ports, NAT64 and similar translators need it at 0; section 4.4, "Behind a reverse proxy") |
 | `NoSessionTimeout` | 30 s | a connection that has no session and no request waiting for this long is closed with H3_NO_ERROR (QUIC PINGs do not keep it alive); the decision is taken under the lock that reserves a request, so a request that arrives meanwhile is answered 503 and is not lost in the close |
 | `MaxSessionsPerConnection` | 100 | the value of `SETTINGS_WEBTRANSPORT_MAX_SESSIONS`, enforced: the request is answered 503 |
 | `MaxPendingRequestsPerConnection` | 16 | 503 (so a few connections cannot take every slot of `MaxPendingRequests`) |
@@ -340,11 +340,39 @@ internet-facing listener receives traffic from carrier-grade NATs. A handshake i
 three round trips, which on a mobile link with loss is seconds, so honest clients behind one address are refused when 16 of them
 start within that time.
 
-**Deployments that must set the cap to 0.** Where many unrelated clients share one source address by design, set
+**Behind a reverse proxy (issue #51).** A reverse proxy that rewrites the source address, or terminates QUIC and opens its own
+connection to the listener, makes every client arrive from one address. The listener has no way to learn the address of the client
+behind it (this library reads no forwarded address, and the cap is decided when the ClientHello arrives, before any HTTP header could
+carry one; an address a peer supplies is one the peer chose, so it could not be counted), so the per-address options see the proxy as one host, and at the default of 16 the 17th
+handshake in progress of all clients together is refused with the TLS alert user_canceled, which a proxy reports to its client as a
+failed upstream. Owner decision of 2026-12-07 stays: the default is 16 for a listener that faces the internet, and no new option
+is added, because the existing ones already express the setting:
+
+| Option | Behind one trusted proxy | Why |
+| --- | --- | --- |
+| `MaxHandshakesPerAddress` | above the handshakes the proxy has in progress at once, for example 128, or 0 | the limit applies to every address the listener sees, not to the proxy alone: at 128, four hosts (four IPv6 /64s) that echo the Retry and go silent hold all 512 places, and at 0 one host does, so the setting is only for a listener that receives nothing but the traffic of the proxy (bound to an internal address or firewalled; the listener cannot check it), with direct clients on another listener at the default; a value below 512 still holds the proxy to that many places; the clients of the proxy share these places, so one malicious client behind it can hold them all until its handshakes end (at most `HandshakeTimeout`), and the proxy is where per-client limits belong |
+| `MaxConnectionsPerAddress` | 0 (its default) | it counts the connections and the handshakes in progress of the address together, so any value below `MaxConnections` plus the handshakes the proxy has in progress at once limits all clients of the proxy together |
+| `MaxConnections`, `HandshakeTimeout`, the 512 places | unchanged | the global bounds of the listener, which hold whatever the per-address options say |
+
+The Retry (`OpenTransport.Quic.AlwaysRetry`) is answered by the listener for the address it sees. Reasoned, not captured with a
+proxy: a proxy that forwards UDP datagrams from one stable address and port is validated like any peer, and a proxy that sends the
+echo of a Retry from another port or address than its first Initial packet, or several instances behind it, need the opt-out and
+the cap at 0 (see "Always Retry"); with the cap at 0 on a listener that is reachable directly, one host that echoes the Retry can take all 512 places, and with the
+opt-out as well, off-path spoofed Initial packets hold places that nobody has validated, up to the Retry memory limit of msquic (about
+33 handshakes on the test host; it grows with the memory of the host), so the network must keep everything but the proxy away from the
+listener. Tests:
+`HandshakeAdmissionTests.ACapSizedForAReverseProxyKeepsAllConcurrentHandshakesOfOneAddress` (40 concurrent handshakes of one
+address with a cap of 64: all kept, none refused), `ACapSizedForAReverseProxyStillBoundsItsAddressAndTheOthersAreServed` (a flood of
+600 through that address holds 64 places, the rest are refused and counted, and a client of another address is served),
+`ManyConcurrentClientsOfOneAddressAreServedWhenTheCapIsOff` (40 real concurrent sessions with the cap at 0), and the defaults in
+`LimitOptionTests.TheDefaultsAreTheDocumentedOnes` and `ConnectionLockoutTests.ThePerAddressLimitIsOffByDefault` (16 and 0, unchanged).
+
+**Other deployments that must set the cap to 0.** Where many unrelated clients share one source address by design, set
 `MaxHandshakesPerAddress` to 0 and rely on `MaxConnections` and the other levers:
 
-- a load balancer or proxy in front of the listener that rewrites the source address: every client arrives from the address of the
-  balancer, so the 16 places are the places of all clients together (this includes the first hub behind a proxy on a service port);
+- a load balancer or proxy that spreads the packets of one client over several instances or source ports: that needs the Retry
+  opt-out, and the opt-out needs 0 (a balancer or proxy that sends every client from one stable address and port is sized as in
+  "Behind a reverse proxy");
 - NAT64, SIIT-DC and other stateless NAT46 translators (all IPv4 clients arrive from one /64), Teredo, and any translator that maps
   many clients to a few addresses;
 - a carrier-grade NAT with few public addresses in front of a listener that serves mostly its subscribers.

@@ -54,8 +54,14 @@ before you ship:
   instance than the first Initial packet drop the client until its timeout, so such deployments need the opt-out, and a NAT mapping
   that changes between the Retry and the echo stalls the client too;
 - the WebTransport option `MaxHandshakesPerAddress` (default 16) relies on it: a listener with the cap above 0 does not start when
-  the switch is `false`, so a deployment that opts out sets the cap to 0; it is also 0 behind a proxy or load balancer that rewrites
-  the source address, behind NAT64 or a carrier-grade NAT;
+  the switch is `false`, so a deployment that opts out sets the cap to 0; it is also 0 behind a balancer that spreads one client over
+  several instances or source ports, behind NAT64 or a carrier-grade NAT. **Behind a reverse proxy** every client arrives from the
+  proxy's address, so at the default of 16 the 17th concurrent handshake of all clients together is refused: on a listener that
+  receives nothing but the proxy's traffic (internal address or firewall; direct clients belong on another listener at the default),
+  set `MaxHandshakesPerAddress` above the handshakes the proxy has in progress at once (for example 128, or 0) and leave
+  `MaxConnectionsPerAddress` at 0 (its default: it counts the connections and the handshakes in progress of the proxy's address together, so any value below `MaxConnections` plus the handshakes the proxy has in progress at once limits all its clients together); the limit applies to every address, so on a listener
+  that is also reachable directly 512 divided by it hosts fill the 512 places of the accept backlog (at 128, four hosts; at 0, one host)
+  ([docs/design/webtransport-lift.md](docs/design/webtransport-lift.md) section 4.4, "Behind a reverse proxy");
 - it is not a rate limit: msquic answers a Retry with a stateless operation that it caps, about 1000 a second for each binding, and a
   spoofed flood of that size blocks new connections; 1000 simultaneous real clients on one listener did not all finish within the
   10 s handshake timeout in the test;
