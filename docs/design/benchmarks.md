@@ -81,7 +81,7 @@ project `tests/OpenTransport.Quic.AllocationTests` measures allocations per oper
 
 **How it measures.** A parser runs on one thread, so the bytes the calling thread allocated (`GC.GetAllocatedBytesForCurrentThread`) are exact: 200 warm-up
 calls, then 1,000 measured. A path that crosses the native callbacks of msquic allocates on other threads too, so the whole process is counted
-(`GC.GetTotalAllocatedBytes(precise: true)` after a full collection, before and after 1,000 round trips, after 200 warm-up round trips). That is only
+(`GC.GetTotalAllocatedBytes(precise: true)` after a full collection, before and after 1,000 round trips, after 200 warm-up round trips; the ClientHello gate counts whole connects, about 285 KB each, so it uses 20 warm-up and 100 measured connects for each of its two phases, and its noise was measured with those counts). That is only
 sound in a process that runs nothing else, which is why the project is its own test host and every test is `NotInParallel`. Neither end of a
 measured round trip takes a cancellation token (a token a caller registers allocates on every call, and that is the caller's choice, not the library's); the
 echo peer therefore ends by the client completing its writes, and a failed test ends it by disposing the client stream first (`EchoPeer`). The two
@@ -103,6 +103,9 @@ promotes a method. (c) The transport counts agreed to within 5 percent in 8 runs
   allocation): any added allocation fails, and the 16 bytes absorb a change of the runtime's object layout. These are *parser* limits.
 - A transport path varies a little (2 to 3 percent) with the scheduling of the native threads, so its limit is the **largest value measured in at least eight runs, half of them on a
   single core, plus 10 percent, rounded up**. These are *bounded*.
+- A *difference* gate (two process-wide measurements subtracted, such as the ClientHello gate) has a value near zero and noise larger than
+  its value, so "plus 10 percent" does not apply. Its limit lies between the largest value measured plus the observed noise and the value
+  of the code it guards against, both recorded in its row, from at least eight runs.
 - A limit is raised only together with the change that causes the allocation, with the reason in the change. A limit is lowered when a change removes
   an allocation, in the same change, so that the gain cannot be lost again.
 - A failing gate is a finding, not a reason to widen the limit: find the allocation first.
@@ -124,6 +127,7 @@ promotes a method. (c) The transport counts agreed to within 5 percent in 8 runs
 | QUIC datagram: send and receive of 1,200 bytes, echoed, per round trip | 12.6 B | 14 | bounded, linux-x64 only (6.7 to 12.6 B over 12 runs); 300 B before issue OpenTransport.Quic-archive#13 |
 | WebTransport stream: write and read of 1 KiB, echoed, per round trip | 572 B | 630 | bounded, linux-x64 only; 1,020 B before issue OpenTransport.Quic-archive#14 |
 | WebTransport datagram: send and receive of 1,200 bytes, echoed, per round trip | 2,842 B | 3,127 | bounded, linux-x64 only; 3,130 B before issue OpenTransport.Quic-archive#13 |
+| WebTransport ClientHello with `MaxConnectionsPerAddress` above 0: a connect and its close with 250 connections of one IPv6 address held, minus the same with none | -1,030 to +118 B | 2,000 | difference, linux-x64 only; 8 runs on this code (-1,030 to +118 B, none pinned to one core), 6 runs with the walk over every connection that issue #21 removed (+18.7 to +20.5 KB); the connect itself is about 285 KB and the noise of the difference is up to about 1 KB, so the limit is set between the two (see the policy above) |
 
 A round trip is two operations, one on each end, so the figures are per pair. Measured on linux-x64, msquic 2.6.4, in an all-Release build: the first rows on `main` at `dd91bfb` with the Q2-3 package, the QPACK and the three round-trip rows that changed, and the QUIC stream row, re-measured on the branch of PR OpenTransport.Quic-archive#36 (8 runs, 4 of them on one core; the largest value).
 That the gate gates was shown by injecting `static byte[]? Sink; Sink = new byte[1];` into `Http3FrameReader.TryReadFrameHeader`: the test
@@ -145,10 +149,10 @@ CI (`ci.yml`) builds and tests the solution on ubuntu and windows with `dotnet t
 | Gates | Where measured | Where they run |
 | --- | --- | --- |
 | The six exact 0 B gates and the five parser gates | linux-x64 | every platform: managed code, no I/O, sizes of objects on a 64-bit runtime |
-| The four transport round-trip gates | linux-x64 | linux-x64 only (`[LinuxX64Only]` skips them elsewhere, and the test report shows the reason); issue 21 is the host task that measures Windows and macOS and gives them their own limits |
+| The four transport round-trip gates and the ClientHello gate | linux-x64 | linux-x64 only (`[LinuxX64Only]` skips them elsewhere, and the test report shows the reason); issue OpenTransport.Quic-archive#21 is the host task that measures Windows and macOS and gives them their own limits |
 
 The `SendDatagram` gates need a connection, but what they count is managed code on the calling thread, which is why they are among the portable ones; a platform where they
-fail has found a real allocation. The Windows and macOS measurement is the command list of issue 21 (remove the attribute locally, run the test host five times, two of them on one core where the OS allows
+fail has found a real allocation. The Windows and macOS measurement is the command list of issue OpenTransport.Quic-archive#21 (remove the attribute locally, run the test host five times, two of them on one core where the OS allows
 it, record the largest value per path in `results/<host>/<date>.md`).
 
 Debug and Release: the test project builds the library in Release by itself, so `dotnet test` in either configuration measures the same code; both were run (Debug and Release test hosts, twice each, 15 of 15).

@@ -45,7 +45,8 @@ internal static class AllocationMeter
 
     /// <summary>
     /// Writes the measurement and checks it against its limit. A path that is allocation free has the limit 0 and is exact;
-    /// any other limit is the largest value measured plus 10 percent, rounded up (the table in docs/design/benchmarks.md).
+    /// any other limit is the largest value measured plus 10 percent, rounded up, or for a difference gate the limit the policy sets
+    /// (the table and the policy in docs/design/benchmarks.md, section 3).
     /// </summary>
     internal static async Task CheckAsync(string path, double bytesPerOperation, double limit)
     {

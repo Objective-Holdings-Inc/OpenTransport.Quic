@@ -126,6 +126,39 @@ public sealed class RequestValidationTests
 
     [Test]
     [Timeout(TimeoutMs)]
+    [Arguments("a\u0080b")] // the first C1 control
+    [Arguments("a\u009bb")] // CSI, an escape on a terminal that reads 8-bit controls
+    [Arguments("a\u009fb")] // the last C1 control
+    public async Task AC1ControlByteInAFieldValueIsAcceptedAsObsText(
+        string value,
+        CancellationToken cancellationToken
+    )
+    {
+        // The bytes 0x80 to 0x9F are obs-text in RFC 9110 section 5.5 and reach the application unchanged: a host that writes
+        // field values to a terminal or a log escapes them itself (docs/design/webtransport-lift.md, row N6). This pins the
+        // accepted form, as the refusal of the other controls is pinned above
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync();
+        await using RawHttp3Client raw = await ListenerHardeningTests.ConnectAsync(
+            server,
+            cancellationToken
+        );
+        await raw.SendSettingsAsync(ListenerHardeningTests.s_settings, cancellationToken);
+        List<QPackField> fields = Fields("localhost", "/");
+        fields.Add(new QPackField("x-note", value));
+        _ = await raw.SendRequestAsync(fields, cancellationToken);
+
+        WebTransportSessionRequest request = await server
+            .Listener.AcceptAsync(cancellationToken)
+            .AsTask()
+            .WaitAsync(s_refusal, cancellationToken);
+        await Assert
+            .That(request.Headers.Single(header => header.Key == "x-note").Value)
+            .IsEqualTo(value);
+        await request.RejectAsync(404, cancellationToken: cancellationToken);
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
     [Arguments("local%00host")]
     [Arguments("local%1fhost")]
     [Arguments("local%7Fhost")]

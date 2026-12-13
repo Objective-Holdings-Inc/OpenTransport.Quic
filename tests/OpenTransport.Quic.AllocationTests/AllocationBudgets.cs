@@ -32,6 +32,13 @@ internal static class AllocationBudgets
     internal const double QuicDatagramRoundTrip = 14; // measured, largest of 12 runs 12.62 (from 6.66: a few bytes per receive vary by run; 300.5 before the pooled receive of issue OpenTransport.Quic-archive#13)
     internal const double WebTransportStreamRoundTrip = 630; // measured, largest of 8 runs 572.07 (1,020.2 before the pooled wrappers of issue OpenTransport.Quic-archive#14)
 
+    // Issue #21: what a connect and its close cost more with 250 connections of one IPv6 address held than with none (about 285 KB for
+    // the connect itself, so the difference is read against noise of up to about 1 KB). The walk over every connection allocated the
+    // key of each one on each ClientHello: +18.7 to +20.5 KB in 6 runs; the count kept with the connections: -1,030 to +118 B in 8 runs
+    // (none pinned to one core). It is a difference gate: the limit is not the largest value plus 10 percent (130 B, below the noise)
+    // but 2,000 B, more than 9 times below the old walk and above the observed spread (policy in docs/design/benchmarks.md, section 3)
+    internal const double ClientHelloGrowth = 2000;
+
     // The headroom (285 B) is as large as the gain of the pooled builder (288 B): this row stays within a few bytes of its limit when the pooled builder is removed (3,129.9 B before it against 3,127 now), so it does not protect that gain; the QUIC datagram row above does (296.9 B against its limit of 14)
     internal const double WebTransportDatagramRoundTrip = 3127; // measured, largest of 8 runs 2,841.97 (3,129.9 before issue OpenTransport.Quic-archive#13)
 }

@@ -177,6 +177,58 @@ public sealed class ConnectionLockoutTests
     }
 
     [Test]
+    [Timeout(TimeoutMs)]
+    public async Task ThePlaceOfAnEndedConnectionServesTheNextConnectionOfItsAddress(
+        CancellationToken cancellationToken
+    )
+    {
+        // The count of an address is kept with the connections (issue #21): it grows when a connection is served, and it is given
+        // back when the connection ends, so the third connection of the address is refused while two are served and served
+        // once one of them has ended
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
+            new WebTransportListenerOptions { MaxConnectionsPerAddress = 2 }
+        );
+        (WebTransportSession client1, WebTransportSession server1) = await server.ConnectAsync(
+            cancellationToken
+        );
+        await using WebTransportSession client1Scope = client1;
+        await using WebTransportSession server1Scope = server1;
+        (WebTransportSession client2, WebTransportSession server2) = await server.ConnectAsync(
+            cancellationToken
+        );
+        await using WebTransportSession client2Scope = client2;
+        await using WebTransportSession server2Scope = server2;
+        await Assert.That(server.Listener.ConnectionsServed).IsEqualTo(2);
+
+        WebTransportException? refused = await Assert
+            .That(async () =>
+                await WebTransportSession
+                    .ConnectAsync(
+                        server.GetUri("/"),
+                        server.CreateClientOptions(),
+                        cancellationToken
+                    )
+                    .AsTask()
+                    .WaitAsync(s_refusal, cancellationToken)
+            )
+            .Throws<WebTransportException>();
+        await Assert.That(refused!.Error).IsEqualTo(WebTransportError.ConnectionFailed);
+
+        await client1.DisposeAsync();
+        await ClaimedLengthTests.WaitUntilAsync(
+            () => server.Listener.ConnectionsServed == 1,
+            cancellationToken
+        );
+
+        (WebTransportSession client3, WebTransportSession server3) = await server
+            .ConnectAsync(cancellationToken)
+            .WaitAsync(s_refusal, cancellationToken);
+        await using WebTransportSession client3Scope = client3;
+        await using WebTransportSession server3Scope = server3;
+        await Assert.That(server.Listener.ConnectionsServed).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task ThePerAddressLimitIsOffByDefault()
     {
         await Assert.That(new WebTransportListenerOptions().MaxConnectionsPerAddress).IsEqualTo(0);

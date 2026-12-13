@@ -18,14 +18,17 @@ internal sealed class WebTransportLoopback : IAsyncDisposable
     private readonly X509Certificate2 _certificate;
     private readonly IReadOnlyList<WebTransportDraft>? _drafts;
     private readonly int _maxStreams;
+    private readonly string _host;
 
     private WebTransportLoopback(
         WebTransportListener listener,
         X509Certificate2 certificate,
         IReadOnlyList<WebTransportDraft>? drafts,
-        int maxStreams
+        int maxStreams,
+        bool ipv6
     )
     {
+        _host = ipv6 ? "[::1]" : IPAddress.Loopback.ToString();
         Listener = listener;
         _certificate = certificate;
         _drafts = drafts;
@@ -37,18 +40,24 @@ internal sealed class WebTransportLoopback : IAsyncDisposable
     /// <summary>
     /// Starts a listener; <paramref name="drafts"/> null keeps the default draft list of listener and clients, and
     /// <paramref name="maxStreams"/> is the number of streams a peer may open on one connection and in one session.
+    /// <paramref name="maxConnectionsPerAddress"/> is the per-address limit of the listener (0, off, by default), and
+    /// <paramref name="ipv6"/> listens on the IPv6 loopback address and connects to it: the listener has to allocate the key of an
+    /// IPv6 peer (an IPv4 peer is its own key).
     /// </summary>
     public static async Task<WebTransportLoopback> StartAsync(
         IReadOnlyList<WebTransportDraft>? drafts = null,
         int maxStreams = 128,
+        int maxConnectionsPerAddress = 0,
+        bool ipv6 = false,
         CancellationToken cancellationToken = default
     )
     {
         X509Certificate2 certificate = LoopbackCertificate.Create();
         var options = new WebTransportListenerOptions
         {
-            ListenEndPoint = new IPEndPoint(IPAddress.Loopback, 0),
+            ListenEndPoint = new IPEndPoint(ipv6 ? IPAddress.IPv6Loopback : IPAddress.Loopback, 0),
             ServerCertificate = certificate,
+            MaxConnectionsPerAddress = maxConnectionsPerAddress,
             MaxIncomingStreams = maxStreams,
             MaxStreamsPerSession = maxStreams,
         };
@@ -61,7 +70,7 @@ internal sealed class WebTransportLoopback : IAsyncDisposable
             options,
             cancellationToken
         );
-        return new WebTransportLoopback(listener, certificate, drafts, maxStreams);
+        return new WebTransportLoopback(listener, certificate, drafts, maxStreams, ipv6);
     }
 
     /// <summary>Opens a session to the listener and accepts it: the two ends of one session on a new connection.</summary>
@@ -82,7 +91,7 @@ internal sealed class WebTransportLoopback : IAsyncDisposable
 
         Task<WebTransportSession> connecting = WebTransportSession
             .ConnectAsync(
-                new Uri($"https://{IPAddress.Loopback}:{Listener.LocalEndPoint.Port}/loopback"),
+                new Uri($"https://{_host}:{Listener.LocalEndPoint.Port}/loopback"),
                 options,
                 cancellationToken
             )

@@ -31,7 +31,10 @@ public sealed class WebTransportListener : IAsyncDisposable
     // Guards the counts below; it is taken on msquic threads (the end of a handshake), so nothing under it may call into
     // msquic or wait for one of its threads: no close or dispose of a connection
     private readonly Lock _lock = new();
-    private readonly List<Http3Connection> _connections = [];
+
+    // The connections served, each with the key of its address (computed once, when it is added); the counts of those keys
+    private readonly Dictionary<Http3Connection, IPAddress> _connections = [];
+    private readonly Dictionary<IPAddress, int> _connectionsPerAddress = [];
 
     // The QUIC handshakes in progress, from the connection options callback until the accept loop takes the connection or the
     // handshake ends, and their number per remote address; under _lock (issue OpenTransport.Quic-archive#3)
@@ -87,6 +90,18 @@ public sealed class WebTransportListener : IAsyncDisposable
         }
     }
 
+    // The connections the listener serves now: the ones that count in MaxConnections and in MaxConnectionsPerAddress
+    internal int ConnectionsServed
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _connections.Count;
+            }
+        }
+    }
+
     // The bytes the connections of the listener hold for their peers right now (the sum of their budgets)
     internal long InFlightBytes
     {
@@ -94,7 +109,7 @@ public sealed class WebTransportListener : IAsyncDisposable
         {
             lock (_lock)
             {
-                return _connections.Sum(connection => connection.Budget.Used);
+                return _connections.Keys.Sum(connection => connection.Budget.Used);
             }
         }
     }
@@ -253,7 +268,7 @@ public sealed class WebTransportListener : IAsyncDisposable
             }
             else if (
                 _maxConnectionsPerAddress > 0
-                && CountConnectionsOfAddress(address)
+                && _connectionsPerAddress.GetValueOrDefault(address)
                     + _handshakesPerAddress.GetValueOrDefault(address)
                     >= _maxConnectionsPerAddress
             )
@@ -423,6 +438,7 @@ public sealed class WebTransportListener : IAsyncDisposable
     {
         string? refusal = null;
         var listenerDisposed = false;
+        var address = AddressKey(connection.Quic.RemoteEndPoint.Address);
         lock (_lock)
         {
             // The handshake ended: from here the connection counts in _connections, or is refused. The limit of its address
@@ -439,7 +455,9 @@ public sealed class WebTransportListener : IAsyncDisposable
             }
             else
             {
-                _connections.Add(connection);
+                _connections.Add(connection, address);
+                _connectionsPerAddress[address] =
+                    _connectionsPerAddress.GetValueOrDefault(address) + 1;
             }
         }
 
@@ -476,24 +494,18 @@ public sealed class WebTransportListener : IAsyncDisposable
         {
             lock (_lock)
             {
-                _connections.Remove(connection);
+                if (_connections.Remove(connection, out var key))
+                {
+                    var count = _connectionsPerAddress[key] - 1;
+                    if (count == 0)
+                        _connectionsPerAddress.Remove(key);
+                    else
+                        _connectionsPerAddress[key] = count;
+                }
             }
 
             await connection.DisposeAsync().ConfigureAwait(false);
         }
-    }
-
-    // The connections this listener serves that come from this address; the caller holds the lock
-    private int CountConnectionsOfAddress(IPAddress address)
-    {
-        var count = 0;
-        foreach (var other in _connections)
-        {
-            if (AddressKey(other.Quic.RemoteEndPoint.Address).Equals(address))
-                count++;
-        }
-
-        return count;
     }
 
     private void OnRequest(
@@ -741,8 +753,9 @@ public sealed class WebTransportListener : IAsyncDisposable
         Http3Connection[] connections;
         lock (_lock)
         {
-            connections = [.. _connections];
+            connections = [.. _connections.Keys];
             _connections.Clear();
+            _connectionsPerAddress.Clear();
 
             // The handshakes still counted are over for this listener: one that succeeded and waited in the QUIC accept queue
             // is never taken now and its token is no longer linked (review of PR OpenTransport.Quic-archive#36, N1). Each place is given back once;
