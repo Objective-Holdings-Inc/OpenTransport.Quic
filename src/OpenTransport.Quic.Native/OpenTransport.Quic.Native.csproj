@@ -1,3 +1,8 @@
+<!--
+  Copyright (c) 2026 Objective Holdings Inc.
+  SPDX-License-Identifier: LicenseRef-Objective-Holdings-SAL-1.0
+  Source-available, not open source. Use is subject to LICENSE.md in the repository root.
+-->
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     Content-only package: msquic native libraries as runtimes/<rid>/native assets, no managed code.
@@ -12,7 +17,7 @@
     <RootNamespace>OpenTransport.Quic.Native</RootNamespace>
     <AssemblyName>OpenTransport.Quic.Native</AssemblyName>
     <Description>Native msquic libraries for OpenTransport.Quic: Microsoft's signed msquic.dll for Windows (x64, arm64) and a self-contained build for macOS (arm64).</Description>
-    <PackageTags>quic;msquic;native</PackageTags>
+    <PackageTags>quic;msquic;native;source-available</PackageTags>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <!-- Nothing here has a target framework: no dependency group (otherwise NU5128 asks for a lib/ or ref/ folder). -->
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
@@ -43,7 +48,6 @@
       PackagePath="runtimes/osx-arm64/native/"
       Condition="Exists('$(StagedNativeDirectory)osx-arm64/libmsquic.dylib')"
     />
-    <None Include="../../LICENSE" Pack="true" PackagePath="" />
     <None Include="../../THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="" />
   </ItemGroup>
 

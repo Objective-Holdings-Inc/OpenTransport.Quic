@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Objective Holdings Inc.
+// SPDX-License-Identifier: LicenseRef-Objective-Holdings-SAL-1.0
+// Source-available, not open source. Use is subject to LICENSE.md in the repository root.
 namespace OpenTransport.WebTransport.Http3;
 
 // The rules for HTTP/3 field names and values that the QPACK decoder does not check (RFC 9114 sections 4.2 and 10.3): a

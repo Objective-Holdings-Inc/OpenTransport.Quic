@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Objective Holdings Inc.
+// SPDX-License-Identifier: LicenseRef-Objective-Holdings-SAL-1.0
+// Source-available, not open source. Use is subject to LICENSE.md in the repository root.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -10,7 +13,10 @@ using TUnit.Core;
 
 namespace OpenTransport.Quic.Tests;
 
-/// <summary>Design lock D7: every file that carries an upstream licence header is listed in THIRD-PARTY-NOTICES.md.</summary>
+/// <summary>
+/// Design lock D7: every file that carries an upstream licence header is listed in THIRD-PARTY-NOTICES.md, and every
+/// other source file carries our header.
+/// </summary>
 public sealed partial class LicenseTests
 {
     private static readonly string[] s_upstreamMarkers =
@@ -20,6 +26,8 @@ public sealed partial class LicenseTests
         "Copied from https://github.com/dotnet/runtime",
         "Lifted from https://github.com/meziantou/Meziantou.Framework",
     ];
+
+    private static readonly string[] s_ownedDirectories = ["src", "tests", "bench", "Scripts"];
 
     [Test]
     public async Task LiftedFilesAreListedInThirdPartyNotices()
@@ -41,6 +49,25 @@ public sealed partial class LicenseTests
         }
 
         await Assert.That(unlisted).IsEmpty();
+    }
+
+    [Test]
+    public async Task EveryOtherSourceFileCarriesOurHeader()
+    {
+        List<string> without = [];
+        foreach (
+            string file in s_ownedDirectories.SelectMany(directory =>
+                Repository.Files(directory, ".cs")
+            )
+        )
+        {
+            if (!HasUpstreamHeader(file) && !HasOurHeader(file))
+            {
+                without.Add(Path.GetRelativePath(Repository.Root, file).Replace('\\', '/'));
+            }
+        }
+
+        await Assert.That(without).IsEmpty();
     }
 
     [Test]
@@ -68,6 +95,12 @@ public sealed partial class LicenseTests
                     comment.StartsWith(marker, StringComparison.Ordinal)
                 )
             );
+
+    /// <summary>Our header is the SPDX line in a comment in the first lines of the file (the shebang, if any, stays first).</summary>
+    private static bool HasOurHeader(string file) =>
+        File.ReadLines(file)
+            .Take(5)
+            .Contains("// SPDX-License-Identifier: LicenseRef-Objective-Holdings-SAL-1.0");
 
     private static IEnumerable<string> SourceFiles() =>
         Repository

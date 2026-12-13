@@ -1,3 +1,8 @@
+<!--
+  Copyright (c) 2026 Objective Holdings Inc.
+  SPDX-License-Identifier: LicenseRef-Objective-Holdings-SAL-1.0
+  Source-available, not open source. Use is subject to LICENSE.md in the repository root.
+-->
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <RootNamespace>OpenTransport.WebTransport</RootNamespace>
@@ -5,7 +10,7 @@
     <!-- The lifted sources assume the implicit usings of the SDK that upstream builds with. -->
     <ImplicitUsings>enable</ImplicitUsings>
     <Description>WebTransport over HTTP/3 (client and server, streams and datagrams) on OpenTransport.Quic.</Description>
-    <PackageTags>webtransport;http3;quic;datagram</PackageTags>
+    <PackageTags>webtransport;http3;quic;datagram;source-available</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
