@@ -623,6 +623,30 @@ internal sealed class Http3Connection : IAsyncDisposable
         Observe(CloseAsync(exception.ErrorCode).AsTask());
     }
 
+    // Disposes a stream without letting the peer hold the caller (issue #59). Disposing a QUIC stream that is not finished completes
+    // its write side gracefully (the data it still holds, then the end of the stream) and waits for the end of everything, and the
+    // peer decides whether that ever comes: a peer whose transport goes silent (nothing acknowledged), or one that keeps a stream
+    // open (a browser that closed its session and keeps the CONNECT stream). The disposal is waited for for CloseTimeout at most, as
+    // the wait of CloseAsync is; after that it goes on in the background, observed, and the caller is released. What ends the
+    // background disposal is the acknowledgement of the peer or the end of the connection. Not measured: an abort of the stream
+    // before the disposal might release it sooner for a peer whose transport answers, but no test shows a case where the disposal
+    // needs it, so it is not done
+    internal async ValueTask DisposeStreamAsync(QuicStream stream)
+    {
+        var disposing = stream.DisposeAsync().AsTask();
+        try
+        {
+            await disposing
+                .WaitAsync(WebTransportSession.CloseTimeout, _limits.TimeProvider)
+                .ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            Observe(disposing);
+            WebTransportDiagnostics.Dropped("dispose-stream-timeout");
+        }
+    }
+
     // A stream nobody uses anymore: it is disposed in the background and what the disposal throws is observed (finding F14)
     private void DisposeInObserve(QuicStream stream) => Observe(stream.DisposeAsync().AsTask());
 

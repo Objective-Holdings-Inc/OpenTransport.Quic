@@ -242,7 +242,9 @@ public sealed class WebTransportStream : Stream
             return;
 
         Session.RemoveStream(this);
-        await _stream.DisposeAsync().ConfigureAwait(false);
+
+        // Not for longer than CloseTimeout: the peer decides when the end of the stream comes (issue #59)
+        await Session.Connection.DisposeStreamAsync(_stream).ConfigureAwait(false);
 
         // Stream.DisposeAsync calls Dispose(true), which returns since the stream is already disposed
         await base.DisposeAsync().ConfigureAwait(false);

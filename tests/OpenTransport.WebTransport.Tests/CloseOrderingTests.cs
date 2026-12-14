@@ -14,8 +14,11 @@ namespace OpenTransport.WebTransport.Tests;
 /// Issue #39: a session that closes the connection it owns right after its CLOSE capsule was acknowledged can make the peer
 /// see the end of the connection before it has read the capsule, so the peer reports the connection error and not the code
 /// and the reason. The draft (WebTransport over HTTP/3, section 6) asks the endpoint to wait until the peer has closed the
-/// CONNECT stream before it closes the connection.
+/// CONNECT stream before it closes the connection. Not run in parallel with the other classes: it opens QUIC streams, and the
+/// classes that read the gauge of streams msquic has allocated (a process-wide count) must not see them move (no failure was
+/// observed without it; the order is the guard).
 /// </summary>
+[NotInParallel]
 public sealed class CloseOrderingTests
 {
     private const int TimeoutMs = 120_000;

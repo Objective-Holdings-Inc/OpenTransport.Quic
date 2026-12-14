@@ -221,6 +221,24 @@ whole WebTransport suite passes with TUnit's `--fail-on-unobserved-task-exceptio
   the draft says (a throwaway test peer that closed the connection once its FIN was acknowledged lost the capsule in 1 of 301 runs
   on a local host; that test is not kept). A reset of the CONNECT stream by the peer ends the wait like a close. Tests:
   `CloseOrderingTests`.
+- **Disposing a session does not wait for the peer for ever (issue #59).** Disposing a QUIC stream that is not finished completes its
+  write side gracefully (the data it still holds, then the end of the stream) and waits for the end of everything, and the peer
+  decides whether that ever comes: a peer whose transport goes silent, or a browser that closed its session and keeps the CONNECT
+  stream open (found by a live Chrome run: the host printed `closed none` and its process hung in `DisposeAsync`). The disposal of
+  the CONNECT stream (`Http3Connection.DisposeStreamAsync`) is therefore waited for for `CloseTimeout` at most, the time `CloseAsync`
+  already waits for the peer; after that the disposal goes on in the background, observed, and is counted
+  (`dispose-stream-timeout`); what ends it is the acknowledgement of the peer or the end of the connection. The disposal of a
+  `WebTransportStream` and of a stream `OpenStreamAsync` fails to register use the same bound. The write lock of the CONNECT stream
+  is not disposed any more: disposing a `SemaphoreSlim` does not complete its waiters, so a writer that still queued for it (a
+  `DrainAsync`, the end of the stream) waited for ever (a second defect, found by the test below); such a writer fails with
+  `ObjectDisposedException` once the session is disposed, and with the close exception once it is closed. Considered and not done:
+  aborting the stream with H3_NO_ERROR before disposing it, which might release it sooner for a peer whose transport still answers
+  (not measured); the five tests pass in three runs without the abort, so no test shows a case that needs it, and the Chrome case
+  itself was not reproduced here (a browser is not in the test lab); it is a candidate for when a repro exists. Tests:
+  `ConnectStreamDisposalTests`: writers queued behind a write that cannot finish (the peer allows 16 KiB on the CONNECT stream and
+  reads none of it: red on main through the write lock), a peer whose transport goes silent through `UdpRelay` (red without the
+  bound), the application's disposal of a `WebTransportStream` of such a peer (red with `WebTransportStream` as on main), and two
+  guards for the close of a peer (with and without the end of its stream), which pass on main too.
 
 ### 4.3 Q2-1 round 2: the Opus review of `7c88099`
 

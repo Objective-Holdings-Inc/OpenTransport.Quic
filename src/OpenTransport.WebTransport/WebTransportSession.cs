@@ -2,6 +2,7 @@
 // commit bfb923350dc1c0cebe1a622b899ac7c6458305a9, path src/Meziantou.Framework.WebTransport/WebTransportSession.cs.
 // See THIRD-PARTY-NOTICES.md.
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Net.Security;
@@ -54,6 +55,15 @@ public sealed class WebTransportSession : IAsyncDisposable
     );
     private readonly Lock _lock = new();
     private readonly HashSet<WebTransportStream> _streams = [];
+
+    // Not disposed on purpose (issue #59): a writer that still queues for it (a DrainAsync, the end of the stream) would wait for ever
+    // on a semaphore that is gone, since disposing a SemaphoreSlim does not complete its waiters; it holds no handle (the wait
+    // handle is never read), so there is nothing to release
+    [SuppressMessage(
+        "Usage",
+        "CA2213:Disposable fields should be disposed",
+        Justification = "A queued writer would wait for ever on a disposed semaphore; it holds no operating system handle."
+    )]
     private readonly SemaphoreSlim _connectStreamWriteLock = new(1, 1);
     private WebTransportException? _closeException;
     private bool _isEstablished;
@@ -853,7 +863,7 @@ public sealed class WebTransportSession : IAsyncDisposable
         var webTransportStream = new WebTransportStream(this, stream, isOutbound: true);
         if (!TryAddStream(webTransportStream))
         {
-            await stream.DisposeAsync().ConfigureAwait(false);
+            await _connection.DisposeStreamAsync(stream).ConfigureAwait(false);
             throw GetClosedException();
         }
 
@@ -1001,13 +1011,15 @@ public sealed class WebTransportSession : IAsyncDisposable
         }
 
         _connectReader.Release();
-        await _connectStream.DisposeAsync().ConfigureAwait(false);
+
+        // The CONNECT stream is not waited on for longer than CloseTimeout (issue #59): the peer decides when its end comes. The
+        // write lock is not disposed: a writer that still queues for it (a DrainAsync, the end of the stream) would wait for ever on
+        // a semaphore that is gone, since disposing a SemaphoreSlim does not complete its waiters, and the lock holds no handle
+        await _connection.DisposeStreamAsync(_connectStream).ConfigureAwait(false);
         if (_ownsConnection)
         {
             await _connection.DisposeAsync().ConfigureAwait(false);
         }
-
-        _connectStreamWriteLock.Dispose();
     }
 
     private async Task WriteCapsuleAsync(
@@ -1020,6 +1032,12 @@ public sealed class WebTransportSession : IAsyncDisposable
         await _connectStreamWriteLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            // A writer that waited for the lock while the session was closed or disposed fails as one that arrives after it does
+            // (ObjectDisposedException once the session is disposed, the close exception once it is closed), not with what the shut
+            // down stream says (CloseAsync, which writes after the session is terminated, is the one caller with completeWrites)
+            if (!completeWrites)
+                ThrowIfClosed();
+
             await _connectStream
                 .WriteAsync(frame, completeWrites, cancellationToken)
                 .ConfigureAwait(false);
