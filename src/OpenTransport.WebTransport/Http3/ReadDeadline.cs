@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Objective Holdings Inc.
+// SPDX-License-Identifier: LicenseRef-Objective-Holdings-SAL-1.0
+// Source-available, not open source. Use is subject to LICENSE.md in the repository root.
 namespace OpenTransport.WebTransport.Http3;
 
 // A deadline for reads of peer-controlled bytes (finding F10). When the time passes on the given TimeProvider the callback

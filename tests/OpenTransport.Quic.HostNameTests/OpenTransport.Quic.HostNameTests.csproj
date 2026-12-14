@@ -1,3 +1,8 @@
+<!--
+  Copyright (c) 2026 Objective Holdings Inc.
+  SPDX-License-Identifier: LicenseRef-Objective-Holdings-SAL-1.0
+  Source-available, not open source. Use is subject to LICENSE.md in the repository root.
+-->
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     Runs one table of certificate names against both libraries in one process: OpenTransport.Quic (the Linux host-name

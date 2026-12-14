@@ -1,4 +1,7 @@
 #!/usr/bin/env dotnet
+// Copyright (c) 2026 Objective Holdings Inc.
+// SPDX-License-Identifier: LicenseRef-Objective-Holdings-SAL-1.0
+// Source-available, not open source. Use is subject to LICENSE.md in the repository root.
 // The Native AOT gate (design lock D8) in one command: publishes the QUIC smoke, the WebTransport smoke and the
 // browser interop server with PublishAot, fails on any warning, then runs the two smokes and fails on a non-zero exit.
 //   dotnet Scripts/AotCheck.cs                      publish and run for the host's runtime identifier

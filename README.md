@@ -7,7 +7,7 @@ Microsoft's signed `msquic.dll` on Windows (unmodified, so Native AOT and self-c
 work without a shared framework) and a statically linked OpenSSL build of msquic on macOS (no
 Homebrew install). Linux uses the system `libmsquic`.
 
-Status: **pre-release**. The source is public under the MIT license; no package is published yet. Packages are published by the release process in [docs/release.md of OpenTransport.NET](https://github.com/Objective-Holdings-Inc/OpenTransport.NET/blob/main/docs/release.md).
+Status: **pre-release**. The source is available under the [Objective Holdings Source-Available License 1.0](LICENSE.md) (see [License](#license)); no package is published yet. Packages are published by the release process in [docs/release.md of OpenTransport.NET](https://github.com/Objective-Holdings-Inc/OpenTransport.NET/blob/main/docs/release.md).
 
 ## Why
 
@@ -84,4 +84,33 @@ dotnet Scripts/FetchNative.cs --osx-dylib <path>    # macOS: our own build, veri
 dotnet pack -c Release                               # fails when the Windows files are not staged
 ```
 
-Licence: MIT. Lifted code keeps its upstream headers and is listed in `THIRD-PARTY-NOTICES.md`.
+Lifted code keeps its upstream headers and is listed in `THIRD-PARTY-NOTICES.md`; it stays under its own licence, not the one below.
+
+## License
+
+`OpenTransport.Quic` is **source-available** under the
+[Objective Holdings Source-Available License 1.0](LICENSE.md) (`LicenseRef-Objective-Holdings-SAL-1.0`). It is not open
+source.
+
+- **Free to use** as a dependency of your own product or service, for individuals and for organizations whose group
+  (the organization plus every company it controls, is controlled by, or shares control with), in its last completed
+  fiscal year, had gross revenue of US$30 million or less **and** raised US$30 million or less in equity or debt
+  financing.
+- **Commercial license required** if either figure is above US$30 million. You have 90 days after the end of the fiscal
+  year in which you crossed it. Contact `licensing@<DOMAIN — PLACEHOLDER, James to fill>`.
+- **No forks, ports or competing libraries**, for anyone, except a temporary fork used only to send us a pull request.
+- **Contributions welcome** under our [Contributor License Agreement](CLA.md). See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+This summary is not the license. [LICENSE.md](LICENSE.md) is the binding text.
+
+Versions published before `<EFFECTIVE DATE — PLACEHOLDER, James to fill>` (up to commit `472860a4275670de2fdef648b785a4e29d248f76`) were released under the MIT License and remain
+under it, for those versions only.
+
+### The specification is free to implement
+
+The OpenTransport **specification** is licensed separately, in the `OpenTransport` repository, under the
+[Objective Holdings Specification License 1.0](https://github.com/Objective-Holdings-Inc/OpenTransport/blob/main/SPEC-LICENSE.md)
+(`LicenseRef-Objective-Holdings-Spec-1.0`). Anyone may build their own implementation, in any language and under
+any license, for free, with no revenue or funding test. That license gives **no right to our code**: this
+repository and the other implementations stay under the source-available license above, so write your
+implementation from the specification, not from our code.
