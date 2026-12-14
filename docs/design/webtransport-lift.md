@@ -508,6 +508,63 @@ places and the client is served at once (before the fix of #3 the client was not
 `HandshakeTimeout` ends a silent handshake, that a handshake the client refuses is forgotten (the QUIC listener cancels the callback's
 token when a handshake fails: [accepted-differences.md](accepted-differences.md)), and N5.
 
+### 4.5 Certificates: renewal and mutual TLS (issues #44 and #45)
+
+Owner decision (2026-12-13), quote "Yes, both (Recommended)": the listener gets a certificate per connection (#44) and mutual TLS
+is supported over WebTransport (#45), for the first beta. The raw QUIC layer already had both (`ConnectionOptionsCallback`,
+`ClientCertificateRequired`, `ClientCertificates`); the WebTransport layer copied one certificate when it started and had no way to
+ask for or send a client certificate. Four options, all of them parameters of the QUIC layer passed through, no serialization or
+catalog configuration:
+
+| Option | What it does |
+| --- | --- |
+| `WebTransportListenerOptions.ServerCertificateSelector` (`Func<SslClientHelloInfo, X509Certificate2>?`) | called for each handshake the listener admits (a ClientHello that a limit refuses never calls it), on a thread-pool thread, after the handshake is registered, so a selector that throws or returns null fails that handshake and gives its place back like any failed handshake; the listener goes on. Exactly one of it and `ServerCertificate` must be set (`ArgumentException` otherwise). The listener makes the QUIC options of the connection from the certificate it returns, so a swap is seen by the connections that start afterwards and the open ones keep theirs. The host owns its certificates and disposes a replaced one no sooner than `HandshakeTimeout` after the swap (a handshake that gets a disposed certificate fails, safely) |
+| `WebTransportListenerOptions.ClientCertificateRequired` (`bool`, false) | the listener asks every client for a certificate and refuses the handshake of one that sends none or whose certificate is not accepted (TLS alert; the application sees nothing of the connection) |
+| `WebTransportListenerOptions.ClientCertificateValidationCallback` (`RemoteCertificateValidationCallback?`, null) | decides on the certificate of a client; null is the validation of the platform (a chain to a trusted root, and the client-authentication purpose), which a self-signed certificate never passes. Upstream's QUIC layer compared the certificate of the peer with the name of the connection on a server too, which added `RemoteCertificateNameMismatch` to every client certificate on Linux and macOS and made the null callback refuse a certificate of a trusted CA; the QUIC layer here compares a name only on a client (a `LIFT+` change, [accepted-differences.md](accepted-differences.md), the same as `SslStream`), so the chain (untrusted root, expiry, name constraints) and the purpose are still checked and only the name of the server is not asked of a client certificate. The listener also builds the chain of a client certificate without downloading certificates the client names (`DisableCertificateDownloads`: an address the client chose, fetched before any trust decision), so a client sends its intermediate certificates; revocation is not checked, the default of the QUIC layer. Two callbacks are safe: trust a chain (`certificate is not null` and the errors are `None`), or pin (the pin replaces the decision about the chain: SHA-256 of the raw data in constant time, the client-authentication purpose checked, false for everything else). Setting it without `ClientCertificateRequired` is an `ArgumentException` (it would never run). The callback decides and has no link to the connection; the identity of a session is `WebTransportSession.RemoteCertificate`, never state shared between callbacks. The fourth name beyond the three the owner approved by name: the project lead approved it on 2026-12-13 as part of the feature the owner approved, and the owner is informed; without it the accepted case of #45 is untestable and a deployment with its own CA cannot trust a client |
+| `WebTransportClientOptions.ClientCertificates` (`X509CertificateCollection`, empty) | the certificates the client offers, copied when `ConnectAsync` starts; the first is sent. A certificate that is not an `X509Certificate2` with its private key is an `ArgumentException` before anything is sent (the QUIC layer would send none and say nothing); the collection is copied and checked once |
+
+A server that refuses the certificate of a client does so after the client considers itself connected (TLS 1.3 sends the client
+certificate after the server's Finished), so the client's connection is closed by the alert once it exists. The QUIC layer ends
+the accept queue of such a connection with an `AuthenticationException` (a TLS alert, as `SslStream` reports one), which the accept
+loop of `Http3Connection` did not treat as the end of the connection: the loop faulted without telling the wait for the SETTINGS,
+and a client of a server that refused it waited for `SettingsTimeout` (found by the refused cases of #45; the faulted task also
+disturbed later handshakes of the process). The loop now ends the connection on it, and the client fails at once with
+`WebTransportError.ConnectionFailed`.
+
+Tests (`CertificateOptionTests`): a renewed certificate is served to the next connection and the open one keeps its own (a client
+that trusts only the old certificate is refused after the swap); a selector that throws, or returns null, fails only that handshake;
+exactly one of certificate and selector; a client with the pinned certificate is served and the callback saw its thumbprint; three
+refused clients (none, an unpinned certificate, a pinned certificate for server authentication, which the pinning callback of the test refuses because it is not for client authentication); the
+callback sees a self-signed client certificate with the chain error and no name mismatch, a certificate for servers reported as not valid for
+client authentication by the chain the QUIC layer builds (a certificate for clients is not), and the null callback refuses it; at the QUIC
+layer (`ClientCertificateValidationTests`) a client certificate issued by a CA the server trusts is accepted with the null callback, and
+one issued by another CA is refused; the options
+are not read again after the start, also with a selector; the session of an accepted client has its certificate in `RemoteCertificate`; callback without `ClientCertificateRequired`; a client certificate without
+private key. The certificates are made for the run and pinned by thumbprint, never trusted blindly.
+
+**No download of what a client certificate names.** The listener builds the chain of a client certificate with
+`DisableCertificateDownloads` (a fetch would be a request to an address the peer chose). Two tests hold it:
+`TheChainPolicyOfTheListenerDoesNotDownloadTheIssuerOfAClientCertificate` builds a chain in the process with the policy the listener
+really hands to the QUIC layer, for a certificate whose Authority Information Access extension names an address the test serves: it
+fetches nothing and reports a partial chain, on every OS (no TLS stack of a client takes part, and the address of each run is unique so
+that a cache of the platform cannot remember an earlier one). Its control, `TheChainPolicyDownloadControlSeesAFetchWhenDownloadsAreAllowed`,
+builds the same chain with downloads allowed and requires that the address is contacted: it passed on Linux and on Windows (host lead),
+and is **skipped on macOS with its reason in the report**: the Apple chain builder (SecTrust) fetches no issuer whatever the policy says
+(measured on macOS 27.2.1 by a host lead: no download with downloads allowed), so on macOS the claim holds trivially and is not sensitive
+to the option; a mutation of the policy is caught on Linux and Windows only. `TheListenerFetchesNothingForAClientCertificateWhoseIssuerTheClientDidNotSend` is the end-to-end check that the QUIC layer applies the
+policy to the certificate a client sends. A client of the Schannel stack builds the chain it sends, possibly more than once, and
+**fetches the issuer itself** (measured on Windows 11, msquic 2.6.4, by a host lead: with an address that answered after 3 s the client
+connect was held for 3.1 s and the callback of the listener started 40 ms later, so the listener did not fetch; with an address that
+answered with a certificate the address saw two fetches while the client was connecting). On every other backend the client gives the
+intermediates it finds offline (`MsQuicConfiguration`) and fetches nothing. The listener's server credential is created with
+`NO_CERTIFICATE_VALIDATION`, so Schannel does not validate the client chain itself and the managed chain build is the only one. The
+test therefore uses what a fetch of the listener would do to the listener: the address answers 404 after four seconds, a fetch would
+hold the validation of the client certificate, which starts right after the client's connect, and the test requires the validation to
+start within three seconds of the end of the connect, whoever fetched; where the client's stack fetches nothing (not Schannel) the
+address must have seen no connection at all. A platform cache could hide a fetch of the listener behind the one of a Schannel client;
+the in-process test above, whose address is unique and which has a control, is the one that shows the listener's own behaviour. Not measured: macOS. The Schannel and OpenSSL backends may report a missing client certificate differently (the tests assert a refused
+connection, not which alert).
+
 ## 5. Replay of the captured clients, and the draft matrix (Q2-2)
 
 `CaptureReplayTests` sends, over a hand-written HTTP/3 client on our QUIC layer (`RawHttp3Client`), the captured SETTINGS

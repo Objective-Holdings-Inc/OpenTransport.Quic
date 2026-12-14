@@ -1,6 +1,7 @@
 // Lifted from https://github.com/meziantou/Meziantou.Framework (MIT, Copyright (c) Gérald Barré),
 // commit bfb923350dc1c0cebe1a622b899ac7c6458305a9, path src/Meziantou.Framework.WebTransport/Http3/Http3Connection.cs.
 // See THIRD-PARTY-NOTICES.md.
+using System.Security.Authentication;
 using OpenTransport.Quic;
 
 namespace OpenTransport.WebTransport.Http3;
@@ -351,9 +352,20 @@ internal sealed class Http3Connection : IAsyncDisposable
             TaskScheduler.Default
         );
 
+    // What the end of a connection looks like to the code that uses it: the QUIC layer fails an operation with a QuicException, a
+    // cancellation, a disposed object, or an AuthenticationException when the peer ended the connection with a TLS alert (a server
+    // that refuses the certificate of a client after the client considers itself connected, or a peer that sends such a close at any
+    // time). None of them is a defect of this library, so none is counted as an unexpected exception
+    internal static bool IsConnectionEnd(Exception exception) =>
+        exception
+            is QuicException
+                or OperationCanceledException
+                or ObjectDisposedException
+                or AuthenticationException;
+
     private void OnBackgroundFault(Exception exception)
     {
-        if (exception is QuicException or OperationCanceledException or ObjectDisposedException)
+        if (IsConnectionEnd(exception))
         {
             WebTransportDiagnostics.Dropped("background");
             return;
@@ -625,9 +637,10 @@ internal sealed class Http3Connection : IAsyncDisposable
                 Observe(HandleInboundStreamAsync(stream));
             }
         }
-        catch (Exception ex)
-            when (ex is QuicException or OperationCanceledException or ObjectDisposedException)
+        catch (Exception ex) when (IsConnectionEnd(ex))
         {
+            // Also a TLS alert of the peer after the handshake of this end finished (a server that refuses the client certificate
+            // once the client considers itself connected): whoever waits for the SETTINGS is told at once
             OnConnectionClosed(ex);
         }
         finally
@@ -880,13 +893,7 @@ internal sealed class Http3Connection : IAsyncDisposable
                 )
             );
         }
-        catch (Exception ex)
-            when (ex
-                    is QuicException
-                        or OperationCanceledException
-                        or ObjectDisposedException
-                        or EndOfStreamException
-            )
+        catch (Exception ex) when (IsConnectionEnd(ex) || ex is EndOfStreamException)
         {
             // The stream or the connection was closed
         }
@@ -1277,8 +1284,7 @@ internal sealed class Http3Connection : IAsyncDisposable
                 session?.OnDatagram(datagram[length..].ToArray());
             }
         }
-        catch (Exception ex)
-            when (ex is QuicException or OperationCanceledException or ObjectDisposedException) { }
+        catch (Exception ex) when (IsConnectionEnd(ex)) { }
     }
 
     public async ValueTask DisposeAsync()

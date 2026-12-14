@@ -121,7 +121,7 @@ public sealed class WebTransportSession : IAsyncDisposable
     /// <summary>Gets the address of the peer.</summary>
     public IPEndPoint? RemoteEndPoint => _connection.Quic.RemoteEndPoint;
 
-    /// <summary>Gets the certificate of the server, for a client session.</summary>
+    /// <summary>Gets the certificate of the peer: the certificate of the server for a client session; for a session of a listener, the certificate of the client when the listener requires client certificates (<see cref="WebTransportListenerOptions.ClientCertificateRequired"/>), otherwise null.</summary>
     public X509Certificate? RemoteCertificate => _connection.Quic.RemoteCertificate;
 
     /// <summary>
@@ -175,7 +175,7 @@ public sealed class WebTransportSession : IAsyncDisposable
         options ??= new WebTransportClientOptions();
 
         // Everything is checked before the handshake: a refused option costs no connection
-        var (certificateHashes, limits) = ValidateOptions(options);
+        var (certificateHashes, clientCertificates, limits) = ValidateOptions(options);
         var fields = BuildRequestFields(uri, options);
 
         // What is read after the handshake is read now: the options object is not looked at again (finding F17)
@@ -192,6 +192,7 @@ public sealed class WebTransportSession : IAsyncDisposable
             uri.Port,
             options,
             certificateHashes,
+            clientCertificates,
             limits.TimeProvider
         );
 
@@ -363,23 +364,35 @@ public sealed class WebTransportSession : IAsyncDisposable
                 await connection.DisposeAsync().ConfigureAwait(false);
             }
 
-            throw ex switch
-            {
-                WebTransportException or OperationCanceledException => ex,
-                Http3ProtocolException protocolException => new WebTransportException(
-                    WebTransportError.ProtocolError,
-                    protocolException.Message,
-                    protocolException
-                ),
-                QuicException quicException => new WebTransportException(
-                    WebTransportError.ConnectionFailed,
-                    quicException.Message,
-                    quicException
-                ),
-                _ => ex,
-            };
+            throw MapConnectFailure(ex);
         }
     }
+
+    // The failure of a connect as its caller sees it. A connection the peer closed with a TLS alert (a server that refuses the
+    // client certificate) fails the stream operation the connect is waiting on with an AuthenticationException
+    // (QuicStream.HandleEventShutdownComplete, ThrowHelper.GetExceptionForMsQuicStatus); seen on macOS from the shutdown of a
+    // stream inside a callback of msquic. It is the failure of the connection, like a QuicException
+    internal static Exception MapConnectFailure(Exception exception) =>
+        exception switch
+        {
+            WebTransportException or OperationCanceledException => exception,
+            Http3ProtocolException protocolException => new WebTransportException(
+                WebTransportError.ProtocolError,
+                protocolException.Message,
+                protocolException
+            ),
+            QuicException quicException => new WebTransportException(
+                WebTransportError.ConnectionFailed,
+                quicException.Message,
+                quicException
+            ),
+            AuthenticationException authenticationException => new WebTransportException(
+                WebTransportError.ConnectionFailed,
+                authenticationException.Message,
+                authenticationException
+            ),
+            _ => exception,
+        };
 
     // The protocol the server picked: one string, and one of the protocols the client offered (draft-ietf-webtrans-http3,
     // application protocol negotiation). A response that has none, or a value the client cannot use, is refused.
@@ -458,12 +471,38 @@ public sealed class WebTransportSession : IAsyncDisposable
     internal const int MaxProtocolLength = 256;
     private const int Sha256Length = 32;
 
-    // The QUIC options of the client connection, from the options checked by ValidateOptions
+    // The client certificates are read once: copied, and each one checked, so what is checked is what is offered. The QUIC layer sends
+    // no certificate that has no private key and says nothing, so a certificate that cannot be sent is refused here, before anything
+    // is sent
+    private static X509CertificateCollection? CopyClientCertificates(
+        WebTransportClientOptions options
+    )
+    {
+        if (options.ClientCertificates.Count == 0)
+            return null;
+
+        X509CertificateCollection copy = new();
+        foreach (X509Certificate certificate in options.ClientCertificates)
+        {
+            if (certificate is not X509Certificate2 { HasPrivateKey: true })
+                throw new ArgumentException(
+                    "Each client certificate must be an X509Certificate2 with its private key.",
+                    nameof(options)
+                );
+
+            copy.Add(certificate);
+        }
+
+        return copy;
+    }
+
+    // The QUIC options of the client connection, from the options and the copies ValidateOptions returned
     internal static QuicClientConnectionOptions CreateQuicOptions(
         string host,
         int port,
         WebTransportClientOptions options,
         byte[][] certificateHashes,
+        X509CertificateCollection? clientCertificates,
         TimeProvider timeProvider
     ) =>
         new()
@@ -490,6 +529,7 @@ public sealed class WebTransportSession : IAsyncDisposable
             {
                 ApplicationProtocols = [Http3Protocol],
                 TargetHost = host,
+                ClientCertificates = clientCertificates,
                 RemoteCertificateValidationCallback =
                     certificateHashes.Length > 0
                         ? (_, certificate, _, _) =>
@@ -504,9 +544,11 @@ public sealed class WebTransportSession : IAsyncDisposable
 
     // Throws ArgumentException (or a subclass) for an option that cannot work; returns the certificate hashes, copied, and the
     // limits of the connection: the options are not read again after this call (finding F17)
-    private static (byte[][] CertificateHashes, Http3Limits Limits) ValidateOptions(
-        WebTransportClientOptions options
-    )
+    private static (
+        byte[][] CertificateHashes,
+        X509CertificateCollection? ClientCertificates,
+        Http3Limits Limits
+    ) ValidateOptions(WebTransportClientOptions options)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxIncomingStreams, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(
@@ -572,7 +614,7 @@ public sealed class WebTransportSession : IAsyncDisposable
             hashes[i] = hash;
         }
 
-        return (hashes, limits);
+        return (hashes, CopyClientCertificates(options), limits);
     }
 
     // The request without what the draft decides (the CONNECT token and the draft-02 header, see WithDraft)
@@ -733,7 +775,7 @@ public sealed class WebTransportSession : IAsyncDisposable
             // The peer does not accept datagrams, or the payload does not fit the path
             throw new WebTransportException(WebTransportError.DatagramNotSent, ex.Message, ex);
         }
-        catch (QuicException ex)
+        catch (Exception ex) when (ex is QuicException or AuthenticationException)
         {
             throw _closeException
                 ?? new WebTransportException(WebTransportError.ConnectionFailed, ex.Message, ex);
@@ -789,7 +831,7 @@ public sealed class WebTransportSession : IAsyncDisposable
                 .Quic.OpenOutboundStreamAsync(type, cancellationToken)
                 .ConfigureAwait(false);
         }
-        catch (QuicException ex)
+        catch (Exception ex) when (ex is QuicException or AuthenticationException)
         {
             throw _closeException
                 ?? new WebTransportException(WebTransportError.ConnectionFailed, ex.Message, ex);
@@ -820,6 +862,11 @@ public sealed class WebTransportSession : IAsyncDisposable
             await stream.WriteAsync(header, cancellationToken).ConfigureAwait(false);
         }
         catch (QuicException ex)
+        {
+            await webTransportStream.DisposeAsync().ConfigureAwait(false);
+            throw webTransportStream.MapException(ex);
+        }
+        catch (AuthenticationException ex)
         {
             await webTransportStream.DisposeAsync().ConfigureAwait(false);
             throw webTransportStream.MapException(ex);
@@ -907,7 +954,11 @@ public sealed class WebTransportSession : IAsyncDisposable
             }
         }
         catch (Exception ex)
-            when (ex is QuicException or ObjectDisposedException or InvalidOperationException
+            when (ex
+                    is QuicException
+                        or ObjectDisposedException
+                        or InvalidOperationException
+                        or AuthenticationException
                 || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
             )
         {
@@ -1214,7 +1265,12 @@ public sealed class WebTransportSession : IAsyncDisposable
                 .ConfigureAwait(false);
         }
         catch (Exception ex)
-            when (ex is QuicException or ObjectDisposedException or InvalidOperationException)
+            when (ex
+                    is QuicException
+                        or ObjectDisposedException
+                        or InvalidOperationException
+                        or AuthenticationException
+            )
         {
             if (closeInfo is not null && Terminate(closeInfo, exception: null))
             {
@@ -1289,7 +1345,12 @@ public sealed class WebTransportSession : IAsyncDisposable
                 .ConfigureAwait(false);
         }
         catch (Exception ex)
-            when (ex is QuicException or TimeoutException or ObjectDisposedException)
+            when (ex
+                    is QuicException
+                        or TimeoutException
+                        or ObjectDisposedException
+                        or AuthenticationException
+            )
         {
             WebTransportDiagnostics.Dropped("complete-connect-stream");
         }

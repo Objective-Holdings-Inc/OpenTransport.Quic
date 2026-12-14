@@ -2,6 +2,7 @@
 // commit bfb923350dc1c0cebe1a622b899ac7c6458305a9, path src/Meziantou.Framework.WebTransport/WebTransportClientOptions.cs.
 // See THIRD-PARTY-NOTICES.md.
 using System.Net.Security;
+using System.Security.Cryptography.X509Certificates;
 using OpenTransport.WebTransport.Http3;
 
 namespace OpenTransport.WebTransport;
@@ -21,6 +22,15 @@ public sealed class WebTransportClientOptions
     /// <c>serverCertificateHashes</c> option of the browsers does.
     /// </summary>
     public IList<byte[]> ServerCertificateHashes { get; } = [];
+
+    /// <summary>
+    /// Gets the certificates the client offers to a server that asks for a client certificate (mutual TLS, see
+    /// <see cref="WebTransportListenerOptions.ClientCertificateRequired"/>). The first is sent; each must be an
+    /// <see cref="X509Certificate2"/> with its private key, or <see cref="WebTransportSession.ConnectAsync"/> throws an
+    /// <see cref="ArgumentException"/> before anything is sent. The collection is read once, when <see cref="WebTransportSession.ConnectAsync"/> starts. The
+    /// default is empty: the client sends no certificate, and a server that requires one refuses the connection.
+    /// </summary>
+    public X509CertificateCollection ClientCertificates { get; } = new();
 
     /// <summary>Gets or sets the callback that validates the certificate of the server, when <see cref="ServerCertificateHashes"/> is empty.</summary>
     public RemoteCertificateValidationCallback? RemoteCertificateValidationCallback { get; set; }

@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.Metrics;
+using System.IO;
 using System.Net;
+using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
@@ -163,5 +165,38 @@ public sealed class BackgroundTaskTests
         meters.RecordObservableInstruments();
         await Assert.That(Interlocked.Read(ref counted)).IsEqualTo(1);
         await Assert.That(unobserved.Collect()).IsEmpty();
+    }
+
+    [Test]
+    public async Task TheEndOfAConnectionIsNotADefectOfTheLibrary()
+    {
+        // What the code that uses a connection does not count as an unexpected exception: a TLS alert of the peer included
+        Exception[] ends =
+        [
+            new AuthenticationException("The remote party sent a TLS alert."),
+            new OperationCanceledException(),
+            new ObjectDisposedException("connection"),
+            new QuicException(QuicError.ConnectionAborted, null, "The peer closed the connection."),
+        ];
+        foreach (Exception end in ends)
+        {
+            await Assert.That(Http3Connection.IsConnectionEnd(end)).IsTrue();
+        }
+    }
+
+    [Test]
+    public async Task AnythingElseIsADefectOfTheLibrary()
+    {
+        Exception[] defects =
+        [
+            new InvalidOperationException(),
+            new ArgumentException("argument"),
+            new FormatException(),
+            new EndOfStreamException(),
+        ];
+        foreach (Exception defect in defects)
+        {
+            await Assert.That(Http3Connection.IsConnectionEnd(defect)).IsFalse();
+        }
     }
 }

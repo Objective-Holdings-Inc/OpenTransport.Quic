@@ -215,7 +215,13 @@ public partial class QuicConnection
                         chain.ChainPolicy.ExtraStore.AddRange(additionalCertificates);
                     }
 
-                    bool checkCertName = !chain!.ChainPolicy!.VerificationFlags.HasFlag(X509VerificationFlags.IgnoreInvalidName);
+                    // LIFT+: only a client compares the certificate of its peer with a name (the name it connected to). Upstream also
+                    // compared a client certificate with the name the client asked for (the server's own name), which no client
+                    // certificate carries, so every one of them reported RemoteCertificateNameMismatch and the validation of the
+                    // platform could not accept a certificate of a trusted CA. SslStream does not check the name of a client
+                    // certificate either. The chain and the purpose (client authentication) are still checked.
+                    // See docs/design/accepted-differences.md.
+                    bool checkCertName = _isClient && !chain!.ChainPolicy!.VerificationFlags.HasFlag(X509VerificationFlags.IgnoreInvalidName);
                     // One assembly serves every OS (upstream builds one per OS): Windows checks the name with the
                     // Schannel chain policy, the other systems with X509Certificate2.MatchesHostname.
                     string? hostName = TargetHostNameHelper.NormalizeHostName(_targetHost);

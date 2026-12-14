@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Formats.Asn1;
 using System.Net;
 using System.Net.Security;
 using System.Security.Cryptography;
@@ -28,12 +29,29 @@ internal static class LoopbackCertificate
     /// </summary>
     internal static X509Certificate2 Create() => Create([LoopbackName], s_defaultValidity);
 
+    /// <summary>The object identifier of the extended key usage "TLS server authentication" (RFC 5280 section 4.2.1.12).</summary>
+    internal const string ServerAuthenticationOid = "1.3.6.1.5.5.7.3.1";
+
+    /// <summary>The object identifier of the extended key usage "TLS client authentication" (RFC 5280 section 4.2.1.12).</summary>
+    internal const string ClientAuthenticationOid = "1.3.6.1.5.5.7.3.2";
+
+    /// <summary>
+    /// Creates a certificate a client presents (mutual TLS): the extended key usage is client authentication, not server
+    /// authentication, and its name is not the loopback address.
+    /// </summary>
+    internal static X509Certificate2 CreateClient() =>
+        Create(["client.test"], s_defaultValidity, ClientAuthenticationOid);
+
     /// <summary>
     /// Creates a certificate for exactly the names the caller will connect as, with its private key. Each name is an IP
     /// address or a DNS name; the first is the subject. The certificate is valid from one hour ago until
     /// <paramref name="validity"/> from now (a browser pinning it by hash accepts at most 14 days in all).
     /// </summary>
-    internal static X509Certificate2 Create(IReadOnlyList<string> names, TimeSpan validity)
+    internal static X509Certificate2 Create(
+        IReadOnlyList<string> names,
+        TimeSpan validity,
+        string extendedKeyUsage = ServerAuthenticationOid
+    )
     {
         ArgumentNullException.ThrowIfNull(names);
         if (names.Count == 0)
@@ -72,7 +90,7 @@ internal static class LoopbackCertificate
             new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true)
         );
         request.CertificateExtensions.Add(
-            new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.1")], true)
+            new X509EnhancedKeyUsageExtension([new Oid(extendedKeyUsage)], true)
         );
 
         // RFC 5280 section 4.1.2.2: a positive serial number of at most 20 bytes. Sixteen random bytes whose first byte is not
@@ -98,6 +116,109 @@ internal static class LoopbackCertificate
             null,
             X509KeyStorageFlags.Exportable
         );
+    }
+
+    /// <summary>
+    /// Creates a certificate authority, with its private key: self-signed, or issued by <paramref name="issuer"/> (an intermediate).
+    /// It is valid from one hour ago for one day and can sign certificates, nothing else.
+    /// </summary>
+    internal static X509Certificate2 CreateAuthority(string name, X509Certificate2? issuer = null)
+    {
+        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        CertificateRequest request = new($"CN={name}", key, HashAlgorithmName.SHA256);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        request.CertificateExtensions.Add(
+            new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign, true)
+        );
+        DateTimeOffset notBefore = DateTimeOffset.UtcNow.AddHours(-1);
+
+        // An intermediate is valid for less than its issuer (a certificate is not valid after the one that issued it): the
+        // issuer's NotAfter is truncated to the second, so it ends a minute before it
+        DateTimeOffset notAfter = issuer is null
+            ? DateTimeOffset.UtcNow.AddDays(1)
+            : issuer.NotAfter.AddMinutes(-1);
+        if (issuer is null)
+        {
+            using X509Certificate2 selfSigned = request.CreateSelfSigned(notBefore, notAfter);
+            return X509CertificateLoader.LoadPkcs12(
+                selfSigned.Export(X509ContentType.Pkcs12),
+                null,
+                X509KeyStorageFlags.Exportable
+            );
+        }
+
+        using X509Certificate2 signed = request.Create(
+            issuer,
+            notBefore,
+            notAfter,
+            RandomSerialNumber()
+        );
+        using X509Certificate2 withKey = signed.CopyWithPrivateKey(key);
+        return X509CertificateLoader.LoadPkcs12(
+            withKey.Export(X509ContentType.Pkcs12),
+            null,
+            X509KeyStorageFlags.Exportable
+        );
+    }
+
+    /// <summary>
+    /// Creates a certificate for client authentication issued by <paramref name="authority"/>, with its private key. With
+    /// <paramref name="caIssuersUrl"/> it carries an Authority Information Access extension that names where its issuer can be
+    /// downloaded (RFC 5280 section 4.2.2.1).
+    /// </summary>
+    internal static X509Certificate2 CreateClientIssuedBy(
+        X509Certificate2 authority,
+        string? caIssuersUrl = null
+    )
+    {
+        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        CertificateRequest request = new("CN=client.test", key, HashAlgorithmName.SHA256);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        request.CertificateExtensions.Add(
+            new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true)
+        );
+        request.CertificateExtensions.Add(
+            new X509EnhancedKeyUsageExtension([new Oid(ClientAuthenticationOid)], true)
+        );
+        if (caIssuersUrl is not null)
+        {
+            AsnWriter writer = new(AsnEncodingRules.DER);
+            using (writer.PushSequence())
+            using (writer.PushSequence())
+            {
+                writer.WriteObjectIdentifier("1.3.6.1.5.5.7.48.2");
+                writer.WriteCharacterString(
+                    UniversalTagNumber.IA5String,
+                    caIssuersUrl,
+                    new Asn1Tag(TagClass.ContextSpecific, 6)
+                );
+            }
+
+            request.CertificateExtensions.Add(
+                new X509Extension(new Oid("1.3.6.1.5.5.7.1.1"), writer.Encode(), false)
+            );
+        }
+
+        using X509Certificate2 signed = request.Create(
+            authority,
+            DateTimeOffset.UtcNow.AddHours(-1),
+            DateTimeOffset.UtcNow.AddHours(12),
+            RandomSerialNumber()
+        );
+        using X509Certificate2 withKey = signed.CopyWithPrivateKey(key);
+        return X509CertificateLoader.LoadPkcs12(
+            withKey.Export(X509ContentType.Pkcs12),
+            null,
+            X509KeyStorageFlags.Exportable
+        );
+    }
+
+    // RFC 5280 section 4.1.2.2: sixteen random bytes whose first byte is not zero and has its high bit clear
+    private static byte[] RandomSerialNumber()
+    {
+        byte[] serialNumber = RandomNumberGenerator.GetBytes(16);
+        serialNumber[0] = (byte)RandomNumberGenerator.GetInt32(1, 128);
+        return serialNumber;
     }
 
     /// <summary>The SHA-256 thumbprint of the certificate's DER encoding.</summary>

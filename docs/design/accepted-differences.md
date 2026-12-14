@@ -40,6 +40,19 @@ row is in the live table as `wildcard, top-level domain` and differs on macOS on
 other row is pinned in `HostNameCheckTests` by its name, which says "intentionally looser" or
 "intentionally stricter".
 
+## Name of a client certificate (server side)
+
+Upstream's `QuicConnection` validates the certificate of the peer against the name of the connection on both ends. On a server
+that name is the one the client asked for (its SNI), so a client certificate was compared with the name of the server and every one
+of them, on Linux and macOS, reported `SslPolicyErrors.RemoteCertificateNameMismatch` (on Windows, Schannel's policy for client
+authentication does not report it). With `ClientCertificateRequired` and no validation callback, the validation of the platform could
+therefore not accept a client certificate of a trusted CA, and a callback had to ignore the error. This library compares a name only
+on a client (`QuicConnection.SslConnectionOptions.cs`, marked `LIFT+`): the chain, the trust and the purpose (client authentication)
+of a client certificate are checked as before, and the name of the server is not asked of it, as `SslStream` does. Nothing is looser
+for a client validating a server. Pinned by `tests/OpenTransport.Quic.Tests/ClientCertificateValidationTests.cs` (a certificate of a
+trusted CA is accepted with the null callback, one of another CA is refused) and, through the WebTransport layer, by
+`CertificateOptionTests` (issues #44 and #45). The ported upstream tests check the name on the client only and are not affected.
+
 ## Datagrams below msquic 2.5.0
 
 Not a difference from `System.Net.Quic` (it has no datagrams), but a limit on this library's one

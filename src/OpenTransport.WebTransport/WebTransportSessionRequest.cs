@@ -3,6 +3,7 @@
 // See THIRD-PARTY-NOTICES.md.
 using System.Globalization;
 using System.Net;
+using System.Security.Authentication;
 using OpenTransport.Quic;
 using OpenTransport.WebTransport.Http3;
 
@@ -121,7 +122,7 @@ public sealed class WebTransportSessionRequest
                 .WriteHeadersAsync(_connectStream, fields, completeWrites: false, cancellationToken)
                 .ConfigureAwait(false);
         }
-        catch (QuicException ex)
+        catch (Exception ex) when (ex is QuicException or AuthenticationException)
         {
             _session.Terminate(
                 closeInfo: null,
@@ -185,7 +186,7 @@ public sealed class WebTransportSessionRequest
                 .WriteHeadersAsync(_connectStream, fields, completeWrites: true, cancellationToken)
                 .ConfigureAwait(false);
         }
-        catch (QuicException)
+        catch (Exception ex) when (ex is QuicException or AuthenticationException)
         {
             // The client is gone: the session was rejected all the same
             WebTransportDiagnostics.Dropped("reject-request");

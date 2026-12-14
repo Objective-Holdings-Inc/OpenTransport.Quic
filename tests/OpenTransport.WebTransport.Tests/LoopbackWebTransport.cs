@@ -40,7 +40,12 @@ internal sealed class LoopbackWebTransport : IAsyncDisposable
         options ??= new WebTransportListenerOptions();
         // The IPv4 loopback address unless a test needs another (IPv6Any serves IPv4 clients too, as mapped addresses)
         options.ListenEndPoint = new IPEndPoint(listenAddress ?? IPAddress.Loopback, 0);
-        options.ServerCertificate = certificate;
+        // A listener with a certificate selector takes no fixed certificate; the one made here is then only the default of the helper
+        if (options.ServerCertificateSelector is null)
+        {
+            options.ServerCertificate = certificate;
+        }
+
         WebTransportListener listener = await WebTransportListener.ListenAsync(
             options,
             decorateAccept,
@@ -60,12 +65,17 @@ internal sealed class LoopbackWebTransport : IAsyncDisposable
         return options;
     }
 
+    public Task<(WebTransportSession Client, WebTransportSession Server)> ConnectAsync(
+        CancellationToken cancellationToken = default
+    ) => ConnectAsync(CreateClientOptions(), cancellationToken);
+
     public async Task<(WebTransportSession Client, WebTransportSession Server)> ConnectAsync(
+        WebTransportClientOptions clientOptions,
         CancellationToken cancellationToken = default
     )
     {
         Task<WebTransportSession> connectTask = WebTransportSession
-            .ConnectAsync(GetUri("/"), CreateClientOptions(), cancellationToken)
+            .ConnectAsync(GetUri("/"), clientOptions, cancellationToken)
             .AsTask();
         WebTransportSessionRequest request = await Listener
             .AcceptAsync(cancellationToken)

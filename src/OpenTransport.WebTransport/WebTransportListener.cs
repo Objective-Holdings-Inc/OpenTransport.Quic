@@ -4,6 +4,7 @@
 using System.Net;
 using System.Net.Security;
 using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using System.Threading.Channels;
 using OpenTransport.Quic;
 using OpenTransport.WebTransport.Http3;
@@ -17,7 +18,13 @@ namespace OpenTransport.WebTransport;
 /// </remarks>
 public sealed class WebTransportListener : IAsyncDisposable
 {
-    private readonly QuicServerConnectionOptions _connectionOptions;
+    // The options of the QUIC connections: one object for all of them with a fixed certificate, or made for each connection from its
+    // ClientHello with a certificate selector; exactly one of the two is set
+    private readonly QuicServerConnectionOptions? _connectionOptions;
+    private readonly Func<
+        SslClientHelloInfo,
+        QuicServerConnectionOptions
+    >? _selectConnectionOptions;
     private readonly Http3Limits _limits;
     private readonly int _maxConnections;
     private readonly int _maxConnectionsPerAddress;
@@ -51,10 +58,12 @@ public sealed class WebTransportListener : IAsyncDisposable
     private WebTransportListener(
         WebTransportListenerOptions options,
         Http3Limits limits,
-        QuicServerConnectionOptions connectionOptions
+        QuicServerConnectionOptions? connectionOptions,
+        Func<SslClientHelloInfo, QuicServerConnectionOptions>? selectConnectionOptions
     )
     {
         _connectionOptions = connectionOptions;
+        _selectConnectionOptions = selectConnectionOptions;
         _limits = limits;
         _maxConnections = options.MaxConnections;
         _maxConnectionsPerAddress = options.MaxConnectionsPerAddress;
@@ -72,8 +81,12 @@ public sealed class WebTransportListener : IAsyncDisposable
         );
     }
 
-    // The options of the QUIC connections the listener accepts
-    internal QuicServerConnectionOptions ConnectionOptions => _connectionOptions;
+    // The options of the QUIC connections the listener accepts (a listener with a certificate selector makes them for each connection)
+    internal QuicServerConnectionOptions ConnectionOptions =>
+        _connectionOptions
+        ?? throw new InvalidOperationException(
+            "The listener has a certificate selector: its connection options are made for each connection."
+        );
 
     // The places of the QUIC accept backlog that are taken now: handshakes in progress and results the accept loop has not read yet
     internal int BacklogPlacesInUse => _listener.PendingConnections;
@@ -136,9 +149,18 @@ public sealed class WebTransportListener : IAsyncDisposable
     )
     {
         ArgumentNullException.ThrowIfNull(options);
-        if (options.ServerCertificate is null)
+        if (options.ServerCertificate is null == options.ServerCertificateSelector is null)
             throw new ArgumentException(
-                $"{nameof(WebTransportListenerOptions.ServerCertificate)} is required.",
+                $"Exactly one of {nameof(WebTransportListenerOptions.ServerCertificate)} and {nameof(WebTransportListenerOptions.ServerCertificateSelector)} must be set.",
+                nameof(options)
+            );
+
+        if (
+            options.ClientCertificateValidationCallback is not null
+            && !options.ClientCertificateRequired
+        )
+            throw new ArgumentException(
+                $"{nameof(WebTransportListenerOptions.ClientCertificateValidationCallback)} is set, but {nameof(WebTransportListenerOptions.ClientCertificateRequired)} is false: it would never be called.",
                 nameof(options)
             );
 
@@ -203,33 +225,78 @@ public sealed class WebTransportListener : IAsyncDisposable
             );
         }
 
-        var connectionOptions = new QuicServerConnectionOptions
-        {
-            DatagramReceiveEnabled = true,
-            MaxInboundBidirectionalStreams = options.MaxIncomingStreams,
-            MaxInboundUnidirectionalStreams = Math.Min(
-                ushort.MaxValue,
-                options.MaxIncomingStreams + 3
-            ),
-            IdleTimeout = options.IdleTimeout,
-            KeepAliveInterval = options.KeepAliveInterval,
-            HandshakeTimeout = options.HandshakeTimeout,
-            InitialReceiveWindowSizes = Http3Limits.ReceiveWindowSizes(
-                options.ConnectionReceiveWindow,
-                options.StreamReceiveWindow
-            ),
-            DefaultCloseErrorCode = Http3ErrorCode.NoError,
-            DefaultStreamErrorCode = Http3ErrorCode.WebTransportSessionGone,
-            DatagramMaxReceiveLength = Http3Connection.MaxDatagramReceiveLength,
-            ServerAuthenticationOptions = new SslServerAuthenticationOptions
+        // What the options of a connection are made from is read now: a change to the options object after ListenAsync has no
+        // effect (finding F17), also for the connections that a certificate selector serves later
+        var maxIncomingStreams = options.MaxIncomingStreams;
+        var idleTimeout = options.IdleTimeout;
+        var keepAliveInterval = options.KeepAliveInterval;
+        var handshakeTimeout = options.HandshakeTimeout;
+        var connectionReceiveWindow = options.ConnectionReceiveWindow;
+        var streamReceiveWindow = options.StreamReceiveWindow;
+        var serverCertificate = options.ServerCertificate;
+        var clientCertificateRequired = options.ClientCertificateRequired;
+        var clientCertificateValidation = options.ClientCertificateValidationCallback;
+
+        QuicServerConnectionOptions CreateConnectionOptions(X509Certificate2 certificate) =>
+            new()
             {
-                ServerCertificate = options.ServerCertificate,
-                ApplicationProtocols = [SslApplicationProtocol.Http3],
-            },
-        };
+                DatagramReceiveEnabled = true,
+                MaxInboundBidirectionalStreams = maxIncomingStreams,
+                MaxInboundUnidirectionalStreams = Math.Min(ushort.MaxValue, maxIncomingStreams + 3),
+                IdleTimeout = idleTimeout,
+                KeepAliveInterval = keepAliveInterval,
+                HandshakeTimeout = handshakeTimeout,
+                InitialReceiveWindowSizes = Http3Limits.ReceiveWindowSizes(
+                    connectionReceiveWindow,
+                    streamReceiveWindow
+                ),
+                DefaultCloseErrorCode = Http3ErrorCode.NoError,
+                DefaultStreamErrorCode = Http3ErrorCode.WebTransportSessionGone,
+                DatagramMaxReceiveLength = Http3Connection.MaxDatagramReceiveLength,
+                ServerAuthenticationOptions = new SslServerAuthenticationOptions
+                {
+                    ServerCertificate = certificate,
+                    ApplicationProtocols = [SslApplicationProtocol.Http3],
+                    ClientCertificateRequired = clientCertificateRequired,
+                    RemoteCertificateValidationCallback = clientCertificateValidation,
+
+                    // The chain of a client certificate is built from what the client sends: the listener does not fetch the
+                    // intermediate certificates a client names in its certificate (an address the client chose, asked for before any
+                    // trust decision). Revocation is not checked, as in the default of the QUIC layer
+                    CertificateChainPolicy = clientCertificateRequired
+                        ? new X509ChainPolicy
+                        {
+                            DisableCertificateDownloads = true,
+                            RevocationMode = X509RevocationMode.NoCheck,
+                        }
+                        : null,
+                },
+            };
+
+        QuicServerConnectionOptions? connectionOptions = null;
+        Func<SslClientHelloInfo, QuicServerConnectionOptions>? selectConnectionOptions = null;
+        if (options.ServerCertificateSelector is { } selector)
+        {
+            selectConnectionOptions = clientHello =>
+                CreateConnectionOptions(
+                    selector(clientHello)
+                        ?? throw new InvalidOperationException(
+                            "The ServerCertificateSelector returned null."
+                        )
+                );
+        }
+        else
+        {
+            connectionOptions = CreateConnectionOptions(serverCertificate!);
+        }
 
         // The callback is the listener's from the start: a handshake that arrives before the accept loop runs is counted too
-        var webTransportListener = new WebTransportListener(options, limits, connectionOptions);
+        var webTransportListener = new WebTransportListener(
+            options,
+            limits,
+            connectionOptions,
+            selectConnectionOptions
+        );
         var listenerOptions = new QuicListenerOptions
         {
             ListenEndPoint = options.ListenEndPoint,
@@ -315,7 +382,10 @@ public sealed class WebTransportListener : IAsyncDisposable
             },
             (this, quic)
         );
-        return ValueTask.FromResult(_connectionOptions);
+
+        // With a selector, the certificate is chosen for this handshake from its ClientHello. The token is registered above, so a
+        // selector that throws fails the handshake and the failure gives its count back like any failed handshake
+        return ValueTask.FromResult(_connectionOptions ?? _selectConnectionOptions!(clientHello));
     }
 
     // Forgets a handshake once, whichever of its ends comes first; the caller holds the lock
@@ -485,8 +555,7 @@ public sealed class WebTransportListener : IAsyncDisposable
             await connection.StartAsync(_disposeCancellation.Token).ConfigureAwait(false);
             await connection.Closed.ConfigureAwait(false);
         }
-        catch (Exception ex)
-            when (ex is QuicException or OperationCanceledException or ObjectDisposedException)
+        catch (Exception ex) when (Http3Connection.IsConnectionEnd(ex))
         {
             WebTransportDiagnostics.Dropped("serve-connection");
         }
@@ -692,8 +761,7 @@ public sealed class WebTransportListener : IAsyncDisposable
                 return;
             }
         }
-        catch (Exception ex)
-            when (ex is QuicException or OperationCanceledException or ObjectDisposedException)
+        catch (Exception ex) when (Http3Connection.IsConnectionEnd(ex))
         {
             // The client is gone before it was answered
             WebTransportDiagnostics.Dropped("answer-request");

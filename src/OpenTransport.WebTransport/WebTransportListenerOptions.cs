@@ -2,6 +2,7 @@
 // commit bfb923350dc1c0cebe1a622b899ac7c6458305a9, path src/Meziantou.Framework.WebTransport/WebTransportListenerOptions.cs.
 // See THIRD-PARTY-NOTICES.md.
 using System.Net;
+using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
 using OpenTransport.WebTransport.Http3;
 
@@ -13,8 +14,48 @@ public sealed class WebTransportListenerOptions
     /// <summary>Gets or sets the address to listen on. Port 0 picks a free port.</summary>
     public IPEndPoint ListenEndPoint { get; set; } = new(IPAddress.IPv6Any, 0);
 
-    /// <summary>Gets or sets the certificate of the server, with its private key. On Linux and macOS, the private key must be exportable.</summary>
+    /// <summary>Gets or sets the certificate of the server, with its private key. On Linux and macOS, the private key must be exportable. Exactly one of this and <see cref="ServerCertificateSelector"/> must be set; a certificate that is renewed while the listener runs needs the selector, because this one is used for every connection.</summary>
     public X509Certificate2? ServerCertificate { get; set; }
+
+    /// <summary>
+    /// Gets or sets a function that returns the certificate of the server for each connection from the ClientHello of the peer
+    /// (its server name and TLS versions), instead of one <see cref="ServerCertificate"/> for all of them. It is called when the
+    /// handshake of a connection starts and the connection is admitted (a ClientHello that the limits refuse does not call it), on a
+    /// thread-pool thread, so it should return quickly. A certificate that the host replaces while the listener runs is served to
+    /// the connections that start after the change, and the connections that exist keep the one they got. The certificate must have
+    /// its private key (on Linux and macOS, exportable). The listener does not dispose it: the host disposes a certificate it replaced no sooner than <see cref="HandshakeTimeout"/> after the swap (a handshake that was given a certificate that is already disposed fails).
+    /// It can be called for several handshakes at once, so it must be thread-safe. An exception, or a null result, fails that handshake (counted as a failed handshake); it does not stop the listener. Exactly
+    /// one of this and <see cref="ServerCertificate"/> must be set.
+    /// </summary>
+    public Func<SslClientHelloInfo, X509Certificate2>? ServerCertificateSelector { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether the listener asks every client for a certificate (mutual TLS) and refuses the connection of a client
+    /// that sends none, or whose certificate <see cref="ClientCertificateValidationCallback"/> (or, when it is null, the
+    /// validation of the platform against its trusted roots) does not accept. The handshake ends with a TLS alert and the
+    /// application sees nothing of the connection. The client sets its certificate in <see cref="WebTransportClientOptions.ClientCertificates"/>.
+    /// The default is false: the listener asks for no certificate, and <see cref="ClientCertificateValidationCallback"/> must be null.
+    /// </summary>
+    public bool ClientCertificateRequired { get; set; }
+
+    /// <summary>
+    /// Gets or sets the callback that decides whether the certificate of a client is accepted, when
+    /// <see cref="ClientCertificateRequired"/> is true; null uses the validation of the platform: the chain of the certificate must
+    /// lead to a root the platform trusts and the certificate must be for client authentication. It has the meaning of
+    /// <see cref="WebTransportClientOptions.RemoteCertificateValidationCallback"/> on the client, and returns false to refuse the
+    /// connection. The listener does not compare a client certificate with the name of the server (it is never issued for it), so
+    /// <see cref="SslPolicyErrors.RemoteCertificateNameMismatch"/> is not reported; the certificate is null, with
+    /// <see cref="SslPolicyErrors.RemoteCertificateNotAvailable"/>, when a client sent none. Two callbacks are safe. To trust a
+    /// chain, accept only when the certificate is not null and the errors are <see cref="SslPolicyErrors.None"/>. To pin a
+    /// certificate, which is how a self-signed one is trusted, the pin replaces the decision about the chain: compare the SHA-256
+    /// of the raw data of the certificate with the pinned value in constant time, check that it is for client authentication, and
+    /// return false for every certificate that is not pinned. A callback that returns true for anything else accepts every client.
+    /// It is called on a thread of the QUIC layer, so it must not block, and it decides, nothing more: it has no link to the
+    /// connection, so the certificate of a session is read from <see cref="WebTransportSession.RemoteCertificate"/> of the session.
+    /// Setting it with <see cref="ClientCertificateRequired"/> false throws an <see cref="ArgumentException"/> from
+    /// <see cref="WebTransportListener.ListenAsync(WebTransportListenerOptions, CancellationToken)"/>, because it would never be called.
+    /// </summary>
+    public RemoteCertificateValidationCallback? ClientCertificateValidationCallback { get; set; }
 
     /// <summary>Gets or sets the time without activity after which a connection is closed. <see cref="TimeSpan.Zero"/> keeps the default of the QUIC layer.</summary>
     public TimeSpan IdleTimeout { get; set; }

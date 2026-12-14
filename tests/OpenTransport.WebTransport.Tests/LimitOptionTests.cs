@@ -238,7 +238,7 @@ public sealed class LimitOptionTests
             StreamReceiveWindow = 32 * 1024,
         };
         OpenTransport.Quic.QuicReceiveWindowSizes client = WebTransportSession
-            .CreateQuicOptions("127.0.0.1", 443, options, [], TimeProvider.System)
+            .CreateQuicOptions("127.0.0.1", 443, options, [], null, TimeProvider.System)
             .InitialReceiveWindowSizes;
         await Assert.That(client.Connection).IsEqualTo(2 * 1024 * 1024);
         await Assert.That(client.LocallyInitiatedBidirectionalStream).IsEqualTo(32 * 1024);

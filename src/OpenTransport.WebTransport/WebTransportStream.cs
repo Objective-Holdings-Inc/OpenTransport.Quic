@@ -2,6 +2,7 @@
 // commit bfb923350dc1c0cebe1a622b899ac7c6458305a9, path src/Meziantou.Framework.WebTransport/WebTransportStream.cs.
 // See THIRD-PARTY-NOTICES.md.
 using System.Runtime.CompilerServices;
+using System.Security.Authentication;
 using OpenTransport.Quic;
 using OpenTransport.WebTransport.Http3;
 
@@ -107,6 +108,10 @@ public sealed class WebTransportStream : Stream
         {
             throw MapException(ex);
         }
+        catch (AuthenticationException ex)
+        {
+            throw MapException(ex);
+        }
     }
 
     /// <inheritdoc />
@@ -141,6 +146,10 @@ public sealed class WebTransportStream : Stream
             Interlocked.Add(ref _bytesWritten, buffer.Length);
         }
         catch (QuicException ex)
+        {
+            throw MapException(ex);
+        }
+        catch (AuthenticationException ex)
         {
             throw MapException(ex);
         }
@@ -249,7 +258,20 @@ public sealed class WebTransportStream : Stream
         {
             throw MapException(ex);
         }
+        catch (AuthenticationException ex)
+        {
+            throw MapException(ex);
+        }
     }
+
+    // The connection was ended by the peer with a TLS alert (the QUIC layer reports it as an AuthenticationException)
+    internal Exception MapException(AuthenticationException exception) =>
+        Session.CloseException
+        ?? new WebTransportException(
+            WebTransportError.ConnectionFailed,
+            exception.Message,
+            exception
+        );
 
     internal Exception MapException(QuicException exception)
     {

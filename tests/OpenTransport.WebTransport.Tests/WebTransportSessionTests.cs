@@ -6,10 +6,12 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using OpenTransport.Quic;
+using OpenTransport.WebTransport.Http3;
 using TUnit.Assertions;
 using TUnit.Assertions.Extensions;
 using TUnit.Core;
@@ -242,6 +244,74 @@ public sealed class WebTransportSessionTests
         await clientStream.WriteAsync("pong"u8.ToArray(), completeWrites: true, cancellationToken);
         await Assert.That(await ReadToEndAsync(serverStream)).IsEqualTo("pong");
         await Assert.That(serverStream.BytesWritten).IsEqualTo(4);
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task ATlsAlertOfThePeerFailsAStreamOperationAsAFailedConnection(
+        CancellationToken cancellationToken
+    )
+    {
+        // The QUIC layer reports a connection that the peer ended with a TLS alert as an AuthenticationException, whatever the
+        // operation; a stream operation reports it as the failure of the connection, with the exception as its cause
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync();
+        (WebTransportSession client, WebTransportSession serverSession) = await server.ConnectAsync(
+            cancellationToken
+        );
+        await using WebTransportSession clientScope = client;
+        await using WebTransportSession serverScope = serverSession;
+        await using WebTransportStream stream = await client.OpenBidirectionalStreamAsync(
+            cancellationToken
+        );
+
+        AuthenticationException alert = new("The remote party sent a TLS alert.");
+        WebTransportException mapped = (WebTransportException)stream.MapException(alert);
+
+        await Assert.That(mapped.Error).IsEqualTo(WebTransportError.ConnectionFailed);
+        await Assert.That(mapped.InnerException).IsSameReferenceAs(alert);
+    }
+
+    [Test]
+    public async Task MapConnectFailureReportsATlsAlertAsAFailedConnectionAndKeepsTheOtherReports()
+    {
+        // Issue #45, found on macOS: a server that refuses the certificate of a client does so after the client considers itself
+        // connected, and the alert reached the connect as an AuthenticationException from the shutdown of a stream inside a
+        // callback of msquic. The connect reports it as the failure of the connection and never leaks it raw; the other
+        // failures keep their reports
+        AuthenticationException alert = new("The remote party sent a TLS alert 'BadCertificate'.");
+        WebTransportException mapped = (WebTransportException)
+            WebTransportSession.MapConnectFailure(alert);
+        await Assert.That(mapped.Error).IsEqualTo(WebTransportError.ConnectionFailed);
+        await Assert.That(mapped.InnerException).IsSameReferenceAs(alert);
+
+        QuicException aborted = new(
+            QuicError.ConnectionAborted,
+            null,
+            "The peer closed the connection."
+        );
+        WebTransportException quic = (WebTransportException)
+            WebTransportSession.MapConnectFailure(aborted);
+        await Assert.That(quic.Error).IsEqualTo(WebTransportError.ConnectionFailed);
+        await Assert.That(quic.InnerException).IsSameReferenceAs(aborted);
+
+        Http3ProtocolException malformed = new(Http3ErrorCode.MessageError, "malformed");
+        WebTransportException protocol = (WebTransportException)
+            WebTransportSession.MapConnectFailure(malformed);
+        await Assert.That(protocol.Error).IsEqualTo(WebTransportError.ProtocolError);
+        await Assert.That(protocol.InnerException).IsSameReferenceAs(malformed);
+
+        WebTransportException rejected = new(WebTransportError.SessionRejected, "rejected");
+        await Assert
+            .That(WebTransportSession.MapConnectFailure(rejected))
+            .IsSameReferenceAs(rejected);
+        OperationCanceledException cancelled = new();
+        await Assert
+            .That(WebTransportSession.MapConnectFailure(cancelled))
+            .IsSameReferenceAs(cancelled);
+
+        // A defect of the library is not hidden as a failed connection
+        InvalidOperationException defect = new("a defect");
+        await Assert.That(WebTransportSession.MapConnectFailure(defect)).IsSameReferenceAs(defect);
     }
 
     [Test]
