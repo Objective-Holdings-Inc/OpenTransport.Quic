@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics.Metrics;
 using System.IO;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Threading;
@@ -183,6 +184,57 @@ public sealed class BackgroundTaskTests
             await Assert.That(Http3Connection.IsConnectionEnd(end)).IsTrue();
         }
     }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task AReadOfRefusalsThatFailsAndIsNotAwaitedIsNotLeftUnobserved(
+        CancellationToken cancellationToken
+    )
+    {
+        // Issue #29, RequestsThatPinMoreThanTheBudgetAreRefused: when the close of the connection is seen first, the read of the
+        // refusals is not awaited, and it fails with the close. Here the client disposed the request stream (with its connection)
+        // before the read starts, so the read fails at once (ObjectDisposedException, where the test of the refusal sees a
+        // QuicException), and the caller drops the task: nothing is reported. That the read failed is asserted, so the test
+        // cannot pass for the reason that there was nothing to report
+        using UnobservedExceptions unobserved = new();
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync();
+        RawHttp3Client raw = await ListenerHardeningTests.ConnectAsync(server, cancellationToken);
+        QuicStream request;
+        try
+        {
+            await raw.SendSettingsAsync(ListenerHardeningTests.s_settings, cancellationToken);
+            request = await raw.SendRequestAsync(
+                ListenerHardeningTests.ConnectFields(),
+                cancellationToken
+            );
+        }
+        finally
+        {
+            await raw.DisposeAsync();
+        }
+
+        bool readFailed = await ReadRefusalsAndDropAsync(request, cancellationToken)
+            .WaitAsync(s_refusal, cancellationToken);
+
+        await Assert.That(readFailed).IsTrue();
+        await Assert.That(unobserved.Collect()).IsEmpty();
+    }
+
+    // Starts the read of the refusals, waits for its end without observing its failure (IsFaulted does not read the
+    // exception), and keeps no reference to the task
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Task<bool> ReadRefusalsAndDropAsync(
+        QuicStream request,
+        CancellationToken cancellationToken
+    ) =>
+        CapTests
+            .ReadRefusalsAsync([request], expected: 1, cancellationToken)
+            .ContinueWith(
+                static completed => completed.IsFaulted,
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default
+            );
 
     [Test]
     public async Task AnythingElseIsADefectOfTheLibrary()

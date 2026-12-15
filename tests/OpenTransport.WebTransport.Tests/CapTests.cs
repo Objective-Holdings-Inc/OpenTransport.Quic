@@ -34,12 +34,20 @@ public sealed class CapTests
 
     /// <summary>
     /// Waits until this many of the requests were answered, and returns the statuses with the requests nobody answered. The
-    /// requests are handled concurrently, so which ones are refused is not asserted, only how many and with what.
+    /// requests are handled concurrently, so which ones are refused is not asserted, only how many and with what. The task is
+    /// observed: a caller that stops waiting for it (the test of the refusal that is a close races the read against the close)
+    /// must not leave its failure to the finalizer.
     /// </summary>
-    internal static async Task<(
+    internal static Task<(List<string> Statuses, List<QuicStream> Unanswered)> ReadRefusalsAsync(
+        List<QuicStream> requests,
+        int expected,
+        CancellationToken cancellationToken
+    ) => ReadRefusalsCoreAsync(requests, expected, cancellationToken).Observed();
+
+    private static async Task<(
         List<string> Statuses,
         List<QuicStream> Unanswered
-    )> ReadRefusalsAsync(
+    )> ReadRefusalsCoreAsync(
         List<QuicStream> requests,
         int expected,
         CancellationToken cancellationToken
