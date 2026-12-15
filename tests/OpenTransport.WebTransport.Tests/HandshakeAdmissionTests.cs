@@ -8,6 +8,7 @@ using System.Security.Authentication;
 using System.Threading;
 using System.Threading.Tasks;
 using OpenTransport.Quic;
+using OpenTransport.Quic.Tests;
 using TUnit.Assertions;
 using TUnit.Assertions.Extensions;
 using TUnit.Core;
@@ -39,6 +40,7 @@ public sealed class HandshakeAdmissionTests
 
     [Test]
     [Timeout(TimeoutMs)]
+    [SkipUnlessLoopbackAliases(1)]
     public async Task ASilentFloodFromOneAddressDoesNotLockOutTheOthers(
         CancellationToken cancellationToken
     )
@@ -67,6 +69,7 @@ public sealed class HandshakeAdmissionTests
 
     [Test]
     [Timeout(TimeoutMs)]
+    [SkipUnlessLoopbackAliases(1)]
     public async Task ASustainedFloodFromOneAddressKeepsTheBacklogFree(
         CancellationToken cancellationToken
     )
@@ -126,6 +129,7 @@ public sealed class HandshakeAdmissionTests
 
     [Test]
     [Timeout(TimeoutMs)]
+    [SkipUnlessLoopbackAliases(1)]
     public async Task MaxHandshakesPerAddressZeroIsNoLimit(CancellationToken cancellationToken)
     {
         // The lever is off at 0: 40 handshakes of one address, more than the default of 16, are all kept, each in a place of
@@ -146,6 +150,7 @@ public sealed class HandshakeAdmissionTests
 
     [Test]
     [Timeout(TimeoutMs)]
+    [SkipUnlessLoopbackAliases(1)]
     public async Task ACapSizedForAReverseProxyKeepsAllConcurrentHandshakesOfOneAddress(
         CancellationToken cancellationToken
     )
@@ -175,6 +180,7 @@ public sealed class HandshakeAdmissionTests
 
     [Test]
     [Timeout(TimeoutMs)]
+    [SkipUnlessLoopbackAliases(1)]
     public async Task ACapSizedForAReverseProxyStillBoundsItsAddressAndTheOthersAreServed(
         CancellationToken cancellationToken
     )
@@ -265,6 +271,7 @@ public sealed class HandshakeAdmissionTests
 
     [Test]
     [Timeout(TimeoutMs)]
+    [SkipUnlessLoopbackAliases(31)]
     public async Task ThirtyOneHostsAtTheDefaultCapDoNotFillTheBacklogAndTheGoodClientIsServed(
         CancellationToken cancellationToken
     )
@@ -289,6 +296,7 @@ public sealed class HandshakeAdmissionTests
 
     [Test]
     [Timeout(TimeoutMs)]
+    [SkipUnlessLoopbackAliases(32)]
     public async Task ThirtyTwoHostsAtTheDefaultCapHoldAllPlacesAndTheGoodClientIsNotServed(
         CancellationToken cancellationToken
     )
@@ -412,6 +420,7 @@ public sealed class HandshakeAdmissionTests
 
     [Test]
     [Timeout(TimeoutMs)]
+    [SkipUnlessLoopbackAliases(1)]
     public async Task TheHandshakeTimeoutEndsASilentHandshakeAndGivesItsPlaceBack(
         CancellationToken cancellationToken
     )

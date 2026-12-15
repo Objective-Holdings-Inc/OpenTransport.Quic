@@ -70,6 +70,7 @@ public sealed class RetryAdmissionTests
 
     [Test]
     [Timeout(TimeoutMs)]
+    [SkipUnlessLoopbackAliases(1)]
     public async Task APeerThatOwnsItsAddressAndAnswersTheRetryIsHeldByTheCap(
         CancellationToken cancellationToken
     )
