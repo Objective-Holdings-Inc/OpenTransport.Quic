@@ -245,16 +245,16 @@ SOFTWARE.
 - Copyright: Copyright (c) Microsoft Corporation
 - Used for: the C# interop files under `Interop/` (originally `src/cs/lib`, as carried by
   dotnet/runtime), and the native msquic binaries in `OpenTransport.Quic.Native`.
-- Native base: tag `v2.6.4`, commit `4504c53564948c8075d6854a08c77e574c5cd3f9`.
+- Native base: tag `v2.6.5`, commit `a184457bfdc955bf06591583e8b95e0c84267bcb`.
 
 Binaries redistributed in `OpenTransport.Quic.Native` (pins and checks: `eng/msquic.json`,
 `Scripts/FetchNative.cs`):
 
 | Platform | Asset in the package and source | SHA-256 | Changes |
 | --- | --- | --- | --- |
-| win-x64 | `runtimes/win-x64/native/msquic.dll` from `build/native/bin/x64/msquic.dll` in Microsoft's `Microsoft.Native.Quic.MsQuic.Schannel` 2.6.4 package (nuget.org, MIT, signed by Microsoft) | `4981d35df47a8f4fa74bad37845688a959a193cbde24f8b59fe745a7523a0273` | none (byte for byte; the Authenticode signature stays valid) |
-| win-arm64 | `runtimes/win-arm64/native/msquic.dll` from `build/native/bin/arm64/msquic.dll` in the same package | `3321611db4637c74b241414c945a3d6b02e9d42a3f8df20cf6fdfd0bf8307f44` | none (byte for byte; the Authenticode signature stays valid) |
-| osx-arm64 | `runtimes/osx-arm64/native/libmsquic.dylib`, our own build of msquic `v2.6.4` with the quictls fork linked statically (see the quictls section) | `83bf6bcf259ee9972459b62fe6f1f6f60f662a6cba325f84e81c73ebcbc78b6b` | install name set to `@rpath/libmsquic.dylib`, ad-hoc signed |
+| win-x64 | `runtimes/win-x64/native/msquic.dll` from `build/native/bin/x64/msquic.dll` in Microsoft's `Microsoft.Native.Quic.MsQuic.Schannel` 2.6.5 package (nuget.org, MIT, signed by Microsoft) | `62ec00e47a20b6140eafcf5eac0baf2ad87e5e6d65e5b08e48f47b96f9dc0deb` | none (byte for byte; the Authenticode signature stays valid) |
+| win-arm64 | `runtimes/win-arm64/native/msquic.dll` from `build/native/bin/arm64/msquic.dll` in the same package | `7a843ab3bd0fe2d7582ff75c7ff3b4b1e3b8a8fcbceffafd9f8430ed5171ba6f` | none (byte for byte; the Authenticode signature stays valid) |
+| osx-arm64 | `runtimes/osx-arm64/native/libmsquic.dylib`, our own build of msquic `v2.6.5` with the quictls fork linked statically (see the quictls section) | `bae520e39c34887971f58398f722791327330e76cc899ea0026e7449666d1b46` | install name set to `@rpath/libmsquic.dylib`, ad-hoc signed |
 
 | Our path or asset | Upstream path | Upstream commit | Changes |
 | --- | --- | --- | --- |
@@ -298,7 +298,7 @@ SOFTWARE.
   2.0, January 2004")
 - Copyright: The OpenSSL Project Authors and the contributors to the quictls fork (the source files
   carry the per-file headers)
-- Pinned commit: `ff36838bb69801cad56823159a036977bcbe5c75` (the msquic `v2.6.4` submodule)
+- Pinned commit: `ff36838bb69801cad56823159a036977bcbe5c75` (the msquic `v2.6.5` submodule)
 - Used for: the TLS stack linked statically into `runtimes/osx-arm64/native/libmsquic.dylib`; it exports
   no OpenSSL symbol (the dylib exports `MsQuicOpenVersion` and `MsQuicClose` only). Only the macOS
   library contains it; the Windows libraries use Schannel.

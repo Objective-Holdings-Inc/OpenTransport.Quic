@@ -440,7 +440,7 @@ with the tests that read the default.
 
 What this section says about the internals of msquic (the limit of the stateless operations, the key of the Retry token and its
 replay, that msquic issues no NEW_TOKEN) is read from msquic's main sources by the security review, and is not checked against the
-pinned 2.6.4.
+pinned 2.6.5.
 
 The AppContext switch `OpenTransport.Quic.AlwaysRetry` is **on by default**. When the library opens msquic it sets the msquic global
 parameter `QUIC_PARAM_GLOBAL_RETRY_MEMORY_PERCENT` (the Retry memory limit, in 1/65535 of the host's memory) to 0, so that every

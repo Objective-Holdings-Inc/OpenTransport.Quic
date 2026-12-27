@@ -66,7 +66,7 @@ before you ship:
   spoofed flood of that size blocks new connections; 1000 simultaneous real clients on one listener did not all finish within the
   10 s handshake timeout in the test;
 - the statements about msquic's limits, token key and NEW_TOKEN come from msquic's main sources and are not checked against the pinned
-  2.6.4, and browsers' handling of a Retry on this surface was not captured.
+  2.6.5, and browsers' handling of a Retry on this surface was not captured.
 
 The reasons, the numbers and the tests are in [docs/design/webtransport-lift.md](docs/design/webtransport-lift.md) section 4.4.
 

@@ -39,7 +39,7 @@ stated.
 
 | RID | Source | Recommendation |
 | --- | --- | --- |
-| `win-x64`, `win-arm64` | Microsoft's signed nuget.org package `Microsoft.Native.Quic.MsQuic.Schannel` 2.6.4 (MIT), repackaged unmodified: `build/native/bin/{x64,arm64}/msquic.dll` becomes `runtimes/win-{x64,arm64}/native/msquic.dll` in `OpenTransport.Quic.Native` [verified: package listing]. (The package also carries x86; we do not ship it.) The shared framework's own copy is the loader's fallback | **Packaged**, decision 2 as changed on 2026-12-01 (§ 2a). Pins, hashes and the fetch script: § 6 |
+| `win-x64`, `win-arm64` | Microsoft's signed nuget.org package `Microsoft.Native.Quic.MsQuic.Schannel` 2.6.5 (MIT), repackaged unmodified: `build/native/bin/{x64,arm64}/msquic.dll` becomes `runtimes/win-{x64,arm64}/native/msquic.dll` in `OpenTransport.Quic.Native` [verified: package listing]. (The package also carries x86; we do not ship it.) The shared framework's own copy is the loader's fallback | **Packaged**, decision 2 as changed on 2026-12-01 (§ 2a). Pins, hashes and the fetch script: § 6 |
 | `linux-x64`, `linux-arm64` | (a) the distribution or packages.microsoft.com `libmsquic` (`libmsquic.so.2`), exactly what `System.Net.Quic` loads [verified: `MsQuicApi.cs` L115-L116]; (b) our own build bundled under `runtimes/linux-*/native` | **(a)**, open decision 3. Bundling means a second OpenSSL in the process; msquic's answer (`QUIC_OPENSSL_SYMBOL_PREFIX`) works only on Linux static builds today [verified: `CMakeLists.txt` L843-L862]. Revisit if runtime#137461 (no libmsquic for OpenSSL 4 / Ubuntu 26.10) is not fixed upstream before we need 26.10 |
 | `osx-arm64`, `osx-x64` | our own build from source, `quictls` statically linked (§ 3), shipped in our package | Required by `DESIGN-LOCK.md` D3. Per-RID dylibs, not a universal binary (msquic can `lipo` with `scripts/merge-darwin.ps1` [verified: tree], but NuGet already selects per RID). Only `osx-arm64` is built and pinned so far |
 
@@ -63,7 +63,7 @@ macOS support caveats, all of which we accept knowingly:
 
 The owner thread reversed the earlier preference for the shared-framework copy on 2026-12-01.
 Windows consumers get `msquic.dll` from our package, which repackages Microsoft's signed,
-MIT-licensed `Microsoft.Native.Quic.MsQuic.Schannel` 2.6.4 package without modifying a byte.
+MIT-licensed `Microsoft.Native.Quic.MsQuic.Schannel` 2.6.5 package without modifying a byte.
 
 Reasons:
 
@@ -84,17 +84,17 @@ Reasons:
 - **No Windows build burden.** Schannel needs no TLS library of ours.
 
 Provenance of what we pin ([verified]: `Scripts/FetchNative.cs` and `dotnet nuget verify` run
-on Linux, 2026-12-01):
+on Linux, 2026-12-27):
 
 - The nupkg SHA-256 from nuget.org equals the pin (`eng/msquic.json`), and `dotnet nuget verify
   --certificate-fingerprint <author certificate SHA-256>` accepts it: author
   `CN=Microsoft Corporation` (certificate SHA-256 `9A1B131B...B630`, valid until 2027-12-03) and the
   NuGet.org repository countersignature. With a wrong fingerprint the same command fails with
   `NU3034`, so the pin is enforced.
-- Both DLLs have file version `2.6.4.163525984`, and the git hash embedded in them
-  (`QUIC_PARAM_GLOBAL_LIBRARY_GIT_HASH`) is `4504c53564948c8075d6854a08c77e574c5cd3f9`, which is
-  what the public tag `v2.6.4` resolves to (`git ls-remote`). The package's nuspec names a
-  Microsoft-internal repository commit (`ec9f6c72...`), which is not the public one.
+- Both DLLs have file version `2.6.5.166610886`, and the git hash embedded in them
+  (`QUIC_PARAM_GLOBAL_LIBRARY_GIT_HASH`) is `a184457bfdc955bf06591583e8b95e0c84267bcb`, which is
+  what the public tag `v2.6.5` resolves to (`git ls-remote`). The package's nuspec names a
+  Microsoft-internal repository commit (`e1509993...`), which is not the public one.
 
 Costs we accept: 1.17 MB for the two Windows DLLs in the package, and the two-copies caveat
 below.
@@ -119,7 +119,7 @@ Dependent-DLL resolution by base name does not apply, since `msquic.dll` imports
   the framework's is `<shared framework directory>\msquic.dll`. Two modules, each with its own
   registration, worker threads and global state. They do not share state, so one library's settings and
   connections cannot affect the other's. The cost is a second set of msquic worker threads and UDP
-  sockets, and two versions in one process (2.6.4 and the framework's, 2.5.12 on the tested host)
+  sockets, and two versions in one process (the packaged one and the framework's, 2.5.12 on the tested host)
   [unverified: Windows].
 - The same app with `System.Net.Quic.AppLocalMsQuic` set to `true`: both libraries load
   `<app directory>\msquic.dll` by the same full path, so one module and one version. This is the supported way to unify
@@ -183,8 +183,9 @@ this library's loaded file is among the modules. On Linux it asserts the same an
 
 ## 4. macOS build recipe (to run on the Mac host)
 
-Run as a normal user in a directory that survives reboots (not `/tmp`). Each step states the
-check that must pass before the next one.
+Run as a normal user. The build writes its own directory into the library, so build in a neutral directory with no account
+name in it, and copy the finished dylib somewhere that survives reboots. Each step states the check that must pass before the
+next one.
 
 ```sh
 # 0. Tools. Xcode command line tools, CMake >= 3.16, PowerShell 7 (msquic's build script).
@@ -194,10 +195,10 @@ pwsh --version                       # >= 7
 /usr/bin/openssl version -d          # note OPENSSLDIR; must be a root-owned system path
 
 # 1. Pinned source.
-export MSQUIC_TAG=v2.6.4
-export MSQUIC_SHA=4504c53564948c8075d6854a08c77e574c5cd3f9
+export MSQUIC_TAG=v2.6.5
+export MSQUIC_SHA=a184457bfdc955bf06591583e8b95e0c84267bcb
 export QUICTLS_SHA=ff36838bb69801cad56823159a036977bcbe5c75
-export WORK="$HOME/build/msquic-$MSQUIC_TAG"
+export WORK="/private/tmp/msquic-$MSQUIC_TAG"
 git clone --branch "$MSQUIC_TAG" --depth 1 https://github.com/microsoft/msquic.git "$WORK/src"
 test "$(git -C "$WORK/src" rev-parse HEAD)" = "$MSQUIC_SHA"
 test "$(git -C "$WORK/src" ls-tree HEAD submodules/quictls | awk '{print $3}')" = "$QUICTLS_SHA"
@@ -231,6 +232,7 @@ for pair in "arm64 osx-arm64" "x64 osx-x64"; do
   lipo -info "$WORK/out/$2/libmsquic.dylib"    # one architecture, matching $1
   otool -l "$WORK/out/$2/libmsquic.dylib" | grep -A3 LC_BUILD_VERSION   # minos
   shasum -a 256 "$WORK/out/$2/libmsquic.dylib"
+  strings "$WORK/out/$2/libmsquic.dylib" | grep -c /Users/   # 0: no home directory in the file
 done
 
 # 4. Prove it: the datagram loopback test from the Q1 spike, with the asset beside the test

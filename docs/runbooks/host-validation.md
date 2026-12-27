@@ -69,10 +69,10 @@ Require, and report each:
 2. The TUnit host: totals (a run with no test count is a failure). `NativeAssetTests` must show
    `PinFileIsConsistent`, `WindowsAssetsMatchThePins`, `MachOGuardAcceptsAndRefusesWhatItShould` and
    `PackagedMsQuicIsLoaded` passed (not skipped) and only `MacOsAssetIsSelfContained` skipped, with its reason.
-   `PackagedMsQuicIsLoaded` proves that msquic 2.6.4 loaded and that the loaded module (`MsQuicApi.LoadedLibraryPath`, by full path) is the file beside the
+   `PackagedMsQuicIsLoaded` proves that msquic 2.6.5 loaded and that the loaded module (`MsQuicApi.LoadedLibraryPath`, by full path) is the file beside the
    test binaries.
 3. The AOT publish folder contains `msquic.dll` that came from the package: its SHA-256 is
-   `4981d35df47a8f4fa74bad37845688a959a193cbde24f8b59fe745a7523a0273` on x64 (the framework copy is 2.5.12 and
+   `62ec00e47a20b6140eafcf5eac0baf2ad87e5e6d65e5b08e48f47b96f9dc0deb` on x64 (the framework copy is 2.5.12 and
    540,480 bytes). `AotSmoke.exe` exits 0 with all three OK lines, with no manual copy of any file. If the file is
    missing or has another hash, report the command output; do not copy it by hand.
 4. `Get-AuthenticodeSignature` on that `msquic.dll` reports `Valid` and a Microsoft Corporation signer.
@@ -106,7 +106,7 @@ After each step in the recipe, record the check it names and its output. At the 
    the TUnit host (`dotnet build OpenTransport.Quic.slnx -c Release -m:1`, then the test executable).
    The build copies the staged library beside the test host, and the loader requests it by full path from the application
    directory first (then the assembly directory and `runtimes/osx-<arch>/native`; no OS library path). `NativeAssetTests.MacOsAssetIsSelfContained` and `PackagedMsQuicIsLoaded`
-   must pass, not skip; `PackagedMsQuicIsLoaded` proves that msquic 2.6.4 loaded.
+   must pass, not skip; `PackagedMsQuicIsLoaded` proves that msquic 2.6.5 loaded.
 2. Run `dotnet publish tests/AotSmoke -c Release -r osx-arm64 -p:TrimmerSingleWarn=false`. The publish
    folder must already contain `libmsquic.dylib` (from the package, no manual copy); run the
    executable with no `DYLD_*` variables set, and report the exit code and output.
@@ -141,14 +141,14 @@ Run, after `dotnet Scripts/FetchNative.cs` (and the dylib staging on macOS) and 
 
 1. **`PackagedMsQuicIsLoaded` passes, not skipped.** It now asserts that `MsQuicApi.LoadedLibraryPath` is the full
    path of the file beside the test binaries (`msquic.dll` on Windows, `libmsquic.dylib` on macOS), that the
-   msquic version is 2.6.4, and on Windows that the process holds that module. On the JIT (framework-dependent)
+   msquic version is 2.6.5, and on Windows that the process holds that module. On the JIT (framework-dependent)
    test host on Windows this was the failing test (loaded 2.5.12). If it fails, report the expected and actual path
    and version, and the first lines of the next item.
 2. **The functional suite's first line** (`dotnet test` or the host of `tests/OpenTransport.Quic.FunctionalTests`) must now name
-   msquic 2.6.4 loaded from the packaged file: `MsQuic supported and using 'msquic 2.6.4.163525984 (4504c53564948c8075d6854a08c77e574c5cd3f9)'`
+   msquic 2.6.5 loaded from the packaged file: `MsQuic supported and using 'msquic 2.6.5.166610886 (a184457bfdc955bf06591583e8b95e0c84267bcb)'`
    on Windows (it said 2.5.12.161031966 on 2026-11-30). Report the totals and the per-test difference from the
-   476 passed / 0 failed / 7 skipped (Windows) and 474 / 1 / 8 (macOS) baselines: the suite now runs on 2.6.4, so a new failure
-   is a finding about msquic 2.6.4 on that host, not about the loader. To see the loaded path in the trace, enable the EventSource
+   476 passed / 0 failed / 7 skipped (Windows) and 474 / 1 / 8 (macOS) baselines: the suite now runs on 2.6.5, so a new failure
+   is a finding about msquic 2.6.5 on that host, not about the loader. To see the loaded path in the trace, enable the EventSource
    `Private.InternalDiagnostics.OpenTransport.Quic` (for example with `dotnet-trace` or an `EventListener`) and read the line
    `Loaded MsQuic library ... from '<path>'`.
 3. **`NativeAssetTests.LoaderProbesTheApplicationDirectoryThenTheAssemblyDirectoryThenRuntimesNative` passes.**

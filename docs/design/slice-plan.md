@@ -51,7 +51,7 @@ Total: 15.25 agent-days, 16.75 with the TUnit port. Critical path: S0, L1, T1, N
 | Linux host-name matching differs from `System.Net.Quic` after the REWRITE | Medium | Medium | Differential name table on Linux (T1); any difference is fixed or reported, never special-cased |
 | No `libmsquic` for OpenSSL 4 distributions (runtime#137461) | Medium | High on Ubuntu 26.10+ | Decision 3 option (b): bundle a Linux build; the monitor watches the issue |
 | The .NET 12 datagram API differs from ours | High | Low | Migration plan in [datagram-api.md](datagram-api.md) § 7; the WebTransport layer touches our types in one adapter file |
-| Windows: Microsoft's packaged `msquic.dll` (pinned 2.6.4) moves only when we bump the pin | Low | Medium | The upstream monitor watches msquic releases; a bump changes `eng/msquic.json` and re-runs `Scripts/FetchNative.cs` |
+| Windows: Microsoft's packaged `msquic.dll` (pinned 2.6.5) moves only when we bump the pin | Low | Medium | The upstream monitor watches msquic releases; a bump changes `eng/msquic.json` and re-runs `Scripts/FetchNative.cs` |
 | Two msquic copies in one process (the packaged `msquic.dll` plus the framework's, when an app also uses `System.Net.Quic`) | Medium | Medium | Accepted for Windows (decision 2); described in [native-build-and-packaging.md](native-build-and-packaging.md) § 2a; test a process that uses both libraries |
 | Apple signing and notarisation of the dylib | Medium | Medium | Decision 7; document re-signing for apps; ad-hoc signature verified in N1 |
 | quictls fork stagnates | Medium | Low | Switch the macOS build to msquic's `openssl` provider (mainline 3.5+); a rebuild, not a port |
