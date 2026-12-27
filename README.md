@@ -75,13 +75,18 @@ show by itself that the fix is in, and this project has not tested it. No .NET a
 self-contained app carries its runtime, so it gets a new one only by being rebuilt. The AppContext switch
 `OpenTransport.Quic.AppLocalMsQuic` set to `true` turns this fallback off.
 
+A single-file app that extracts its native libraries reuses files already in the extraction directory without checking
+their contents (.NET host behaviour). A privileged service needs an extraction directory that others cannot write to
+(`DOTNET_BUNDLE_EXTRACT_BASE_DIR`).
+
 ### Using `System.Net.Quic` in the same Windows process
 
 This library loads `opentransport-msquic.dll`; `System.Net.Quic` (Kestrel HTTP/3, `HttpClient` HTTP/3) loads
 `msquic.dll`. The process therefore holds two msquic modules, each with its own version and settings, and
 `System.Net.Quic` uses the shared framework's copy (or the runtime pack's in a self-contained app). This package puts no
 `msquic.dll` in the application directory, so with `System.Net.Quic.AppLocalMsQuic` set, and in a Native AOT app, where
-that directory is the only place `System.Net.Quic` looks, it reports that QUIC is not supported unless the app supplies
+that directory is the only place `System.Net.Quic` looks (a single-file app looks beside the executable too and gets no
+file there), it reports that QUIC is not supported unless the app supplies
 the file.
 
 To run `System.Net.Quic` on the msquic of this package (2.6.5) too, copy it in the application project under the name

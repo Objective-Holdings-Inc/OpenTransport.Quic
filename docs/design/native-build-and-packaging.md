@@ -200,10 +200,10 @@ export MSQUIC_TAG=v2.6.5
 export MSQUIC_SHA=a184457bfdc955bf06591583e8b95e0c84267bcb
 export QUICTLS_SHA=ff36838bb69801cad56823159a036977bcbe5c75
 export WORK="/private/tmp/msquic-$MSQUIC_TAG"
-mkdir -m 700 "$WORK"   # fails when it exists: a directory another user created first stops the build
+mkdir -m 700 "$WORK" || exit 1   # fails when it exists: a directory another user created first stops the build
 git clone --branch "$MSQUIC_TAG" --depth 1 https://github.com/microsoft/msquic.git "$WORK/src"
-test "$(git -C "$WORK/src" rev-parse HEAD)" = "$MSQUIC_SHA"
-test "$(git -C "$WORK/src" ls-tree HEAD submodules/quictls | awk '{print $3}')" = "$QUICTLS_SHA"
+test "$(git -C "$WORK/src" rev-parse HEAD)" = "$MSQUIC_SHA" || exit 1
+test "$(git -C "$WORK/src" ls-tree HEAD submodules/quictls | awk '{print $3}')" = "$QUICTLS_SHA" || exit 1
 git -C "$WORK/src" submodule update --init --depth 1 submodules/quictls
 
 # 2. Build each architecture with msquic's own script (same path as msquic CI).
@@ -234,7 +234,7 @@ for pair in "arm64 osx-arm64" "x64 osx-x64"; do
   lipo -info "$WORK/out/$2/libmsquic.dylib"    # one architecture, matching $1
   otool -l "$WORK/out/$2/libmsquic.dylib" | grep -A3 LC_BUILD_VERSION   # minos
   shasum -a 256 "$WORK/out/$2/libmsquic.dylib"
-  ! strings "$WORK/out/$2/libmsquic.dylib" | grep -q /Users/  # succeeds: no home directory in the file
+  if strings "$WORK/out/$2/libmsquic.dylib" | grep -q /Users/; then exit 1; fi   # no home directory in the file
 done
 
 # 4. Prove it: the datagram loopback test from the Q1 spike, with the asset beside the test
@@ -273,8 +273,9 @@ Notes:
      where NuGet puts the asset and `deps.json` lists it);
   4. each directory of the host's `NATIVE_DLL_SEARCH_DIRECTORIES` runtime property, in order (a single-file app
      with `IncludeNativeLibrariesForSelfExtract` has the file only in its extraction directory, which the host
-     lists there). The shared framework directory is in that list too, which is harmless for a file name that only
-     our package uses.
+     lists there). The shared framework directory is in that list too, which on Windows is harmless because only
+     our package uses the file name `opentransport-msquic.dll`; on macOS the name is the generic `libmsquic.dylib`, and the
+     .NET shared framework ships no file of that name.
   `<rid>` is `win-` or `osx-` plus the process architecture (`x64`, `arm64`, `x86`, `arm`), from
   `OperatingSystem` and `RuntimeInformation.ProcessArchitecture`. `RuntimeInformation.RuntimeIdentifier` is AOT-safe
   too (it printed `linux-x64` under JIT and under `PublishAot` on Linux [verified: Linux, 2026-12-01]), but it is the identifier the
@@ -345,6 +346,8 @@ Notes:
   and SHA-256 of the dylib built on the Mac and stages it. Any mismatch exits non-zero and deletes
   the file that did not match. With `--verify-staged <directory>` it checks every staged file against the pin and
   stages nothing; the `OpenTransport.Quic.Native` pack runs it.
+  It checks the staged files, not an existing `.nupkg`: packing the same version again into a folder that already holds one
+  keeps that package, so a release packs into an empty folder.
 - The macOS job checks the SHAs before building (recipe step 1), records `otool`/`nm` output,
   produces an SPDX SBOM and a build-provenance attestation, and fails if a hash differs from the
   pin file on a release build.
