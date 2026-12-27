@@ -1,8 +1,10 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net.Security;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
@@ -154,24 +156,66 @@ public sealed partial class QuicListener : IAsyncDisposable
         // Start the listener, from now on MsQuic events will come.
         using MsQuicBuffers alpnBuffers = new MsQuicBuffers();
         alpnBuffers.Initialize(options.ApplicationProtocols, applicationProtocol => applicationProtocol.Protocol);
-        QuicAddr address = options.ListenEndPoint.ToQuicAddr();
-        if (options.ListenEndPoint.Address.Equals(IPAddress.IPv6Any))
+        // LIFT+: on macOS a port-0 listener takes its port from an IPv4 socket, see StartOnPortOfIPv4Socket
+        ThrowHelper.ThrowIfMsQuicError(
+            OperatingSystem.IsMacOS() && options.ListenEndPoint.Port == 0
+                ? StartOnPortOfIPv4Socket(options.ListenEndPoint.Address, alpnBuffers)
+                : Start(options.ListenEndPoint, alpnBuffers),
+            "ListenerStart failed");
+
+        // Get the actual listening endpoint.
+        QuicAddr address = GetMsQuicParameter<QuicAddr>(_handle, QUIC_PARAM_LISTENER_LOCAL_ADDRESS);
+        LocalEndPoint = MsQuicHelpers.QuicAddrToIPEndPoint(&address, options.ListenEndPoint.AddressFamily);
+    }
+
+    private unsafe int Start(IPEndPoint endPoint, MsQuicBuffers alpnBuffers)
+    {
+        QuicAddr address = endPoint.ToQuicAddr();
+        if (endPoint.Address.Equals(IPAddress.IPv6Any))
         {
             // For IPv6Any, MsQuic would listen only for IPv6 connections. This would make it impossible
             // to connect the listener by using the IPv4 address (which could have been e.g. resolved by DNS).
             // Using the Unspecified family makes MsQuic handle connections from all IP addresses.
             address.Family = QUIC_ADDRESS_FAMILY_UNSPEC;
         }
-        ThrowHelper.ThrowIfMsQuicError(MsQuicApi.Api.ListenerStart(
+
+        return MsQuicApi.Api.ListenerStart(
             _handle,
             alpnBuffers.Buffers,
             (uint)alpnBuffers.Count,
-            &address),
-            "ListenerStart failed");
+            &address);
+    }
 
-        // Get the actual listening endpoint.
-        address = GetMsQuicParameter<QuicAddr>(_handle, QUIC_PARAM_LISTENER_LOCAL_ADDRESS);
-        LocalEndPoint = MsQuicHelpers.QuicAddrToIPEndPoint(&address, options.ListenEndPoint.AddressFamily);
+    // LIFT+: msquic listens on a dual-mode wildcard socket, and macOS hands a port-0 bind of such a socket ports that IPv4
+    // sockets (of any process) already hold; what is then sent to 127.0.0.1 and that port goes to the IPv4 socket, and the
+    // listener receives nothing. A port-0 bind of an IPv4 socket is never given a port that an IPv4 or dual-mode socket
+    // holds, so the port is taken from one, which stays open until msquic has bound it. An IPv6-only socket can hold that
+    // port: msquic then reports it in use, and the next one is tried. A rejected socket stays open as well, so every pass
+    // tries a new port and the loop ends. See docs/listeners-and-ports.md.
+    private int StartOnPortOfIPv4Socket(IPAddress address, MsQuicBuffers alpnBuffers)
+    {
+        List<Socket> reservations = [];
+        try
+        {
+            int status;
+            do
+            {
+                var reservation = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+                reservations.Add(reservation);
+                reservation.Bind(new IPEndPoint(IPAddress.Any, 0));
+                status = Start(new IPEndPoint(address, ((IPEndPoint)reservation.LocalEndPoint!).Port), alpnBuffers);
+            }
+            while (status == QUIC_STATUS_ADDRESS_IN_USE);
+
+            return status;
+        }
+        finally
+        {
+            foreach (Socket reservation in reservations)
+            {
+                reservation.Dispose();
+            }
+        }
     }
 
     /// <summary>
