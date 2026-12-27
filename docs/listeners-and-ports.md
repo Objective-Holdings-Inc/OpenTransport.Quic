@@ -47,21 +47,31 @@ has no DNS, so the `ConnectAsync_InvalidName_ThrowsSocketException` cases of the
 
 ## macOS: a port an IPv4 socket holds
 
-msquic listens on a dual-mode (`[::]`, IPv4 and IPv6) wildcard socket, whatever address the listener names, and macOS hands a
-port-0 bind of such a socket ports that IPv4 sockets, of this or any other process, already hold. What is then sent to
-`127.0.0.1` and that port goes to the IPv4 socket: the listener receives nothing and the client's handshake times out. Measured on
-macOS 27.3 (arm64) with plain UDP sockets: with 2,000 IPv4 sockets held, 964 of 8,000 dual-mode port-0 binds got one of their
-ports. Seen on 2026-12-27 as handshake timeouts of the ported suite, with another application holding the listener's port over
-IPv4.
+msquic listens on a dual-mode (`[::]`, IPv4 and IPv6) wildcard socket, whatever address the listener names, and macOS lets such a
+socket bind a port that IPv4 sockets, of this or any other process, already hold. What is then sent to `127.0.0.1` and that port
+goes to the IPv4 socket: the listener receives nothing and the client's handshake times out. Measured on macOS 27.3 (arm64) with
+plain UDP sockets: a dual-mode bind succeeds on a port that a socket bound to `0.0.0.0` holds, and with 2,000 IPv4 sockets held,
+964 of 8,000 dual-mode port-0 binds got one of their ports. Seen on 2026-12-27 as handshake timeouts of the ported suite, with
+another application holding the listener's port over IPv4.
 
 ### What the library does
 
-A listener on port 0 takes its port from an IPv4 socket, which macOS never hands a port that an IPv4 or dual-mode socket holds,
-and keeps that socket open until msquic has bound the port. If an IPv6-only socket holds it, the next port is tried. Pinned by
-`tests/OpenTransport.Quic.Tests/ListenerPortTests.cs`.
+The library binds the port for IPv4 first and keeps that socket open until msquic has bound it.
+
+- **Port 0:** the port is taken from an IPv4 socket, which macOS never hands a port that an IPv4 or dual-mode socket holds. A
+  socket that holds the port for IPv6 only (IPv6-only, or bound or connected to an IPv6 address) can still be on it: msquic then
+  reports it in use and the next port is tried, up to 32 ports, after which the listener reports address-in-use.
+- **Explicit port:** when the IPv4 bind fails and an IPv6 bind of the same port succeeds, an IPv4 socket that is not msquic's holds
+  it, and the listener reports address-in-use (`SocketError.AddressAlreadyInUse`). When both fail, msquic decides: its own socket,
+  which listeners with different ALPNs share and which lives as long as a connection accepted on it, holds both.
+- A listener on an IPv6 address other than `[::]` receives no IPv4, and an explicit port of it is not checked.
+
+One listener start runs at a time in the process. This also keeps two listeners that start together on one port from failing each
+other, which msquic does on macOS by itself.
+
+`tests/OpenTransport.Quic.Tests/ListenerPortTests.cs` guards this only when run on macOS by hand: CI has no macOS job, and other
+systems do not behave this way.
 
 ### What an application does
 
-A listener on an **explicit** port starts even when an IPv4 socket bound to `0.0.0.0` already holds that port, and then receives
-no IPv4 datagrams. The library does not detect this: several listeners of one process may share a port (different ALPNs), and a
-bind cannot tell their socket from another one. Give a server a port that nothing else on the host uses.
+A listener on a port that another socket holds reports address-in-use. Give a server a port that nothing else on the host uses.

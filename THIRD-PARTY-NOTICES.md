@@ -51,7 +51,7 @@ listed commit, except that line endings are LF (`.gitattributes`); the upstream 
 | `src/OpenTransport.Quic/Quic/QuicDefaults.cs` | `src/libraries/System.Net.Quic/src/System/Net/Quic/QuicDefaults.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Namespace `OpenTransport.Quic` |
 | `src/OpenTransport.Quic/Quic/QuicError.cs` | `src/libraries/System.Net.Quic/src/System/Net/Quic/QuicError.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Namespace `OpenTransport.Quic` |
 | `src/OpenTransport.Quic/Quic/QuicException.cs` | `src/libraries/System.Net.Quic/src/System/Net/Quic/QuicException.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Namespace `OpenTransport.Quic`; narrow `SuppressMessage` attributes with justification |
-| `src/OpenTransport.Quic/Quic/QuicListener.cs` | `src/libraries/System.Net.Quic/src/System/Net/Quic/QuicListener.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Namespace `OpenTransport.Quic`; narrow `SuppressMessage` attributes with justification; on macOS a port-0 listener takes its port from an IPv4 socket (`docs/listeners-and-ports.md`) |
+| `src/OpenTransport.Quic/Quic/QuicListener.cs` | `src/libraries/System.Net.Quic/src/System/Net/Quic/QuicListener.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Namespace `OpenTransport.Quic`; narrow `SuppressMessage` attributes with justification; on macOS a listener binds its port for IPv4 before msquic binds it (`docs/listeners-and-ports.md`) |
 | `src/OpenTransport.Quic/Quic/QuicListenerOptions.cs` | `src/libraries/System.Net.Quic/src/System/Net/Quic/QuicListenerOptions.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Namespace `OpenTransport.Quic`; narrow `SuppressMessage` attributes with justification |
 | `src/OpenTransport.Quic/Quic/QuicStream.cs` | `src/libraries/System.Net.Quic/src/System/Net/Quic/QuicStream.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Namespace `OpenTransport.Quic`; narrow `SuppressMessage` attributes with justification |
 | `src/OpenTransport.Quic/Quic/QuicStream.Stream.cs` | `src/libraries/System.Net.Quic/src/System/Net/Quic/QuicStream.Stream.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Namespace `OpenTransport.Quic`; narrow `SuppressMessage` attributes with justification |
@@ -90,7 +90,7 @@ listed commit, except that line endings are LF (`.gitattributes`); the upstream 
 
 ### Test sources (`tests/ThirdParty`)
 
-The ported `System.Net.Quic` functional suite and the test helpers it compiles, from the same base commit. Each file sits under `tests/ThirdParty` at its upstream path with `src/libraries/` removed. A file that is not marked as changed is the upstream file as it was at the listed commit (line endings LF). `tests/TestSupport` re-creates a few shapes of `Microsoft.DotNet.XUnitExtensions` and `TestUtilities` on xunit v3; those files are our own code and are not listed.
+The ported `System.Net.Quic` functional suite and the test helpers it compiles, from the same base commit except where a row names another commit. Each file sits under `tests/ThirdParty` at its upstream path with `src/libraries/` removed. A file that is not marked as changed is the upstream file as it was at the listed commit (line endings LF). `tests/TestSupport` re-creates a few shapes of `Microsoft.DotNet.XUnitExtensions` and `TestUtilities` on xunit v3; those files are our own code and are not listed.
 
 | Our path | Upstream path | Upstream commit | Changes |
 | --- | --- | --- | --- |
