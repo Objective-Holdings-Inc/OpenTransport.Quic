@@ -464,7 +464,7 @@ parameter once and never again.
   and is held like any other, by `MaxHandshakesPerAddress` and `HandshakeTimeout`.
 - **The limit of the stateless operations.** A Retry costs one stateless operation, and msquic caps them for each binding
   (`QUIC_MAX_BINDING_STATELESS_OPERATIONS`, 100, each expiring after `QUIC_STATELESS_OPERATION_EXPIRATION_MS`, 100 ms): about 1000
-  Retry packets a second for each binding, from msquic's main sources (not checked against the pinned 2.6.4). A flood of Initial
+  Retry packets a second for each binding, from msquic's main sources (not checked against the pinned 2.6.5). A flood of Initial
   packets from spoofed addresses of about 1000 a second (1200 bytes each, about 10 Mbit/s) uses all of them, and the new connections
   of real clients are then dropped until it stops. The switch replaces a full backlog by that cost; it is not a rate limit, and a
   spoofed flood at that rate is a denial of service of new connections that the cap does not touch. Both limits are msquic settings
@@ -495,9 +495,9 @@ parameter once and never again.
   and another without, and a listener cannot switch it on or off. It applies to every other user of the same msquic module too: on
   Linux `System.Net.Quic` (for example a Kestrel HTTP/3 listener) loads the same `libmsquic.so.2`, so a process that also serves
   HTTP/3 through Kestrel sends a Retry for every connection of that listener as well, without having asked for it; on Windows the
-  module is shared when the application sets `System.Net.Quic.AppLocalMsQuic` to `true` or is self-contained
-  ([native-build-and-packaging.md](native-build-and-packaging.md) section 2a, unverified on Windows; a framework-dependent application
-  without that switch has two modules, and the framework's keeps its own limit). Another user of the module can also set the
+  two libraries load different files, so the module is shared only when this library found no packaged file and fell back to the
+  framework's copy ([native-build-and-packaging.md](native-build-and-packaging.md) section 2a, unverified on Windows; otherwise
+  the framework's module keeps its own limit). Another user of the module can also set the
   parameter again (the listener of the WebTransport layer notices this when it starts with the cap, and does not start). Outgoing connections of the
   process are not affected (Retry is sent by a server); they answer the Retry of a server as usual.
 - **Several instances and load balancers.** The token of a Retry is protected with a key that each process picks at random, so a

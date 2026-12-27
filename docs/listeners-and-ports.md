@@ -22,6 +22,11 @@ What was measured on one local Linux host with libmsquic 2.6.5 (a throwaway prob
 
 Windows and macOS were not measured. Issue #31 has the details.
 
+When the other process listens for the same ALPN and accepts the client's handshake, as a second run of the same test suite does,
+nothing fails: the client is connected, and the accept of the listener it meant waits for ever. Seen on 2026-12-27 in
+`QuicStreamTests.ReadWrite_Random_Success` of the ported suite, while another process on the host ran the same suites: a heap dump
+held a connected client whose remote port was its listener's port, a pending `AcceptConnectionAsync`, and no server connection.
+
 ## What an application does
 
 - Do not rely on port 0 to be exclusive across processes. A port number from port 0 is unique inside one process only.
@@ -32,3 +37,8 @@ Windows and macOS were not measured. Issue #31 has the details.
 The test projects open many listeners on port 0 and run as separate processes, so they run one process at a time:
 `dotnet test --max-parallel-test-modules 1` (CI does). A run without it can fail at random on Linux (issue #31; issues #32 and #33
 are related). The library does not change anything for this.
+
+The option orders the processes of one `dotnet test` only; a test process of another checkout or user session on the same host
+shares ports with them. A private network namespace (`unshare -rn`, then `ip link set lo up` inside it) has its own ports. It also
+has no DNS, so the `ConnectAsync_InvalidName_ThrowsSocketException` cases of the ported suites get `TryAgain` instead of
+`HostNotFound` there, and the tests that restore from nuget.org cannot run in it.

@@ -19,11 +19,11 @@ stated.
     external install (`QUIC_USE_EXTERNAL_OPENSSL`, `QUIC_OPENSSL_ROOT_DIR`, `find_package(OpenSSL
     3.5.0 REQUIRED)`).
   - `QUIC_USE_SYSTEM_LIBCRYPTO`: quictls libssl with the system libcrypto (how the Linux packages
-    are built; the installed `libmsquic.so.2.6.4` here links only `libcrypto.so.3` [verified:
-    `ldd`]).
+    are built; the `libmsquic.so.2.6.4` installed on the Linux host on 2026-12-01 linked only `libcrypto.so.3`
+    [verified: `ldd`]).
 - Other options we set: `QUIC_BUILD_SHARED=ON` (default), `QUIC_ENABLE_LOGGING=OFF` (default;
     logging needs the CLOG toolchain), `QUIC_BUILD_TEST/TOOLS/PERF=OFF`, `QUIC_STATIC_LINK_CRT=ON`
-    (default). The shared library gets `SOVERSION 2` and `VERSION 2.6.4` [verified:
+    (default). The shared library gets `SOVERSION 2` and `VERSION` equal to the msquic version [verified:
     `src/bin/CMakeLists.txt` L19] and exports only the symbols in `src/bin/darwin/exports.txt` or
     `linux/exports.txt` [verified: L256-L264], so a statically linked quictls is not visible to
     the rest of the process.
@@ -39,7 +39,7 @@ stated.
 
 | RID | Source | Recommendation |
 | --- | --- | --- |
-| `win-x64`, `win-arm64` | Microsoft's signed nuget.org package `Microsoft.Native.Quic.MsQuic.Schannel` 2.6.5 (MIT), repackaged unmodified: `build/native/bin/{x64,arm64}/msquic.dll` becomes `runtimes/win-{x64,arm64}/native/msquic.dll` in `OpenTransport.Quic.Native` [verified: package listing]. (The package also carries x86; we do not ship it.) The shared framework's own copy is the loader's fallback | **Packaged**, decision 2 as changed on 2026-12-01 (§ 2a). Pins, hashes and the fetch script: § 6 |
+| `win-x64`, `win-arm64` | Microsoft's signed nuget.org package `Microsoft.Native.Quic.MsQuic.Schannel` 2.6.5 (MIT), repackaged unmodified: `build/native/bin/{x64,arm64}/msquic.dll` becomes `runtimes/win-{x64,arm64}/native/opentransport-msquic.dll` in `OpenTransport.Quic.Native` (§ 3 says why the name differs) [verified: package listing]. (The package also carries x86; we do not ship it.) The shared framework's own copy is the loader's fallback | **Packaged**, decision 2 as changed on 2026-12-01 (§ 2a). Pins, hashes and the fetch script: § 6 |
 | `linux-x64`, `linux-arm64` | (a) the distribution or packages.microsoft.com `libmsquic` (`libmsquic.so.2`), exactly what `System.Net.Quic` loads [verified: `MsQuicApi.cs` L115-L116]; (b) our own build bundled under `runtimes/linux-*/native` | **(a)**, open decision 3. Bundling means a second OpenSSL in the process; msquic's answer (`QUIC_OPENSSL_SYMBOL_PREFIX`) works only on Linux static builds today [verified: `CMakeLists.txt` L843-L862]. Revisit if runtime#137461 (no libmsquic for OpenSSL 4 / Ubuntu 26.10) is not fixed upstream before we need 26.10 |
 | `osx-arm64`, `osx-x64` | our own build from source, `quictls` statically linked (§ 3), shipped in our package | Required by `DESIGN-LOCK.md` D3. Per-RID dylibs, not a universal binary (msquic can `lipo` with `scripts/merge-darwin.ps1` [verified: tree], but NuGet already selects per RID). Only `osx-arm64` is built and pinned so far |
 
@@ -62,8 +62,9 @@ macOS support caveats, all of which we accept knowingly:
 ## 2a. Windows ships Microsoft's msquic (decision 2, changed 2026-12-01)
 
 The owner thread reversed the earlier preference for the shared-framework copy on 2026-12-01.
-Windows consumers get `msquic.dll` from our package, which repackages Microsoft's signed,
-MIT-licensed `Microsoft.Native.Quic.MsQuic.Schannel` 2.6.5 package without modifying a byte.
+Windows consumers get msquic from our package, which repackages the `msquic.dll` of Microsoft's signed,
+MIT-licensed `Microsoft.Native.Quic.MsQuic.Schannel` 2.6.5 package without modifying a byte, under the file
+name `opentransport-msquic.dll` (§ 3).
 
 Reasons:
 
@@ -72,10 +73,10 @@ Reasons:
   for `win-x64` and it failed as published (`msquic could not be loaded`, exit 2) because the
   publish folder had no `msquic.dll`; with the file beside the executable it exited 0 with all
   three OK lines.
-- **One msquic version everywhere.** The framework copy on the tested host is 2.5.12 (file
-  version `2.5.12.161031966`); Linux here and the macOS build are 2.6.4. The 31 tests passed on
-  the framework copy, so 2.5.12 works; the packaged copy removes the difference (and
-  `MsQuicApi.MsQuicLibraryVersion` reports what loaded).
+- **One msquic version everywhere.** In the run of 2026-11-30 the framework copy on the Windows host was
+  2.5.12 (file version `2.5.12.161031966`) and the 31 tests passed on it, when the Linux host had 2.6.4. The
+  packaged copy removes the difference (and `MsQuicApi.MsQuicLibraryVersion` reports what loaded). The macOS
+  and Windows pins are 2.6.5; Linux loads what the host has installed.
 - **Microsoft-signed.** The nupkg carries Microsoft's NuGet author signature (verified, below),
   and the DLLs are Microsoft's, byte for byte against the pin. `win-x64` has an embedded
   Authenticode certificate table (security directory, 10,040 bytes); whether the signature
@@ -99,44 +100,41 @@ on Linux, 2026-12-27):
 Costs we accept: 1.17 MB for the two Windows DLLs in the package, and the two-copies caveat
 below.
 
-### Two msquic.dll in one process
+### Two msquic modules in one process
 
-An app that uses OpenTransport.Quic and `System.Net.Quic` (Kestrel, `HttpClient` HTTP/3) can have
-two msquic modules loaded, because each library asks for its file by its own full path. Both
-use an absolute path on Windows: the framework library loads
+An app that uses OpenTransport.Quic and `System.Net.Quic` (Kestrel, `HttpClient` HTTP/3) on Windows has two
+msquic modules loaded, because the two libraries load different files. The framework library loads
 `<directory of System.Net.Quic.dll>\msquic.dll`, or `AppContext.BaseDirectory\msquic.dll` when the app sets
-`System.Net.Quic.AppLocalMsQuic` [verified: dotnet/runtime v11.0.0 `MsQuicApi.cs` L94-L110]; this
-library loads the packaged file by the probe order of § 5.
+`System.Net.Quic.AppLocalMsQuic` or the assembly has no location (single-file) [verified: dotnet/runtime v11.0.0
+`MsQuicApi.cs`]; this library loads `opentransport-msquic.dll` by the probe order of § 5. Each module has its own
+registration, worker threads and global state, so one library's settings (the Retry memory limit among them) do not
+reach the other's, and the two can be different versions [unverified: Windows; this is what `MsQuicModulesTests`
+reports].
 
-What Windows does when one process loads two files with the same base name is the open question
-[unverified: Windows; this is what `MsQuicModulesTests` reports]. My understanding, from the
-`LoadLibrary` documentation and the loader's behaviour, none of it run here: a load by **name** (no path)
-returns a module of that base name that is already loaded, which is why a name search is not safe here; a load by
-**absolute path** of a different file is a second module, because the loader compares full paths for such a request.
-Dependent-DLL resolution by base name does not apply, since `msquic.dll` imports no other `msquic.dll`.
+- A framework-dependent app: ours is the packaged file, the framework's is `<shared framework directory>\msquic.dll`.
+- A self-contained app: ours is the packaged file, the framework's is the runtime pack's `msquic.dll` in the
+  application directory.
+- Measured on Windows with runtime 11.0.1 while the packaged file was still named `msquic.dll` (2026-12-27, commit
+  `2c052fb`): as built, two modules (2.6.5 packaged, `2.5.12.163782066` framework); with
+  `System.Net.Quic.AppLocalMsQuic` set, one module (2.6.5).
+- `System.Net.Quic.AppLocalMsQuic` no longer unifies the two. While the packaged file was named `msquic.dll`, a
+  framework-dependent app that set the switch had both libraries load `<app directory>\msquic.dll`; our package
+  puts no file of that name there, so such an app's `System.Net.Quic` now finds none and reports that QUIC is not
+  supported [unverified: Windows]. A self-contained app has the runtime pack's file there. The same holds without
+  the switch wherever `System.Net.Quic` took the packaged `msquic.dll` from the application directory: a Native AOT
+  or single-file app, and a self-contained app built on Windows, where the SDK preferred the higher version
+  [unverified: Windows]. The README shows the copy that gives `System.Net.Quic` the packaged version again, as a
+  second module.
+- The one case with a single module: this library found no packaged file and fell back to the framework's copy,
+  by the same full path as `System.Net.Quic`.
+- Linux and macOS: Linux loads `libmsquic.so.2` through the same soname as `System.Net.Quic`, so there is one
+  module; macOS has no `System.Net.Quic` msquic to collide with.
 
-- A framework-dependent app: ours is `<app directory>\msquic.dll` (or `runtimes\win-<arch>\native` below it),
-  the framework's is `<shared framework directory>\msquic.dll`. Two modules, each with its own
-  registration, worker threads and global state. They do not share state, so one library's settings and
-  connections cannot affect the other's. The cost is a second set of msquic worker threads and UDP
-  sockets, and two versions in one process (the packaged one and the framework's, 2.5.12 on the tested host)
-  [unverified: Windows].
-- The same app with `System.Net.Quic.AppLocalMsQuic` set to `true`: both libraries load
-  `<app directory>\msquic.dll` by the same full path, so one module and one version. This is the supported way to unify
-  them (an upstream switch, no reflection into the framework) and applies to an app whose directory holds
-  the packaged file [unverified: Windows].
-- A self-contained app: the runtime pack puts its own `msquic.dll` at the same relative path as
-  ours (§ 3). Whichever file the publish keeps is the one both libraries load, so there is one
-  module, and its version is that file's [unverified: Windows].
-- Linux and macOS: Linux loads `libmsquic.so.2` through the same soname as `System.Net.Quic`, so
-  there is one module; macOS has no `System.Net.Quic` msquic to collide with.
-
-We do not try to unify the two ourselves: D2 forbids reaching into `System.Net.Quic`. The check for the
-Windows lead is `MsQuicModulesTests.FrameworkAndPackagedQuicWorkInOneProcess`: it starts a listener and a
-connection with each library in one process and prints `MSQUIC-MODULES:` lines with every `msquic.dll`
-module's path and file version (run it with and without `System.Net.Quic.AppLocalMsQuic` set, as a
-`configProperties` entry in the `runtimeconfig.json` beside the test host). It asserts only that both libraries work and that
-this library's loaded file is among the modules. On Linux it asserts the same and reports the system library.
+We do not try to unify the two ourselves: D2 forbids reaching into `System.Net.Quic`. The check for the Windows
+lead is `MsQuicModulesTests.FrameworkAndPackagedQuicWorkInOneProcess`: it starts a listener and a connection with
+each library in one process and prints `MSQUIC-MODULES:` lines with the path and file version of every
+`msquic.dll` and `opentransport-msquic.dll` module. It asserts only that both libraries work and that this
+library's loaded file is among the modules. On Linux it asserts the same and reports the system library.
 
 ## 3. Packages and RID assets
 
@@ -146,14 +144,17 @@ this library's loaded file is among the modules. On Linux it asserts the same an
   dependency, so the reference keeps its default). The native assets flow because `Native` is not
   excluded.
 - `OpenTransport.Quic.Native` has no managed code (`IncludeBuildOutput=false`, no dependency
-  group) and carries `runtimes/win-x64/native/msquic.dll`, `runtimes/win-arm64/native/msquic.dll`,
+  group) and carries `runtimes/win-x64/native/opentransport-msquic.dll`,
+  `runtimes/win-arm64/native/opentransport-msquic.dll`,
   `runtimes/osx-arm64/native/libmsquic.dylib`, plus `LICENSE` and `THIRD-PARTY-NOTICES.md` (msquic
   MIT, quictls/OpenSSL Apache-2.0). `osx-x64` is not built yet, so it is not packed. Linux ships
   nothing (decision 3). The one warning a package without code cannot avoid, CS2008 (no source
   files), is suppressed in that project with a comment.
 - The libraries are not built or committed (`*.dll` and `*.dylib` are git-ignored).
   `dotnet Scripts/FetchNative.cs` stages them under `artifacts/native/<rid>/` after checking them
-  against `eng/msquic.json` (§ 6); the project packs what is staged. A pack with a Windows file
+  against `eng/msquic.json` (§ 6); the project packs what is staged, after `FetchNative.cs --verify-staged` has
+  checked every staged file against the pin again, so a file left by an earlier pin fails the pack. A pack with a
+  Windows file
   missing fails with an error that names the command. The macOS file is packed when staged and
   required only with `-p:RequireMacOsAsset=true` (a release build); otherwise the pack prints a
   message that the package has no macOS library.
@@ -166,17 +167,17 @@ this library's loaded file is among the modules. On Linux it asserts the same an
   copies the staged file for the host's RID (or `-p:NativeBuildRid=<rid>` for a cross-RID
   publish) into the consumer's output and publish folder, where a RID-specific restore of the
   package would put it.
-- **SDK conflict resolution.** A published or self-contained app also has the framework's
-  `msquic.dll` (the runtime pack, and the platform manifest of the shared framework). The SDK
-  resolves two files with the same name by file version. On a Linux SDK cross-publishing a
-  self-contained `win-x64` app from the package, the build log reads `Choosing 'Platform:msquic.dll'
-  because file version '1.8.0.0' is greater than '0.0.0.0'`: the Linux SDK reads our PE file version
-  as 0.0.0.0, so the framework's copy (2.5.12) is published and ours is dropped
-  [verified: Linux SDK 11.0.100, scratch consumer of the packed packages]. A Windows SDK reads the
-  real version (2.6.4 against the manifest's 1.8.0.0), so ours should win [unverified: Windows]; the
-  Windows run in [host-validation.md](../runbooks/host-validation.md) § 2 checks the publish
-  folder's `msquic.dll` hash. If it fails there, the fix is to ship the file under a name of our
-  own (the loader then loads that name), not to touch the SDK's resolution.
+- **SDK conflict resolution, and why the Windows file has its own name.** A self-contained app also has the
+  framework's `msquic.dll` (the runtime pack), and a framework-dependent one has it in the platform manifest of the
+  shared framework. The SDK resolves two files with the same name by file version, and the Linux SDK reads the PE
+  file version of Microsoft's file as 0.0.0.0. Under the name `msquic.dll`, a Windows app published from Linux lost
+  the packaged file: the self-contained publish held the runtime pack's file, and the framework-dependent and
+  portable publishes held none, so the loader took the shared framework's copy
+  [verified: Linux SDK 11.0.101, `PackagedPublishTests` before the rename]. The file is therefore shipped as
+  `opentransport-msquic.dll`, which the SDK has nothing to resolve against, and the loader asks for that name. The
+  SDK's resolution is not touched. `PackagedPublishTests` publishes a consumer of the packed package for
+  `win-x64` and `win-arm64`, self-contained, framework-dependent and portable, and compares each published file
+  with the pin.
 - The dylib's install name is set to `@rpath/libmsquic.dylib` (it is loaded by path with
   `dlopen`, so this only matters for anything that links it at build time, such as the static
   AOT option in § 5).
@@ -199,6 +200,7 @@ export MSQUIC_TAG=v2.6.5
 export MSQUIC_SHA=a184457bfdc955bf06591583e8b95e0c84267bcb
 export QUICTLS_SHA=ff36838bb69801cad56823159a036977bcbe5c75
 export WORK="/private/tmp/msquic-$MSQUIC_TAG"
+mkdir -m 700 "$WORK"   # fails when it exists: a directory another user created first stops the build
 git clone --branch "$MSQUIC_TAG" --depth 1 https://github.com/microsoft/msquic.git "$WORK/src"
 test "$(git -C "$WORK/src" rev-parse HEAD)" = "$MSQUIC_SHA"
 test "$(git -C "$WORK/src" ls-tree HEAD submodules/quictls | awk '{print $3}')" = "$QUICTLS_SHA"
@@ -232,7 +234,7 @@ for pair in "arm64 osx-arm64" "x64 osx-x64"; do
   lipo -info "$WORK/out/$2/libmsquic.dylib"    # one architecture, matching $1
   otool -l "$WORK/out/$2/libmsquic.dylib" | grep -A3 LC_BUILD_VERSION   # minos
   shasum -a 256 "$WORK/out/$2/libmsquic.dylib"
-  strings "$WORK/out/$2/libmsquic.dylib" | grep -c /Users/   # 0: no home directory in the file
+  ! strings "$WORK/out/$2/libmsquic.dylib" | grep -q /Users/  # succeeds: no home directory in the file
 done
 
 # 4. Prove it: the datagram loopback test from the Q1 spike, with the asset beside the test
@@ -268,17 +270,22 @@ Notes:
   2. the directory of the `OpenTransport.Quic` assembly (`Assembly.Location`; empty in a single-file or
      Native AOT app, then skipped), for an assembly loaded from somewhere else such as a plugin folder;
   3. `<AppContext.BaseDirectory>/runtimes/<rid>/native` (a portable, RID-less framework-dependent app,
-     where NuGet puts the asset and `deps.json` lists it).
+     where NuGet puts the asset and `deps.json` lists it);
+  4. each directory of the host's `NATIVE_DLL_SEARCH_DIRECTORIES` runtime property, in order (a single-file app
+     with `IncludeNativeLibrariesForSelfExtract` has the file only in its extraction directory, which the host
+     lists there). The shared framework directory is in that list too, which is harmless for a file name that only
+     our package uses.
   `<rid>` is `win-` or `osx-` plus the process architecture (`x64`, `arm64`, `x86`, `arm`), from
   `OperatingSystem` and `RuntimeInformation.ProcessArchitecture`. `RuntimeInformation.RuntimeIdentifier` is AOT-safe
   too (it printed `linux-x64` under JIT and under `PublishAot` on Linux [verified: Linux, 2026-12-01]), but it is the identifier the
   runtime or the app was built for, which a runtime built by someone else can make distribution- or version-specific; the pair
   names exactly the folders this package has. The candidate order is `MsQuicApi.FindPackagedLibrary`, pinned by
-  `NativeAssetTests.LoaderProbesTheApplicationDirectoryThenTheAssemblyDirectoryThenRuntimesNative` (pure file-existence logic,
+  `NativeAssetTests.LoaderProbesTheApplicationThenAssemblyThenRuntimesThenHostDirectories` (pure file-existence logic,
   runs on every OS). A packaged file that exists but fails to load is a failure: it does not fall back to another copy,
   because the version would change silently.
-  - Windows: only when no packaged file exists in any candidate, the copy in the .NET shared framework directory
-    (`RuntimeEnvironment.GetRuntimeDirectory()`), by full path too, unless the `OpenTransport.Quic.AppLocalMsQuic`
+  - Windows: only when no packaged file exists in any candidate (an x86 process, for which the package has no
+    asset, or a deployment that leaves the file out), `msquic.dll` in the .NET shared framework directory
+    (`RuntimeEnvironment.GetRuntimeDirectory()`; in a self-contained app, the runtime pack's copy), by full path too, unless the `OpenTransport.Quic.AppLocalMsQuic`
     switch asks for the packaged file only.
   - macOS: no fallback. The OS library path (Homebrew, `DYLD_*`) is never consulted for a file name; the load by full path
     guarantees that and no more: `dlopen` of a path that contains a slash still consults `DYLD_LIBRARY_PATH` unless the
@@ -305,9 +312,9 @@ Notes:
   `deps.json`), a `-r linux-x64` build, a `PublishAot` executable and a single-file publish [verified: Linux, 2026-12-01].
 - Single-file publish (not AOT): native files stay next to the executable unless the app sets
   `IncludeNativeLibrariesForSelfExtract`. The first case is candidate 1 (`AppContext.BaseDirectory` is the
-  folder of the executable). With self-extraction the file is extracted at start-up, and whether
-  `AppContext.BaseDirectory` then names the extraction folder is not checked [unverified]; a by-name load found it
-  through the host's native search directories, which the full-path loader no longer asks.
+  folder of the executable). With self-extraction the file is extracted at start-up to a directory that is neither
+  `AppContext.BaseDirectory` nor below it, and `Assembly.Location` is empty: candidate 4 finds it
+  [verified: linux-x64, a probe package published self-contained and framework-dependent; unverified: Windows].
 - Native AOT, dynamic (recommended for v1): `PublishAot` copies `runtimes/<rid>/native` files to
   the publish directory; the executable `dlopen`s `libmsquic.dylib` from there at first use.
   Nothing in the managed layer changes, because msquic is reached through
@@ -326,7 +333,7 @@ Notes:
 
 - One pin file, `eng/msquic.json`: the msquic tag and commit, for Windows the Microsoft package
   (id, version, nupkg SHA-256, author certificate SHA-256) and the SHA-256, file version and
-  machine of each extracted `msquic.dll`, for macOS the quictls commit and the SHA-256 and size of
+  machine of each extracted `msquic.dll` (staged and shipped as `opentransport-msquic.dll`), for macOS the quictls commit and the SHA-256 and size of
   the dylib. (The minimum runtime version, 2.2.2, is upstream's own gate [verified:
   `MsQuicApi.cs` L23].) `NativeAssetTests.PinFileIsConsistent` cross-checks the file with
   `THIRD-PARTY-NOTICES.md`.
@@ -336,7 +343,8 @@ Notes:
   chain, revocation and timestamp; if that cannot complete the script fails and stages nothing),
   extracts the two DLLs and compares their SHA-256. With `--osx-dylib <path>` it checks the size
   and SHA-256 of the dylib built on the Mac and stages it. Any mismatch exits non-zero and deletes
-  the file that did not match.
+  the file that did not match. With `--verify-staged <directory>` it checks every staged file against the pin and
+  stages nothing; the `OpenTransport.Quic.Native` pack runs it.
 - The macOS job checks the SHAs before building (recipe step 1), records `otool`/`nm` output,
   produces an SPDX SBOM and a build-provenance attestation, and fails if a hash differs from the
   pin file on a release build.
@@ -358,4 +366,4 @@ Notes:
 | dotnet/runtime managed sources | MIT (.NET Foundation) | Headers kept on each lifted file; `THIRD-PARTY-NOTICES.md` |
 | msquic, including its C# interop files | MIT (Microsoft) | Native package `THIRD-PARTY-NOTICES.md`; `Interop/` headers |
 | quictls (OpenSSL fork) statically linked into the macOS dylib | Apache-2.0 [verified: `LICENSE.txt` at quictls `ff36838bb6`] | Native package `THIRD-PARTY-NOTICES.md` with the full Apache-2.0 text, as Microsoft's own OpenSSL msquic package does (it ships a `THIRD-PARTY-NOTICES` file [verified: package listing]) |
-| Microsoft's `msquic.dll` (Windows, decision 2) | MIT | Redistributed unmodified; the MIT text and the file's hash are in the Native package `THIRD-PARTY-NOTICES.md` |
+| Microsoft's `msquic.dll` (Windows, decision 2; shipped as `opentransport-msquic.dll`) | MIT | Redistributed unmodified; the MIT text and the file's hash are in the Native package `THIRD-PARTY-NOTICES.md` |

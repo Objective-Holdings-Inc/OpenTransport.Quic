@@ -110,10 +110,11 @@ public sealed class MsQuicModulesTests
             [
                 .. self
                     .Modules.Cast<ProcessModule>()
+                    // The packaged file has a name of its own; the framework's is msquic.dll.
                     .Where(module =>
-                        string.Equals(
-                            module.ModuleName,
-                            "msquic.dll",
+                        module.ModuleName.Equals("msquic.dll", StringComparison.OrdinalIgnoreCase)
+                        || module.ModuleName.Equals(
+                            MsQuicApi.WindowsLibraryName,
                             StringComparison.OrdinalIgnoreCase
                         )
                     )
@@ -121,9 +122,7 @@ public sealed class MsQuicModulesTests
                         $"{module.FileName} (file version {FileVersionInfo.GetVersionInfo(module.FileName).FileVersion})"
                     ),
             ];
-            Console.WriteLine(
-                $"MSQUIC-MODULES: msquic.dll modules in this process: {modules.Length}"
-            );
+            Console.WriteLine($"MSQUIC-MODULES: msquic modules in this process: {modules.Length}");
             foreach (string module in modules)
             {
                 Console.WriteLine($"MSQUIC-MODULES:   {module}");

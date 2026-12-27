@@ -19,7 +19,9 @@ internal sealed unsafe partial class MsQuicApi
     private static readonly Version s_minMsQuicVersion = new Version(2, 2, 2);
 
     // File names of the native library; the name shown for it in diagnostics is the part without extension.
-    private const string WindowsLibraryName = "msquic.dll";
+    // The packaged Windows file has a name of its own: under msquic.dll the .NET SDK replaces it at publish with the shared framework's file
+    // (docs/design/native-build-and-packaging.md section 3). The framework's copy keeps the name in Interop.Libraries.MsQuic.
+    internal const string WindowsLibraryName = "opentransport-msquic.dll";
     private const string MacOSLibraryName = "libmsquic.dylib";
     private const string UnixLibraryName = "libmsquic.so";
     private const string DisplayName = "msquic";

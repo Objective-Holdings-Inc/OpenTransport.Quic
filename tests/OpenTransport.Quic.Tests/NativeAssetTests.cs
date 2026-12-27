@@ -142,7 +142,7 @@ public sealed partial class NativeAssetTests
                 .EnumerateObject()
         )
         {
-            string path = NativePins.StagedPath(rid.Name, "msquic.dll");
+            string path = NativePins.StagedPath(rid.Name, MsQuicApi.WindowsLibraryName);
             if (!File.Exists(path))
             {
                 continue;
@@ -172,7 +172,7 @@ public sealed partial class NativeAssetTests
         if (staged == 0)
         {
             Skip.Test(
-                "no Windows msquic.dll is staged under artifacts/native; run 'dotnet Scripts/FetchNative.cs'."
+                "no Windows opentransport-msquic.dll is staged under artifacts/native; run 'dotnet Scripts/FetchNative.cs'."
             );
         }
 
@@ -263,7 +263,7 @@ public sealed partial class NativeAssetTests
     public async Task PackagedMsQuicIsLoaded()
     {
         string? name =
-            OperatingSystem.IsWindows() ? "msquic.dll"
+            OperatingSystem.IsWindows() ? MsQuicApi.WindowsLibraryName
             : OperatingSystem.IsMacOS() ? "libmsquic.dylib"
             : null;
         if (name is null)
@@ -325,12 +325,13 @@ public sealed partial class NativeAssetTests
 
     /// <summary>
     /// The loader's candidate order, with no native library involved (so it runs on every OS): the application directory, the directory of the
-    /// assembly, then <c>runtimes/&lt;rid&gt;/native</c> below the application directory; nothing else, and a file under another RID is not a candidate.
+    /// assembly, <c>runtimes/&lt;rid&gt;/native</c> below the application directory, then the host's native search directories (where a single-file
+    /// app that extracts its native libraries has them); nothing else, and a file under another RID is not a candidate.
     /// </summary>
     [Test]
-    public async Task LoaderProbesTheApplicationDirectoryThenTheAssemblyDirectoryThenRuntimesNative()
+    public async Task LoaderProbesTheApplicationThenAssemblyThenRuntimesThenHostDirectories()
     {
-        const string LibraryFile = "msquic.dll";
+        const string LibraryFile = MsQuicApi.WindowsLibraryName;
         string root = Path.Combine(
             AppContext.BaseDirectory,
             "loader-order-" + Guid.NewGuid().ToString("N")
@@ -387,6 +388,40 @@ public sealed partial class NativeAssetTests
                 .IsEqualTo(inApp);
             await Assert
                 .That(MsQuicApi.FindPackagedLibrary(app, null, "win-x64", LibraryFile))
+                .IsEqualTo(inApp);
+
+            // The host's native search directories come last, in their order: a single-file app with self-extraction has the file only there.
+            string extraction = Path.Combine(root, "extraction");
+            string inExtraction = Path.Combine(extraction, LibraryFile);
+            Create(inExtraction);
+            string hostDirectories = string.Join(
+                Path.PathSeparator,
+                Path.Combine(root, "empty"),
+                extraction + Path.DirectorySeparatorChar,
+                assembly
+            );
+            string empty = Path.Combine(root, "empty");
+            await Assert
+                .That(
+                    MsQuicApi.FindPackagedLibrary(
+                        empty,
+                        null,
+                        "win-x64",
+                        LibraryFile,
+                        hostDirectories
+                    )
+                )
+                .IsEqualTo(inExtraction);
+            await Assert
+                .That(
+                    MsQuicApi.FindPackagedLibrary(
+                        app,
+                        null,
+                        "win-x64",
+                        LibraryFile,
+                        hostDirectories
+                    )
+                )
                 .IsEqualTo(inApp);
 
             // The result is a full path even when the directory is given relative to the current directory.
