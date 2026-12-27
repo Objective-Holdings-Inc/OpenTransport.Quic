@@ -18,7 +18,7 @@ namespace OpenTransport.Quic.Tests;
 /// An app that uses this library and the framework's <c>System.Net.Quic</c> (Kestrel, HttpClient with HTTP/3) loads msquic twice on Windows:
 /// the packaged file by its full path and the shared framework's file by its own. This test starts one connection with each library in one
 /// process and reports every msquic module the process holds, with path and file version, for the Windows lead
-/// (docs/design/native-build-and-packaging.md § 2a, "Two msquic.dll in one process"). On Linux both libraries use the same
+/// (docs/design/native-build-and-packaging.md § 2a, "Two msquic modules in one process"). On Linux both libraries use the same
 /// system library, and the test only asserts that both work. It does not assert how many modules Windows holds: that is what the report is for.
 /// </summary>
 [NotInParallel]

@@ -56,6 +56,12 @@ string stage = Path.Combine(root, "artifacts", "native");
 
 if (verifyStaged is not null)
 {
+    if (osxDylib is not null || cacheOverride is not null)
+    {
+        Console.Error.WriteLine("--verify-staged takes no other option.");
+        return 2;
+    }
+
     return VerifyStaged(pins.RootElement, verifyStaged);
 }
 
