@@ -60,7 +60,8 @@ version number; its security advisory says which.
 ### When Windows loads the shared framework's msquic instead
 
 With no packaged file to load, the library loads `msquic.dll` from the .NET shared framework directory (in a
-self-contained app, the copy of the runtime pack):
+self-contained app, the copy of the runtime pack; a self-contained single-file app has no copy to fall back to, because
+.NET leaves `msquic.dll` out of the bundle):
 
 - an x86 process (the package has no win-x86 asset);
 - a deployment that leaves out `opentransport-msquic.dll`, for example a `PackageReference` with `ExcludeAssets="native"`
@@ -83,7 +84,8 @@ their contents (.NET host behaviour). A privileged service needs an extraction d
 
 This library loads `opentransport-msquic.dll`; `System.Net.Quic` (Kestrel HTTP/3, `HttpClient` HTTP/3) loads
 `msquic.dll`. The process therefore holds two msquic modules, each with its own version and settings, and
-`System.Net.Quic` uses the shared framework's copy (or the runtime pack's in a self-contained app). This package puts no
+`System.Net.Quic` uses the shared framework's copy (or the runtime pack's in a self-contained app; a self-contained single-file app has neither, and reports that QUIC is
+not supported). This package puts no
 `msquic.dll` in the application directory, so with `System.Net.Quic.AppLocalMsQuic` set, and in a Native AOT app, where
 that directory is the only place `System.Net.Quic` looks (a single-file app looks beside the executable too and gets no
 file there), it reports that QUIC is not supported unless the app supplies
@@ -111,8 +113,9 @@ To run `System.Net.Quic` on the msquic of this package (2.6.5) too, copy it in t
 ```
 
 The two libraries still hold two modules, now of the same version: a setting of one, such as the Retry below, does not
-reach the other. The copy is made after the SDK's file resolution, so it also holds for a publish from Linux. It does not
-cover a single-file publish, which is bundled before the copy.
+reach the other. The copy is made after the SDK's file resolution, so it also holds for a publish from Linux. In a
+single-file publish the copy lands beside the executable, not inside the bundle, so ship it with the executable; this
+was run on Windows for self-contained single-file without `IncludeNativeLibrariesForSelfExtract`, not with it.
 
 ## Retry on every connection (default)
 
