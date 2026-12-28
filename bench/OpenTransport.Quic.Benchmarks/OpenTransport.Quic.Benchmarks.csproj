@@ -18,6 +18,7 @@
   <ItemGroup>
     <PackageReference Include="BenchmarkDotNet" />
     <ProjectReference Include="../../src/OpenTransport.WebTransport/OpenTransport.WebTransport.csproj" />
+    <Compile Include="../../tests/Common/AcceptPump.cs" Link="Common/AcceptPump.cs" />
     <Compile
       Include="../../tests/Common/LoopbackCertificate.cs"
       Link="Common/LoopbackCertificate.cs"

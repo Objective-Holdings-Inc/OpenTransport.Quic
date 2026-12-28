@@ -16,6 +16,7 @@
     <PackageReference Include="TUnit" />
     <ProjectReference Include="../../src/OpenTransport.Quic/OpenTransport.Quic.csproj" />
     <ProjectReference Include="../../src/OpenTransport.WebTransport/OpenTransport.WebTransport.csproj" />
+    <Compile Include="../Common/AcceptPump.cs" Link="Common/AcceptPump.cs" />
     <Compile Include="../Common/LoopbackSessions.cs" Link="Common/LoopbackSessions.cs" />
     <Compile Include="../Common/LoopbackCertificate.cs" Link="Common/LoopbackCertificate.cs" />
     <Compile Include="../Common/QuicLoopback.cs" Link="Common/QuicLoopback.cs" />

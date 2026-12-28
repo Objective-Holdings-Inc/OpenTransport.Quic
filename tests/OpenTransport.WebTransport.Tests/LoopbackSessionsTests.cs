@@ -86,6 +86,49 @@ public sealed class LoopbackSessionsTests
 
     [Test]
     [Timeout(TimeoutMs)]
+    public async Task CancelingAConnectDoesNotFailAnotherOne(CancellationToken cancellationToken)
+    {
+        using X509Certificate2 certificate = LoopbackCertificate.Create();
+        await using WebTransportListener listener = await ListenAsync(
+            certificate,
+            cancellationToken
+        );
+        WebTransportClientOptions options = Trusting(certificate);
+        using Socket silent = Silent();
+        using var giveUp = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        // The first connect is canceled right when the request of the second one has arrived
+        var sessions = new LoopbackSessions(
+            listener,
+            async token =>
+            {
+                WebTransportSessionRequest request = await listener.AcceptAsync(token);
+                await giveUp.CancelAsync();
+                return request;
+            }
+        );
+        Task<(WebTransportSession Client, WebTransportSession Server)> canceled =
+            sessions.ConnectAsync(
+                new Uri($"https://{silent.LocalEndPoint}/"),
+                options,
+                Timeout.InfiniteTimeSpan,
+                giveUp.Token
+            );
+
+        (WebTransportSession client, WebTransportSession server) = await sessions.ConnectAsync(
+            new Uri($"https://{listener.LocalEndPoint}/"),
+            options,
+            Timeout.InfiniteTimeSpan,
+            cancellationToken
+        );
+        await using (client)
+        await using (server)
+        {
+            await Assert.That(async () => await canceled).Throws<OperationCanceledException>();
+        }
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
     public async Task AConnectThatRunsOutOfPatienceLeavesNoAcceptWaiting(
         CancellationToken cancellationToken
     )

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
 using System.Net;
 using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
@@ -19,21 +18,28 @@ internal sealed class QuicLoopback : IAsyncDisposable
     private readonly X509Certificate2 _certificate;
     private readonly bool _datagrams;
 
-    // The server end of each handshake, by the port of its client, and what the listener reported for failed handshakes
-    private readonly ConcurrentDictionary<int, TaskCompletionSource<QuicConnection>> _servers;
-    private readonly ConcurrentQueue<Exception> _failures = new();
+    // By client port, the server end of the latest handshake from it (null: connections are not paired)
+    private readonly ConcurrentDictionary<int, ServerEnd>? _ends;
+
+    // The server connections that were accepted and not handed to a caller: of a direct client, or of a connect that failed
+    private readonly ConcurrentDictionary<QuicConnection, bool> _kept = new();
+    private readonly Func<QuicConnection, ValueTask>? _beforeHandOver;
+    private readonly AcceptPump _pump;
 
     private QuicLoopback(
         QuicListener listener,
         X509Certificate2 certificate,
         bool datagrams,
-        ConcurrentDictionary<int, TaskCompletionSource<QuicConnection>> servers
+        ConcurrentDictionary<int, ServerEnd>? ends,
+        Func<QuicConnection, ValueTask>? beforeHandOver
     )
     {
         Listener = listener;
-        _servers = servers;
         _certificate = certificate;
         _datagrams = datagrams;
+        _ends = ends;
+        _beforeHandOver = beforeHandOver;
+        _pump = new AcceptPump(AcceptOneAsync);
     }
 
     public QuicListener Listener { get; }
@@ -41,17 +47,28 @@ internal sealed class QuicLoopback : IAsyncDisposable
     /// <summary>
     /// Starts a listener whose connections allow this many inbound bidirectional streams, and receive datagrams when
     /// <paramref name="datagrams"/> is set (a benchmark of the stream path leaves it off, as <c>System.Net.Quic</c> has no such option).
+    /// Without <paramref name="pairConnections"/> the listener does nothing for <see cref="ConnectAsync"/>, which then cannot be
+    /// used: a benchmark of the handshake connects and accepts itself.
     /// </summary>
+    /// <param name="maxInboundStreams">The bidirectional streams a client may open.</param>
+    /// <param name="datagrams">Whether both ends receive datagrams.</param>
+    /// <param name="listenBacklog">The listen backlog, 0 for the default.</param>
+    /// <param name="beforeConnectionOptions">Awaited in every handshake, by a test that holds or fails one.</param>
+    /// <param name="beforeHandOver">Awaited with every accepted connection before its caller gets it, by a test.</param>
+    /// <param name="pairConnections">Whether <see cref="ConnectAsync"/> can be used.</param>
+    /// <param name="cancellationToken">Cancels the start.</param>
     public static async Task<QuicLoopback> StartAsync(
         int maxInboundStreams = 256,
         bool datagrams = true,
         int listenBacklog = 0,
         Func<ValueTask>? beforeConnectionOptions = null,
+        Func<QuicConnection, ValueTask>? beforeHandOver = null,
+        bool pairConnections = true,
         CancellationToken cancellationToken = default
     )
     {
         X509Certificate2 certificate = LoopbackCertificate.Create();
-        ConcurrentDictionary<int, TaskCompletionSource<QuicConnection>> servers = new();
+        ConcurrentDictionary<int, ServerEnd>? ends = pairConnections ? new() : null;
         QuicListener listener = await QuicListener.ListenAsync(
             new QuicListenerOptions
             {
@@ -60,22 +77,11 @@ internal sealed class QuicLoopback : IAsyncDisposable
                 ListenBacklog = listenBacklog,
                 ConnectionOptionsCallback = async (connection, _, handshake) =>
                 {
-                    // The token is canceled when the handshake fails, and never after one that succeeded
-                    // (docs/design/accepted-differences.md). A later handshake from the same port replaces the entry.
-                    var server = NewServer();
-                    int port = connection.RemoteEndPoint.Port;
-                    servers[port] = server;
-                    handshake.UnsafeRegister(
-                        _ =>
-                            server.TrySetException(
-                                new QuicException(
-                                    QuicError.InternalError,
-                                    null,
-                                    $"The server's handshake with the client on port {port} failed."
-                                )
-                            ),
-                        null
-                    );
+                    if (ends is not null)
+                    {
+                        Expect(ends, connection, handshake);
+                    }
+
                     if (beforeConnectionOptions is not null)
                     {
                         await beforeConnectionOptions();
@@ -97,44 +103,62 @@ internal sealed class QuicLoopback : IAsyncDisposable
             },
             cancellationToken
         );
-        return new QuicLoopback(listener, certificate, datagrams, servers);
+        return new QuicLoopback(listener, certificate, datagrams, ends, beforeHandOver);
     }
 
     /// <summary>
     /// Connects a client to the listener and accepts the connection: the two ends of one connection, also when calls overlap. A
     /// caller gets the failure of its own handshake only.
     /// </summary>
-    public async Task<(QuicConnection Client, QuicConnection Server)> ConnectAsync(
+    public Task<(QuicConnection Client, QuicConnection Server)> ConnectAsync(
         CancellationToken cancellationToken = default
+    ) => ConnectAsync(ClientOptions(), cancellationToken);
+
+    /// <summary>As <see cref="ConnectAsync(CancellationToken)"/>, with these options of the client.</summary>
+    public async Task<(QuicConnection Client, QuicConnection Server)> ConnectAsync(
+        QuicClientConnectionOptions options,
+        CancellationToken cancellationToken
     )
     {
+        ConcurrentDictionary<int, ServerEnd> ends =
+            _ends ?? throw new InvalidOperationException("Connections are not paired.");
         // Connect first, accept after: the listener queues the connection until it is accepted, so a refused connect leaves no
         // accept waiting.
-        QuicConnection client = await QuicConnection.ConnectAsync(
-            ClientOptions(),
-            cancellationToken
-        );
-        int port = client.LocalEndPoint.Port;
-        TaskCompletionSource<QuicConnection> server = _servers.GetOrAdd(port, _ => NewServer());
+        QuicConnection client = await QuicConnection.ConnectAsync(options, cancellationToken);
+        ServerEnd? end = null;
         bool paired = false;
         try
         {
-            await AcceptUntilAsync(server.Task, cancellationToken);
-            QuicConnection accepted = await server.Task;
-            paired = true;
-            return (client, accepted);
-        }
-        catch (QuicException failure) when (server.Task.IsFaulted && !_failures.IsEmpty)
-        {
-            throw new QuicException(
-                failure.QuicError,
-                null,
-                $"{failure.Message} The listener reported: {string.Join(" | ", _failures)}"
-            );
+            // The handshake of this client ran the options callback before the client was connected
+            end = ends[client.LocalEndPoint.Port];
+            Task loop = _pump.Join();
+            try
+            {
+                Task first = await Task.WhenAny(end.Arrived.Task, loop)
+                    .WaitAsync(cancellationToken);
+                await first;
+                QuicConnection server = await end.Arrived.Task;
+                _kept.TryRemove(server, out _);
+                paired = true;
+                return (client, server);
+            }
+            finally
+            {
+                // Given up: what has arrived is disposed here, what arrives later by the loop
+                if (
+                    !paired
+                    && !end.Arrived.TrySetCanceled(CancellationToken.None)
+                    && end.Arrived.Task.IsCompletedSuccessfully
+                )
+                {
+                    await DiscardAsync(await end.Arrived.Task);
+                }
+
+                await _pump.LeaveAsync();
+            }
         }
         finally
         {
-            _servers.TryRemove(KeyValuePair.Create(port, server));
             if (!paired)
             {
                 await client.DisposeAsync();
@@ -142,51 +166,70 @@ internal sealed class QuicLoopback : IAsyncDisposable
         }
     }
 
-    private static TaskCompletionSource<QuicConnection> NewServer() =>
-        new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-    // Accepts connections, of this or other callers, until the server end of this one is there. The accept is canceled then,
-    // so none is left waiting.
-    private async Task AcceptUntilAsync(
-        Task<QuicConnection> own,
-        CancellationToken cancellationToken
+    // Runs in the options callback of every handshake, so also for direct clients. A later handshake from the same port
+    // replaces the entry. The token is canceled when the handshake fails, and never after one that succeeded
+    // (docs/design/accepted-differences.md).
+    private static void Expect(
+        ConcurrentDictionary<int, ServerEnd> ends,
+        QuicConnection connection,
+        CancellationToken handshake
     )
     {
-        using var served = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        while (!own.IsCompleted)
+        var end = new ServerEnd(connection);
+        int port = connection.RemoteEndPoint.Port;
+        ends[port] = end;
+        handshake.UnsafeRegister(
+            _ =>
+                end.Arrived.TrySetException(
+                    new QuicException(
+                        QuicError.InternalError,
+                        null,
+                        $"The server's handshake with the client on port {port} failed."
+                    )
+                ),
+            null
+        );
+    }
+
+    // Accepts one connection, of any caller, and hands it to the entry of its handshake
+    private async Task AcceptOneAsync(CancellationToken stop)
+    {
+        Task<QuicConnection> accept = Listener.AcceptConnectionAsync(stop).AsTask();
+        await ((Task)accept).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        if (!accept.IsCompletedSuccessfully)
         {
-            Task<QuicConnection> accept = Listener.AcceptConnectionAsync(served.Token).AsTask();
-            if (await Task.WhenAny(accept, own) == own)
+            stop.ThrowIfCancellationRequested();
+            if (accept.Exception?.InnerException is ObjectDisposedException)
             {
-                await served.CancelAsync();
+                await accept;
             }
 
-            await ((Task)accept).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            if (accept.IsCompletedSuccessfully)
-            {
-                QuicConnection connection = await accept;
-                if (
-                    !_servers
-                        .GetOrAdd(connection.RemoteEndPoint.Port, _ => NewServer())
-                        .TrySetResult(connection)
-                )
-                {
-                    await connection.DisposeAsync();
-                }
-            }
-            else if (accept.Exception?.InnerException is { } failure)
-            {
-                if (failure is ObjectDisposedException)
-                {
-                    await accept;
-                }
-
-                // The listener does not say whose handshake this was; the one that failed knows it from its token
-                _failures.Enqueue(failure);
-            }
+            // A handshake that failed: its caller learns that from its connect or from its token
+            return;
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
+        QuicConnection connection = await accept;
+        _kept[connection] = true;
+        if (_beforeHandOver is not null)
+        {
+            await _beforeHandOver(connection);
+        }
+
+        // Not the connection of the entry: a later handshake from the port replaced it, so the client of this one is gone
+        if (
+            !_ends!.TryGetValue(connection.RemoteEndPoint.Port, out ServerEnd? end)
+            || end.Connection != connection
+            || !end.Arrived.TrySetResult(connection)
+        )
+        {
+            await DiscardAsync(connection);
+        }
+    }
+
+    private async ValueTask DiscardAsync(QuicConnection connection)
+    {
+        _kept.TryRemove(connection, out _);
+        await connection.DisposeAsync();
     }
 
     /// <summary>The options of a client of the listener.</summary>
@@ -210,6 +253,19 @@ internal sealed class QuicLoopback : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await Listener.DisposeAsync();
+        foreach (QuicConnection connection in _kept.Keys)
+        {
+            await DiscardAsync(connection);
+        }
+
         _certificate.Dispose();
+    }
+
+    private sealed class ServerEnd(QuicConnection connection)
+    {
+        public QuicConnection Connection { get; } = connection;
+
+        public TaskCompletionSource<QuicConnection> Arrived { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 }

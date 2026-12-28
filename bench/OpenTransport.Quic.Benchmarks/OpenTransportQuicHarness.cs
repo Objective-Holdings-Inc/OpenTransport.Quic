@@ -51,8 +51,11 @@ internal sealed class OpenTransportQuicHarness : IEchoHarness, IDatagramHarness
     )]
     internal static async Task<OpenTransportQuicHarness> StartAsync(bool datagrams)
     {
-        QuicLoopback loopback = await QuicLoopback.StartAsync(datagrams: datagrams);
-        (QuicConnection client, QuicConnection server) = await loopback.ConnectAsync();
+        QuicLoopback loopback = await QuicLoopback.StartAsync(
+            datagrams: datagrams,
+            pairConnections: false
+        );
+        (QuicConnection client, QuicConnection server) = await ConnectPairAsync(loopback);
         var harness = new OpenTransportQuicHarness(loopback, client, server, datagrams);
         await harness.OpenStreamsAsync();
         if (datagrams)
@@ -65,12 +68,19 @@ internal sealed class OpenTransportQuicHarness : IEchoHarness, IDatagramHarness
 
     public async ValueTask ConnectAsync()
     {
-        // The same steps as the System.Net.Quic harness, without what the helper does to pair overlapping connects
-        ValueTask<QuicConnection> accept = _loopback.Listener.AcceptConnectionAsync();
-        QuicConnection client = await QuicConnection.ConnectAsync(_loopback.ClientOptions());
-        QuicConnection server = await accept;
+        (QuicConnection client, QuicConnection server) = await ConnectPairAsync(_loopback);
         await client.DisposeAsync();
         await server.DisposeAsync();
+    }
+
+    // The same steps as in the System.Net.Quic harness; the listener is started without the pairing of QuicLoopback
+    private static async Task<(QuicConnection Client, QuicConnection Server)> ConnectPairAsync(
+        QuicLoopback loopback
+    )
+    {
+        ValueTask<QuicConnection> accept = loopback.Listener.AcceptConnectionAsync();
+        QuicConnection client = await QuicConnection.ConnectAsync(loopback.ClientOptions());
+        return (client, await accept);
     }
 
     public ValueTask EchoAsync(int size) =>

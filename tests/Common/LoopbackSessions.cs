@@ -9,25 +9,27 @@ namespace OpenTransport.Quic.Tests;
 
 /// <summary>
 /// Opens sessions to a listener and accepts them, for the loopback helpers. Unlike with QUIC, the connect cannot go first: it
-/// completes only once the server answered its request. So each connect accepts requests beside it until the server end of its
-/// own session is there, told apart by a query of the request path that no other connect of this instance has. An accept may
-/// take the request of another connect, and hands the session, or the failure to accept it, to that one. No accept is left
-/// waiting when a connect returns or throws.
+/// completes only once the server answered its request. So requests are accepted beside the connects, while one is waiting,
+/// and each goes to the connect that made it, told by a query of the request path that no other connect of this instance has.
+/// A session is accepted with the token of its own connect. No accept is left waiting when the last connect returns or throws.
 /// </summary>
-/// <param name="listener">The listener the sessions are opened to.</param>
-/// <param name="accept">Where the requests come from: the listener, unless a test puts a request of its own first.</param>
-internal sealed class LoopbackSessions(
-    WebTransportListener listener,
-    Func<CancellationToken, ValueTask<WebTransportSessionRequest>>? accept = null
-)
+internal sealed class LoopbackSessions
 {
-    private readonly ConcurrentDictionary<
-        string,
-        TaskCompletionSource<WebTransportSession>
-    > _pending = new(StringComparer.Ordinal);
-    private readonly Func<CancellationToken, ValueTask<WebTransportSessionRequest>> _accept =
-        accept ?? listener.AcceptAsync;
+    private readonly ConcurrentDictionary<string, Pending> _pending = new(StringComparer.Ordinal);
+    private readonly Func<CancellationToken, ValueTask<WebTransportSessionRequest>> _accept;
+    private readonly AcceptPump _pump;
     private int _connects;
+
+    /// <param name="listener">The listener the sessions are opened to.</param>
+    /// <param name="accept">Where the requests come from: the listener, unless a test changes that.</param>
+    public LoopbackSessions(
+        WebTransportListener listener,
+        Func<CancellationToken, ValueTask<WebTransportSessionRequest>>? accept = null
+    )
+    {
+        _accept = accept ?? listener.AcceptAsync;
+        _pump = new AcceptPump(AcceptOneAsync);
+    }
 
     /// <summary>
     /// The client and server end of one session to <paramref name="uri"/>, which has no query of its own. A failed connect is
@@ -45,17 +47,16 @@ internal sealed class LoopbackSessions(
         var server = new TaskCompletionSource<WebTransportSession>(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
-        _pending[path] = server;
         using var abandoned = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        using var served = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _pending[path] = new Pending(server, abandoned.Token);
         Task<WebTransportSession> connecting = WebTransportSession
             .ConnectAsync(target.Uri, options, abandoned.Token)
             .AsTask();
-        Task accepting = AcceptUntilAsync(server.Task, served.Token, cancellationToken);
+        Task loop = _pump.Join();
         bool paired = false;
         try
         {
-            List<Task> waiting = [connecting, server.Task, accepting];
+            List<Task> waiting = [connecting, server.Task, loop];
             while (!(connecting.IsCompletedSuccessfully && server.Task.IsCompletedSuccessfully))
             {
                 Task first = await Task.WhenAny(waiting).WaitAsync(patience, cancellationToken);
@@ -69,9 +70,6 @@ internal sealed class LoopbackSessions(
         finally
         {
             _pending.TryRemove(path, out _);
-            await served.CancelAsync();
-            // The accept ends with the cancellation; a failure of it was thrown above or is one of a connect that already failed
-            await accepting.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             if (!paired)
             {
                 await abandoned.CancelAsync();
@@ -82,52 +80,58 @@ internal sealed class LoopbackSessions(
                 }
 
                 // Either the session is here and disposed now, or whoever accepts it later finds that nobody takes it
-                if (!server.TrySetCanceled(CancellationToken.None))
+                if (
+                    !server.TrySetCanceled(CancellationToken.None)
+                    && server.Task.IsCompletedSuccessfully
+                )
                 {
-                    if (server.Task.IsCompletedSuccessfully)
-                    {
-                        await (await server.Task).DisposeAsync();
-                    }
+                    await (await server.Task).DisposeAsync();
                 }
             }
+
+            await _pump.LeaveAsync();
         }
     }
 
-    // Accepts requests, of this or other connects, until the session of this one is there
-    private async Task AcceptUntilAsync(
-        Task own,
-        CancellationToken served,
-        CancellationToken cancellationToken
-    )
+    // Accepts one request, of any connect, and starts the accept of its session
+    private async Task AcceptOneAsync(CancellationToken stop)
     {
-        while (!own.IsCompleted)
+        WebTransportSessionRequest request = await _accept(stop);
+        if (_pending.TryGetValue(request.Path, out Pending? owner))
         {
-            WebTransportSessionRequest request = await _accept(served);
-            if (!_pending.TryGetValue(request.Path, out var owner))
-            {
-                // The request of a connect that failed: its client is gone, so a failure to reject it tells nothing
-                await request
-                    .RejectAsync(cancellationToken: cancellationToken)
-                    .AsTask()
-                    .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                continue;
-            }
+            _ = HandOverAsync(request, owner);
+            return;
+        }
 
-            Task<WebTransportSession> accepted = request
-                .AcceptAsync(cancellationToken: cancellationToken)
-                .AsTask();
-            await ((Task)accepted).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            if (!accepted.IsCompletedSuccessfully)
-            {
-                owner.TrySetException(
-                    accepted.Exception?.InnerException
-                        ?? new TaskCanceledException("The accept of the session was canceled.")
-                );
-            }
-            else if (!owner.TrySetResult(await accepted))
-            {
-                await (await accepted).DisposeAsync();
-            }
+        // The request of a connect that failed: its client is gone, so a failure to reject it tells nothing
+        await request
+            .RejectAsync(cancellationToken: CancellationToken.None)
+            .AsTask()
+            .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+
+    // Beside the loop, so one session accept does not hold up the next request
+    private static async Task HandOverAsync(WebTransportSessionRequest request, Pending owner)
+    {
+        Task<WebTransportSession> accepted = request
+            .AcceptAsync(cancellationToken: owner.Token)
+            .AsTask();
+        await ((Task)accepted).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        if (!accepted.IsCompletedSuccessfully)
+        {
+            owner.Server.TrySetException(
+                accepted.Exception?.InnerException
+                    ?? new TaskCanceledException("The accept of the session was canceled.")
+            );
+        }
+        else if (!owner.Server.TrySetResult(await accepted))
+        {
+            await (await accepted).DisposeAsync();
         }
     }
+
+    private sealed record Pending(
+        TaskCompletionSource<WebTransportSession> Server,
+        CancellationToken Token
+    );
 }
