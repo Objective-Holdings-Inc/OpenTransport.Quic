@@ -10,6 +10,7 @@ using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Threading.Channels;
 using OpenTransport.Quic;
 using OpenTransport.WebTransport.Http3;
@@ -164,6 +165,7 @@ public sealed class WebTransportSession : IAsyncDisposable
     /// <param name="uri">The <c>https</c> URL of the session.</param>
     /// <param name="options">The options.</param>
     /// <param name="cancellationToken">The token to cancel the operation.</param>
+    /// <exception cref="ArgumentException">The URL or an option is refused.</exception>
     /// <exception cref="WebTransportException">The connection failed, the server does not support WebTransport, or it rejected the session.</exception>
     /// <exception cref="PlatformNotSupportedException">QUIC is not available.</exception>
     public static async ValueTask<WebTransportSession> ConnectAsync(
@@ -182,6 +184,7 @@ public sealed class WebTransportSession : IAsyncDisposable
         if (!string.IsNullOrEmpty(uri.Fragment))
             throw new ArgumentException("The URL must not have a fragment.", nameof(uri));
 
+        var host = ConnectHost(uri);
         options ??= new WebTransportClientOptions();
 
         // Everything is checked before the handshake: a refused option costs no connection
@@ -193,9 +196,6 @@ public sealed class WebTransportSession : IAsyncDisposable
         var datagramQueueCapacity = options.ReceivedDatagramQueueCapacity;
         var datagramQueueMaxBytes = options.ReceivedDatagramQueueMaxBytes;
         var pendingStreamCapacity = options.MaxPendingIncomingStreams;
-
-        // The host of the URL is already in ASCII (punycode) when the URL comes from a URL parser; IPv6 hosts lose their brackets
-        var host = uri.Host.Trim('[', ']');
 
         var quicOptions = CreateQuicOptions(
             host,
@@ -627,14 +627,64 @@ public sealed class WebTransportSession : IAsyncDisposable
         return (hashes, CopyClientCertificates(options), limits);
     }
 
+    // The host that is resolved and named in TLS: a name in its IDN form, an IPv6 literal without its brackets. The host of a
+    // URI holds no IPv6 zone identifier (RFC 3986 section 3.2.2; RFC 9844 obsoletes the RFC 6874 syntax that added one)
+    private static string ConnectHost(Uri uri)
+    {
+        string host;
+        try
+        {
+            host = uri.IdnHost;
+        }
+        catch (UriFormatException exception)
+        {
+            throw new ArgumentException(
+                "The URL has a host with no IDN form.",
+                nameof(uri),
+                exception
+            );
+        }
+
+        // Uri hands back a host it cannot read as a DNS name, such as one whose label starts with "-", as it is written
+        if (uri.HostNameType != UriHostNameType.IPv6 && !Ascii.IsValid(host))
+            throw new ArgumentException("The URL has a host with no IDN form.", nameof(uri));
+
+        if (
+            uri.HostNameType == UriHostNameType.IPv6
+            && host.Contains('%', StringComparison.Ordinal)
+        )
+            throw new ArgumentException(
+                "The URL must not have an IPv6 zone identifier (RFC 3986 section 3.2.2, RFC 9844).",
+                nameof(uri)
+            );
+
+        // The unspecified address is not a destination (RFC 1122 section 3.2.1.3, RFC 4291 section 2.5.2), nor is it in its
+        // IPv4-mapped form (RFC 4291 section 2.5.5.2)
+        if (
+            IPAddress.TryParse(host, out var address)
+            && (
+                IPAddress.Any.Equals(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address)
+                || IPAddress.IPv6Any.Equals(address)
+            )
+        )
+            throw new ArgumentException("The URL must not name a wildcard address.", nameof(uri));
+
+        return host;
+    }
+
     // The request without what the draft decides (the CONNECT token and the draft-02 header, see WithDraft)
     private static List<QPackField> BuildRequestFields(Uri uri, WebTransportClientOptions options)
     {
+        // RFC 9114 section 4.3.1: a name in its IDN form, an IPv6 literal in brackets (Uri.Authority has them)
+        var authority =
+            uri.HostNameType != UriHostNameType.Dns ? uri.Authority
+            : uri.IsDefaultPort ? uri.IdnHost
+            : $"{uri.IdnHost}:{uri.Port}";
         var fields = new List<QPackField>
         {
             new(":method", "CONNECT"),
             new(":scheme", "https"),
-            new(":authority", uri.Authority),
+            new(":authority", authority),
             new(":path", string.IsNullOrEmpty(uri.PathAndQuery) ? "/" : uri.PathAndQuery),
         };
 
