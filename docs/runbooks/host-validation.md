@@ -46,7 +46,8 @@ Report the totals and every failure message verbatim.
 
 ## 2. Windows
 
-Windows uses Microsoft's signed `msquic.dll`, which `OpenTransport.Quic.Native` repackages unmodified
+Windows uses Microsoft's signed `msquic.dll`, which `OpenTransport.Quic.Native` repackages unmodified as
+`opentransport-msquic.dll`
 (decision 2, [native-build-and-packaging.md](../design/native-build-and-packaging.md) § 2a). The
 loader looks for it in the application directory first and falls back to the .NET shared framework
 copy. The first command needs network access to nuget.org.
@@ -57,8 +58,8 @@ dotnet build OpenTransport.Quic.slnx -c Release -m:1
 .\tests\OpenTransport.Quic.Tests\bin\Release\net11.0\OpenTransport.Quic.Tests.exe
 dotnet publish tests/AotSmoke -c Release -r win-x64 -p:TrimmerSingleWarn=false
 .\tests\AotSmoke\bin\Release\net11.0\win-x64\publish\AotSmoke.exe
-Get-FileHash .\tests\AotSmoke\bin\Release\net11.0\win-x64\publish\msquic.dll -Algorithm SHA256
-Get-AuthenticodeSignature .\tests\AotSmoke\bin\Release\net11.0\win-x64\publish\msquic.dll | Format-List Status, SignerCertificate
+Get-FileHash .\tests\AotSmoke\bin\Release\net11.0\win-x64\publish\opentransport-msquic.dll -Algorithm SHA256
+Get-AuthenticodeSignature .\tests\AotSmoke\bin\Release\net11.0\win-x64\publish\opentransport-msquic.dll | Format-List Status, SignerCertificate
 ```
 
 Require, and report each:
@@ -69,21 +70,22 @@ Require, and report each:
 2. The TUnit host: totals (a run with no test count is a failure). `NativeAssetTests` must show
    `PinFileIsConsistent`, `WindowsAssetsMatchThePins`, `MachOGuardAcceptsAndRefusesWhatItShould` and
    `PackagedMsQuicIsLoaded` passed (not skipped) and only `MacOsAssetIsSelfContained` skipped, with its reason.
-   `PackagedMsQuicIsLoaded` proves that msquic 2.6.4 loaded and that the loaded module (`MsQuicApi.LoadedLibraryPath`, by full path) is the file beside the
+   `PackagedMsQuicIsLoaded` proves that msquic 2.6.5 loaded and that the loaded module (`MsQuicApi.LoadedLibraryPath`, by full path) is the file beside the
    test binaries.
-3. The AOT publish folder contains `msquic.dll` that came from the package: its SHA-256 is
-   `4981d35df47a8f4fa74bad37845688a959a193cbde24f8b59fe745a7523a0273` on x64 (the framework copy is 2.5.12 and
+3. The AOT publish folder contains `opentransport-msquic.dll` that came from the package: its SHA-256 is
+   `62ec00e47a20b6140eafcf5eac0baf2ad87e5e6d65e5b08e48f47b96f9dc0deb` on x64 (the framework copy is 2.5.12 and
    540,480 bytes). `AotSmoke.exe` exits 0 with all three OK lines, with no manual copy of any file. If the file is
    missing or has another hash, report the command output; do not copy it by hand.
-4. `Get-AuthenticodeSignature` on that `msquic.dll` reports `Valid` and a Microsoft Corporation signer.
+4. `Get-AuthenticodeSignature` on that `opentransport-msquic.dll` reports `Valid` and a Microsoft Corporation signer.
 5. Self-contained, not AOT: `dotnet publish tests/AotSmoke -c Release -r win-x64 --self-contained true -p:PublishAot=false -o <folder>`;
-   report the SHA-256 of `msquic.dll` in that folder (the SDK resolves the runtime pack's file and ours by file
-   version; the package's file should win).
+   report the SHA-256 of `opentransport-msquic.dll` in that folder (the pinned hash; the runtime pack's `msquic.dll`
+   sits beside it and is not loaded). Then publish it again with `-p:PublishSingleFile=true
+   -p:IncludeNativeLibrariesForSelfExtract=true` and run it: it must print the three OK lines.
 6. On a `win-arm64` host repeat items 3 and 4 with `-r win-arm64`; on an x64 host cross-publishing for arm64
    needs `-p:NativeBuildRid=win-arm64` as well, because the project reference chain does not carry the RID.
 
 The AOT publish needs the Visual Studio C++ build tools; if they are missing, report that and stop (do not
-install a toolchain without asking). Also report: the `msquic.dll` version loaded and every failing test with
+install a toolchain without asking). Also report: the msquic version loaded and every failing test with
 its message.
 
 When the functional suite and the differential baseline exist (slice T1), also run both and report
@@ -106,7 +108,7 @@ After each step in the recipe, record the check it names and its output. At the 
    the TUnit host (`dotnet build OpenTransport.Quic.slnx -c Release -m:1`, then the test executable).
    The build copies the staged library beside the test host, and the loader requests it by full path from the application
    directory first (then the assembly directory and `runtimes/osx-<arch>/native`; no OS library path). `NativeAssetTests.MacOsAssetIsSelfContained` and `PackagedMsQuicIsLoaded`
-   must pass, not skip; `PackagedMsQuicIsLoaded` proves that msquic 2.6.4 loaded.
+   must pass, not skip; `PackagedMsQuicIsLoaded` proves that msquic 2.6.5 loaded.
 2. Run `dotnet publish tests/AotSmoke -c Release -r osx-arm64 -p:TrimmerSingleWarn=false`. The publish
    folder must already contain `libmsquic.dylib` (from the package, no manual copy); run the
    executable with no `DYLD_*` variables set, and report the exit code and output.
@@ -131,7 +133,8 @@ failing step is a finding). Use the branch or SHA the Orchestrator names.
 What changed ([native-build-and-packaging.md](../design/native-build-and-packaging.md) § 5, [datagram-api.md](../design/datagram-api.md) § 3.3):
 
 - The loader requests the packaged file by absolute path, from the application directory, then the
-  assembly directory, then `runtimes/<rid>/native` below the application directory. It no longer
+  assembly directory, then `runtimes/<rid>/native` below the application directory, then the host's native search
+  directories. It no longer
   searches by name, which loaded the framework's 2.5.12 `msquic.dll` on the Windows host.
 - A server connection knows `DatagramSendEnabled` and `DatagramMaxSendLength` when the accept
   returns.
@@ -140,31 +143,31 @@ Run, after `dotnet Scripts/FetchNative.cs` (and the dylib staging on macOS) and 
 `-m:1`, and report each result with its output:
 
 1. **`PackagedMsQuicIsLoaded` passes, not skipped.** It now asserts that `MsQuicApi.LoadedLibraryPath` is the full
-   path of the file beside the test binaries (`msquic.dll` on Windows, `libmsquic.dylib` on macOS), that the
-   msquic version is 2.6.4, and on Windows that the process holds that module. On the JIT (framework-dependent)
+   path of the file beside the test binaries (`opentransport-msquic.dll` on Windows, `libmsquic.dylib` on macOS), that the
+   msquic version is 2.6.5, and on Windows that the process holds that module. On the JIT (framework-dependent)
    test host on Windows this was the failing test (loaded 2.5.12). If it fails, report the expected and actual path
    and version, and the first lines of the next item.
 2. **The functional suite's first line** (`dotnet test` or the host of `tests/OpenTransport.Quic.FunctionalTests`) must now name
-   msquic 2.6.4 loaded from the packaged file: `MsQuic supported and using 'msquic 2.6.4.163525984 (4504c53564948c8075d6854a08c77e574c5cd3f9)'`
+   msquic 2.6.5 loaded from the packaged file: `MsQuic supported and using 'msquic 2.6.5.166610886 (a184457bfdc955bf06591583e8b95e0c84267bcb)'`
    on Windows (it said 2.5.12.161031966 on 2026-11-30). Report the totals and the per-test difference from the
-   476 passed / 0 failed / 7 skipped (Windows) and 474 / 1 / 8 (macOS) baselines: the suite now runs on 2.6.4, so a new failure
-   is a finding about msquic 2.6.4 on that host, not about the loader. To see the loaded path in the trace, enable the EventSource
+   476 passed / 0 failed / 7 skipped (Windows) and 474 / 1 / 8 (macOS) baselines: the suite now runs on 2.6.5, so a new failure
+   is a finding about msquic 2.6.5 on that host, not about the loader. To see the loaded path in the trace, enable the EventSource
    `Private.InternalDiagnostics.OpenTransport.Quic` (for example with `dotnet-trace` or an `EventListener`) and read the line
    `Loaded MsQuic library ... from '<path>'`.
-3. **`NativeAssetTests.LoaderProbesTheApplicationDirectoryThenTheAssemblyDirectoryThenRuntimesNative` passes.**
+3. **`NativeAssetTests.LoaderProbesTheApplicationThenAssemblyThenRuntimesThenHostDirectories` passes.**
 4. **`MsQuicModulesTests.FrameworkAndPackagedQuicWorkInOneProcess`** (Windows; on macOS it is skipped with the reason that
    System.Net.Quic is unsupported there): run it twice, once as built and once after adding
    `"System.Net.Quic.AppLocalMsQuic": true` under `configProperties` in
    `tests/OpenTransport.Quic.Tests/bin/Release/net11.0/OpenTransport.Quic.Tests.runtimeconfig.json`
-   (restore the file afterwards). Report the `MSQUIC-MODULES:` lines of both runs verbatim: how many `msquic.dll` modules
-   the process holds, their full paths and file versions. The expectation to confirm or refute is two modules (the packaged file and the shared
-   framework's) as built, and one (the packaged file) with the switch.
+   (restore the file afterwards). Report the `MSQUIC-MODULES:` lines or the skip reason of both runs verbatim. The expectation to
+   confirm or refute is two modules (`opentransport-msquic.dll` and the shared framework's `msquic.dll`) as built, and the test
+   skipped with the switch, because no `msquic.dll` is beside the test binaries for `System.Net.Quic` to load.
 5. **`DatagramCapabilityTests`** (both tests): report the `capability stress:` line (1600 connections; the four counts must all be 0).
 6. The AOT publish and `AotSmoke` steps of § 2 (Windows) and § 3 (macOS) again: the publish folder's library hash as before and the three
    OK lines. This proves the first candidate (the executable's own folder) for a Native AOT app.
 7. Not covered by anything in the repository, so say so in the result file: candidate 3 (`runtimes/<rid>/native` of a portable
    framework-dependent app) needs a consumer that restores the packed `OpenTransport.Quic.Native` package; a self-extracting
-   single-file app (`IncludeNativeLibrariesForSelfExtract`) is untested.
+   single-file app is checked by § 2 item 5 on Windows and is untested on macOS.
 
 ## 4. Result file
 

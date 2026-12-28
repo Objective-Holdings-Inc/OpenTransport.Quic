@@ -3,7 +3,10 @@
 //   dotnet Scripts/FetchNative.cs                       Windows: fetch Microsoft's signed nupkg, verify, stage win-x64 and win-arm64
 //   dotnet Scripts/FetchNative.cs --osx-dylib <path>    macOS: verify our own build against the pin, stage osx-arm64
 //   dotnet Scripts/FetchNative.cs --cache <dir>         where the downloaded nupkg is kept (default artifacts/cache)
-// Both forms can be combined. Nothing is staged that does not match the pin. Run from anywhere inside the checkout.
+//   dotnet Scripts/FetchNative.cs --verify-staged <dir> check every file staged under <dir> against the pin; stages nothing
+//                                                       (OpenTransport.Quic.Native runs this before it packs)
+// The first two forms can be combined. Nothing is staged that does not match the pin. Run from anywhere inside the checkout.
+// The Windows files are staged as opentransport-msquic.dll (docs/design/native-build-and-packaging.md section 3).
 // Exit codes: 0 staged and verified, 1 a check failed (hash, size, signature), 2 usage or I/O error.
 using System;
 using System.Diagnostics;
@@ -15,11 +18,16 @@ using System.Text.Json;
 
 string? osxDylib = null;
 string? cacheOverride = null;
+string? verifyStaged = null;
 for (int i = 0; i < args.Length; i++)
 {
     if (args[i] == "--osx-dylib" && i + 1 < args.Length)
     {
         osxDylib = args[++i];
+    }
+    else if (args[i] == "--verify-staged" && i + 1 < args.Length)
+    {
+        verifyStaged = args[++i];
     }
     else if (args[i] == "--cache" && i + 1 < args.Length)
     {
@@ -28,7 +36,7 @@ for (int i = 0; i < args.Length; i++)
     else
     {
         Console.Error.WriteLine(
-            "usage: dotnet Scripts/FetchNative.cs [--osx-dylib <path>] [--cache <dir>]"
+            "usage: dotnet Scripts/FetchNative.cs [--osx-dylib <path>] [--cache <dir>] | --verify-staged <dir>"
         );
         return 2;
     }
@@ -45,6 +53,17 @@ using JsonDocument pins = JsonDocument.Parse(
     File.ReadAllText(Path.Combine(root, "eng", "msquic.json"))
 );
 string stage = Path.Combine(root, "artifacts", "native");
+
+if (verifyStaged is not null)
+{
+    if (osxDylib is not null || cacheOverride is not null)
+    {
+        Console.Error.WriteLine("--verify-staged takes no other option.");
+        return 2;
+    }
+
+    return VerifyStaged(pins.RootElement, verifyStaged);
+}
 
 if (osxDylib is not null)
 {
@@ -159,7 +178,7 @@ static int StageWindows(JsonElement windows, string cache, string stage)
             return 1;
         }
 
-        string target = Path.Combine(stage, rid.Name, "msquic.dll");
+        string target = Path.Combine(stage, rid.Name, "opentransport-msquic.dll");
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         entry.ExtractToFile(target, overwrite: true);
         string actual = Sha256Hex(target);
@@ -208,6 +227,42 @@ static int StageMacOsDylib(JsonElement macos, string source, string stage)
         $"staged: osx-arm64 {Path.GetRelativePath(Directory.GetCurrentDirectory(), target)} sha256 {actual} size {size}"
     );
     return 0;
+}
+
+static int VerifyStaged(JsonElement pins, string stage)
+{
+    int result = 0;
+    foreach (string platform in new[] { "windows", "macos" })
+    {
+        string fileName = platform == "windows" ? "opentransport-msquic.dll" : "libmsquic.dylib";
+        foreach (
+            JsonProperty rid in pins.GetProperty(platform).GetProperty("files").EnumerateObject()
+        )
+        {
+            // A file that is not staged is not packed; the pack itself decides which ones it requires.
+            string staged = Path.Combine(stage, rid.Name, fileName);
+            if (!File.Exists(staged))
+            {
+                continue;
+            }
+
+            string pinned = rid.Value.GetProperty("sha256").GetString()!;
+            string actual = Sha256Hex(staged);
+            if (actual != pinned)
+            {
+                Console.Error.WriteLine(
+                    $"FAIL: {staged} sha256 {actual} does not match the pin {pinned}; stage it again."
+                );
+                result = 1;
+            }
+            else
+            {
+                Console.WriteLine($"ok: {rid.Name} {fileName} sha256 {actual}");
+            }
+        }
+    }
+
+    return result;
 }
 
 static int RunDotnet(params string[] arguments)

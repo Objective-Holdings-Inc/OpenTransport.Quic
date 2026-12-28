@@ -17,9 +17,12 @@ internal sealed class LoopbackWebTransport : IAsyncDisposable
 {
     internal static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
+    private readonly LoopbackSessions _sessions;
+
     private LoopbackWebTransport(WebTransportListener listener, X509Certificate2 certificate)
     {
         Listener = listener;
+        _sessions = new LoopbackSessions(listener);
         Certificate = certificate;
     }
 
@@ -69,24 +72,10 @@ internal sealed class LoopbackWebTransport : IAsyncDisposable
         CancellationToken cancellationToken = default
     ) => ConnectAsync(CreateClientOptions(), cancellationToken);
 
-    public async Task<(WebTransportSession Client, WebTransportSession Server)> ConnectAsync(
+    public Task<(WebTransportSession Client, WebTransportSession Server)> ConnectAsync(
         WebTransportClientOptions clientOptions,
         CancellationToken cancellationToken = default
-    )
-    {
-        Task<WebTransportSession> connectTask = WebTransportSession
-            .ConnectAsync(GetUri("/"), clientOptions, cancellationToken)
-            .AsTask();
-        WebTransportSessionRequest request = await Listener
-            .AcceptAsync(cancellationToken)
-            .AsTask()
-            .WaitAsync(Timeout, cancellationToken);
-        WebTransportSession server = await request.AcceptAsync(
-            cancellationToken: cancellationToken
-        );
-        WebTransportSession client = await connectTask.WaitAsync(Timeout, cancellationToken);
-        return (client, server);
-    }
+    ) => _sessions.ConnectAsync(GetUri("/"), clientOptions, Timeout, cancellationToken);
 
     public async ValueTask DisposeAsync()
     {

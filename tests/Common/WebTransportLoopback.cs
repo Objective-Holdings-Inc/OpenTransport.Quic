@@ -19,6 +19,7 @@ internal sealed class WebTransportLoopback : IAsyncDisposable
     private readonly IReadOnlyList<WebTransportDraft>? _drafts;
     private readonly int _maxStreams;
     private readonly string _host;
+    private readonly LoopbackSessions _sessions;
 
     private WebTransportLoopback(
         WebTransportListener listener,
@@ -30,6 +31,7 @@ internal sealed class WebTransportLoopback : IAsyncDisposable
     {
         _host = ipv6 ? "[::1]" : IPAddress.Loopback.ToString();
         Listener = listener;
+        _sessions = new LoopbackSessions(listener);
         _certificate = certificate;
         _drafts = drafts;
         _maxStreams = maxStreams;
@@ -74,7 +76,7 @@ internal sealed class WebTransportLoopback : IAsyncDisposable
     }
 
     /// <summary>Opens a session to the listener and accepts it: the two ends of one session on a new connection.</summary>
-    public async Task<(WebTransportSession Client, WebTransportSession Server)> ConnectAsync(
+    public Task<(WebTransportSession Client, WebTransportSession Server)> ConnectAsync(
         CancellationToken cancellationToken = default
     )
     {
@@ -89,18 +91,12 @@ internal sealed class WebTransportLoopback : IAsyncDisposable
             options.Drafts = _drafts;
         }
 
-        Task<WebTransportSession> connecting = WebTransportSession
-            .ConnectAsync(
-                new Uri($"https://{_host}:{Listener.LocalEndPoint.Port}/loopback"),
-                options,
-                cancellationToken
-            )
-            .AsTask();
-        WebTransportSessionRequest request = await Listener.AcceptAsync(cancellationToken);
-        WebTransportSession server = await request.AcceptAsync(
-            cancellationToken: cancellationToken
+        return _sessions.ConnectAsync(
+            new Uri($"https://{_host}:{Listener.LocalEndPoint.Port}/loopback"),
+            options,
+            Timeout.InfiniteTimeSpan,
+            cancellationToken
         );
-        return (await connecting, server);
     }
 
     public async ValueTask DisposeAsync()

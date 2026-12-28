@@ -75,10 +75,10 @@ jobs:
       - name: Banned terms (skipped, the pattern is not available)
         if: ${{ matrix.os == 'ubuntu-latest' && env.HAS_TERMS != 'true' }}
         run: echo "::notice::The banned-terms scan was skipped because the BANNED_TERMS secret is not available to this run (a pull request from a fork)."
-      # On Windows the build copies Microsoft's signed msquic.dll next to the consumers; FetchNative.cs stages it from the
-      # pin in eng/msquic.json and refuses anything that does not match the pinned hash.
-      - name: Stage native msquic (Windows)
-        if: ${{ matrix.os == 'windows-latest' }}
+      # FetchNative.cs stages Microsoft's signed msquic from the pin in eng/msquic.json and refuses anything that does not
+      # match the pinned hash. On Windows the build copies it next to the consumers; on both runners the pack and
+      # cross-publish tests need it.
+      - name: Stage native msquic
         run: dotnet Scripts/FetchNative.cs
       - name: Build
         if: ${{ hashFiles('*.slnx', '*.sln') != '' }}

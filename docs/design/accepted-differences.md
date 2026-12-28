@@ -149,3 +149,13 @@ it on every method for that reason; it therefore also hides any future use of it
 `ValueTask` contract made strict: awaiting the same `ValueTask` twice, or using it after it was awaited, corrupts the pooled state
 and does not merely return a stale result. Use each `ValueTask` once, as the `ValueTask` documentation says. Pinned by
 `tests/OpenTransport.Quic.AllocationTests` (`QuicDatagramRoundTrip`).
+
+## A listener on macOS binds its port for IPv4 first
+
+`System.Net.Quic` passes the port to msquic, whose dual-mode wildcard socket macOS lets bind a port that an IPv4 socket already
+holds; the listener then receives nothing sent to `127.0.0.1`. This library binds the port for IPv4 first: a port-0 listener gets a
+port no IPv4 socket holds, and a listener on an explicit port that an IPv4 socket holds reports address-in-use. The surface is
+unchanged, and other systems behave as before. A port shared with a `System.Net.Quic` listener of the same process behaves as
+without this: measured on macOS 27.3, it is shared when both use one msquic library and refused (address-in-use, by msquic) when
+each loads its own. See [listeners-and-ports.md](../listeners-and-ports.md#macos-a-port-an-ipv4-socket-holds).
+`tests/OpenTransport.Quic.Tests/ListenerPortTests.cs` guards this only when run on macOS by hand: CI has no macOS job.

@@ -21,7 +21,7 @@ listed commit, except that line endings are LF (`.gitattributes`); the upstream 
 | --- | --- | --- | --- |
 | `.editorconfig` | `.editorconfig` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Attribution comment at the top; repository additions in the last section |
 | `src/OpenTransport.Quic/Resources/Strings.resx` | `src/libraries/System.Net.Quic/src/Resources/Strings.resx` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | two messages name OpenTransport.Quic instead of System.Net.Quic; resource names unchanged; five added messages for datagrams (`net_quic_datagram_*`) |
-| `src/OpenTransport.Quic/Quic/Internal/MsQuicApi.cs` | `src/libraries/System.Net.Quic/src/System/Net/Quic/Internal/MsQuicApi.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Namespace `OpenTransport.Quic`; native loader per OS without `Assembly.Location` (Windows: the packaged `msquic.dll` by name through the host's native search directories and the application directory, then the shared-framework directory unless `AppLocalMsQuic` is set; macOS: packaged library; other Unix: system package); `OperatingSystem` checks instead of `#if TARGET_WINDOWS`; registration name; no IL3000 suppression, `DynamicDependency` kept |
+| `src/OpenTransport.Quic/Quic/Internal/MsQuicApi.cs` | `src/libraries/System.Net.Quic/src/System/Net/Quic/Internal/MsQuicApi.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Namespace `OpenTransport.Quic`; native loader per OS without `Assembly.Location` (Windows: the packaged `opentransport-msquic.dll` by full path (application directory, assembly directory, `runtimes/<rid>/native`, the host's native search directories), then the shared framework's `msquic.dll` unless `AppLocalMsQuic` is set; macOS: packaged library by the same search; other Unix: system package); `OperatingSystem` checks instead of `#if TARGET_WINDOWS`; registration name; no IL3000 suppression, `DynamicDependency` kept |
 | `src/OpenTransport.Quic/Quic/Internal/MsQuicApi.NativeMethods.cs` | `src/libraries/System.Net.Quic/src/System/Net/Quic/Internal/MsQuicApi.NativeMethods.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Namespace `OpenTransport.Quic` |
 | `src/OpenTransport.Quic/Quic/Internal/MsQuicBuffers.cs` | `src/libraries/System.Net.Quic/src/System/Net/Quic/Internal/MsQuicBuffers.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Namespace `OpenTransport.Quic` |
 | `src/OpenTransport.Quic/Quic/Internal/MsQuicConfiguration.Cache.cs` | `src/libraries/System.Net.Quic/src/System/Net/Quic/Internal/MsQuicConfiguration.Cache.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Namespace `OpenTransport.Quic` |
@@ -51,7 +51,7 @@ listed commit, except that line endings are LF (`.gitattributes`); the upstream 
 | `src/OpenTransport.Quic/Quic/QuicDefaults.cs` | `src/libraries/System.Net.Quic/src/System/Net/Quic/QuicDefaults.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Namespace `OpenTransport.Quic` |
 | `src/OpenTransport.Quic/Quic/QuicError.cs` | `src/libraries/System.Net.Quic/src/System/Net/Quic/QuicError.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Namespace `OpenTransport.Quic` |
 | `src/OpenTransport.Quic/Quic/QuicException.cs` | `src/libraries/System.Net.Quic/src/System/Net/Quic/QuicException.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Namespace `OpenTransport.Quic`; narrow `SuppressMessage` attributes with justification |
-| `src/OpenTransport.Quic/Quic/QuicListener.cs` | `src/libraries/System.Net.Quic/src/System/Net/Quic/QuicListener.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Namespace `OpenTransport.Quic`; narrow `SuppressMessage` attributes with justification |
+| `src/OpenTransport.Quic/Quic/QuicListener.cs` | `src/libraries/System.Net.Quic/src/System/Net/Quic/QuicListener.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Namespace `OpenTransport.Quic`; narrow `SuppressMessage` attributes with justification; on macOS a listener binds its port for IPv4 before msquic binds it (`docs/listeners-and-ports.md`) |
 | `src/OpenTransport.Quic/Quic/QuicListenerOptions.cs` | `src/libraries/System.Net.Quic/src/System/Net/Quic/QuicListenerOptions.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Namespace `OpenTransport.Quic`; narrow `SuppressMessage` attributes with justification |
 | `src/OpenTransport.Quic/Quic/QuicStream.cs` | `src/libraries/System.Net.Quic/src/System/Net/Quic/QuicStream.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Namespace `OpenTransport.Quic`; narrow `SuppressMessage` attributes with justification |
 | `src/OpenTransport.Quic/Quic/QuicStream.Stream.cs` | `src/libraries/System.Net.Quic/src/System/Net/Quic/QuicStream.Stream.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | Namespace `OpenTransport.Quic`; narrow `SuppressMessage` attributes with justification |
@@ -90,7 +90,7 @@ listed commit, except that line endings are LF (`.gitattributes`); the upstream 
 
 ### Test sources (`tests/ThirdParty`)
 
-The ported `System.Net.Quic` functional suite and the test helpers it compiles, from the same base commit. Each file sits under `tests/ThirdParty` at its upstream path with `src/libraries/` removed. A file that is not marked as changed is the upstream file as it was at the listed commit (line endings LF). `tests/TestSupport` re-creates a few shapes of `Microsoft.DotNet.XUnitExtensions` and `TestUtilities` on xunit v3; those files are our own code and are not listed.
+The ported `System.Net.Quic` functional suite and the test helpers it compiles, from the same base commit except where a row names another commit. Each file sits under `tests/ThirdParty` at its upstream path with `src/libraries/` removed. A file that is not marked as changed is the upstream file as it was at the listed commit (line endings LF). `tests/TestSupport` re-creates a few shapes of `Microsoft.DotNet.XUnitExtensions` and `TestUtilities` on xunit v3; those files are our own code and are not listed.
 
 | Our path | Upstream path | Upstream commit | Changes |
 | --- | --- | --- | --- |
@@ -104,7 +104,7 @@ The ported `System.Net.Quic` functional suite and the test helpers it compiles, 
 | `tests/ThirdParty/Common/tests/System/Net/Configuration.Sockets.cs` | `src/libraries/Common/tests/System/Net/Configuration.Sockets.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
 | `tests/ThirdParty/Common/tests/System/Net/Configuration.cs` | `src/libraries/Common/tests/System/Net/Configuration.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
 | `tests/ThirdParty/Common/tests/System/Security/Cryptography/X509Certificates/CertificateAuthority.cs` | `src/libraries/Common/tests/System/Security/Cryptography/X509Certificates/CertificateAuthority.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
-| `tests/ThirdParty/Common/tests/System/Security/Cryptography/X509Certificates/RevocationResponder.cs` | `src/libraries/Common/tests/System/Security/Cryptography/X509Certificates/RevocationResponder.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/Common/tests/System/Security/Cryptography/X509Certificates/RevocationResponder.cs` | `src/libraries/Common/tests/System/Security/Cryptography/X509Certificates/RevocationResponder.cs` | `1273a6c41dd287e51d554997fd88dc1c96011555` | none (verbatim) |
 | `tests/ThirdParty/Common/tests/System/Threading/Tasks/TaskTimeoutExtensions.cs` | `src/libraries/Common/tests/System/Threading/Tasks/TaskTimeoutExtensions.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
 | `tests/ThirdParty/Common/tests/TestUtilities/System/AssertExtensions.cs` | `src/libraries/Common/tests/TestUtilities/System/AssertExtensions.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
 | `tests/ThirdParty/Common/tests/TestUtilities/System/DisableParallelization.cs` | `src/libraries/Common/tests/TestUtilities/System/DisableParallelization.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
@@ -115,7 +115,7 @@ The ported `System.Net.Quic` functional suite and the test helpers it compiles, 
 | `tests/ThirdParty/System.Net.Quic/tests/FunctionalTests/MsQuicPlatformDetectionTests.cs` | `src/libraries/System.Net.Quic/tests/FunctionalTests/MsQuicPlatformDetectionTests.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
 | `tests/ThirdParty/System.Net.Quic/tests/FunctionalTests/MsQuicTests.cs` | `src/libraries/System.Net.Quic/tests/FunctionalTests/MsQuicTests.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
 | `tests/ThirdParty/System.Net.Quic/tests/FunctionalTests/QuicConnectionTests.cs` | `src/libraries/System.Net.Quic/tests/FunctionalTests/QuicConnectionTests.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
-| `tests/ThirdParty/System.Net.Quic/tests/FunctionalTests/QuicListenerTests.cs` | `src/libraries/System.Net.Quic/tests/FunctionalTests/QuicListenerTests.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
+| `tests/ThirdParty/System.Net.Quic/tests/FunctionalTests/QuicListenerTests.cs` | `src/libraries/System.Net.Quic/tests/FunctionalTests/QuicListenerTests.cs` | `dd0b8503cbb3e056248dc1bdc9f7632c3d6b4218` | none (verbatim) |
 | `tests/ThirdParty/System.Net.Quic/tests/FunctionalTests/QuicStreamConnectedStreamConformanceTests.cs` | `src/libraries/System.Net.Quic/tests/FunctionalTests/QuicStreamConnectedStreamConformanceTests.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
 | `tests/ThirdParty/System.Net.Quic/tests/FunctionalTests/QuicStreamTests.cs` | `src/libraries/System.Net.Quic/tests/FunctionalTests/QuicStreamTests.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | none (verbatim) |
 | `tests/ThirdParty/System.Net.Quic/tests/FunctionalTests/QuicTestBase.cs` | `src/libraries/System.Net.Quic/tests/FunctionalTests/QuicTestBase.cs` | `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` | The AppContext switch name comes from `QuicLibrary.AppLocalMsQuicSwitch` (the test project's `QuicLibrary.cs`) instead of the literal `System.Net.Quic.AppLocalMsQuic` |
@@ -207,7 +207,7 @@ The licence text is the same MIT text as for dotnet/runtime above.
 | `src/OpenTransport.WebTransport/WebTransportSessionRequest.cs` | `src/Meziantou.Framework.WebTransport/WebTransportSessionRequest.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; `QuicException`; formatted; security hardening F1 to F7 (docs/design/webtransport-lift.md section 4); Q2-1: the protocol picked is one the client offered (N6), the fields of a waiting request count in the budget of the connection |
 | `src/OpenTransport.WebTransport/WebTransportStream.cs` | `src/Meziantou.Framework.WebTransport/WebTransportStream.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Namespace; QUIC types and error classification; `BytesRead` and `BytesWritten` counted here; `Priority` is a `byte`; no header length; formatted; Q2-1: `AbortWithHttp3Error` replaces the session-gone abort |
 | `tests/OpenTransport.WebTransport.Tests/Http3ProtocolTests.cs` | `tests/Meziantou.Framework.WebTransport.Tests/Http3ProtocolTests.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Ported from xunit to TUnit (same cases and names); namespace; Q2-1: `ReadCapsules` takes the skip state |
-| `tests/OpenTransport.WebTransport.Tests/LoopbackWebTransport.cs` | `tests/Meziantou.Framework.WebTransport.Tests/LoopbackWebTransport.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Reimplemented for TUnit and `LoopbackCertificate`; connects to `127.0.0.1`; listener options can be given |
+| `tests/OpenTransport.WebTransport.Tests/LoopbackWebTransport.cs` | `tests/Meziantou.Framework.WebTransport.Tests/LoopbackWebTransport.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Reimplemented for TUnit and `LoopbackCertificate`; connects to `127.0.0.1`; listener options can be given; pairs sessions through `tests/Common/LoopbackSessions.cs` |
 | `tests/OpenTransport.WebTransport.Tests/WebTransportSessionTests.cs` | `tests/Meziantou.Framework.WebTransport.Tests/WebTransportSessionTests.cs` | `bfb923350dc1c0cebe1a622b899ac7c6458305a9` | Ported from xunit to TUnit; `127.0.0.1`; `SendDatagram`; no polling for `MaxDatagramSize`; the DNS failure test expects a `SocketException` inside |
 
 Not lifted: `src/Meziantou.Framework.MsQuic` (replaced by `OpenTransport.Quic`), the `Meziantou.NET.Sdk` project setup, the package readme, and the upstream test helper `common/QuicTestHelpers.cs`.
@@ -245,16 +245,16 @@ SOFTWARE.
 - Copyright: Copyright (c) Microsoft Corporation
 - Used for: the C# interop files under `Interop/` (originally `src/cs/lib`, as carried by
   dotnet/runtime), and the native msquic binaries in `OpenTransport.Quic.Native`.
-- Native base: tag `v2.6.4`, commit `4504c53564948c8075d6854a08c77e574c5cd3f9`.
+- Native base: tag `v2.6.5`, commit `a184457bfdc955bf06591583e8b95e0c84267bcb`.
 
 Binaries redistributed in `OpenTransport.Quic.Native` (pins and checks: `eng/msquic.json`,
 `Scripts/FetchNative.cs`):
 
 | Platform | Asset in the package and source | SHA-256 | Changes |
 | --- | --- | --- | --- |
-| win-x64 | `runtimes/win-x64/native/msquic.dll` from `build/native/bin/x64/msquic.dll` in Microsoft's `Microsoft.Native.Quic.MsQuic.Schannel` 2.6.4 package (nuget.org, MIT, signed by Microsoft) | `4981d35df47a8f4fa74bad37845688a959a193cbde24f8b59fe745a7523a0273` | none (byte for byte; the Authenticode signature stays valid) |
-| win-arm64 | `runtimes/win-arm64/native/msquic.dll` from `build/native/bin/arm64/msquic.dll` in the same package | `3321611db4637c74b241414c945a3d6b02e9d42a3f8df20cf6fdfd0bf8307f44` | none (byte for byte; the Authenticode signature stays valid) |
-| osx-arm64 | `runtimes/osx-arm64/native/libmsquic.dylib`, our own build of msquic `v2.6.4` with the quictls fork linked statically (see the quictls section) | `83bf6bcf259ee9972459b62fe6f1f6f60f662a6cba325f84e81c73ebcbc78b6b` | install name set to `@rpath/libmsquic.dylib`, ad-hoc signed |
+| win-x64 | `runtimes/win-x64/native/opentransport-msquic.dll` from `build/native/bin/x64/msquic.dll` in Microsoft's `Microsoft.Native.Quic.MsQuic.Schannel` 2.6.5 package (nuget.org, MIT, signed by Microsoft) | `62ec00e47a20b6140eafcf5eac0baf2ad87e5e6d65e5b08e48f47b96f9dc0deb` | none to the bytes; file renamed (the Authenticode signature covers the contents, not the name) |
+| win-arm64 | `runtimes/win-arm64/native/opentransport-msquic.dll` from `build/native/bin/arm64/msquic.dll` in the same package | `7a843ab3bd0fe2d7582ff75c7ff3b4b1e3b8a8fcbceffafd9f8430ed5171ba6f` | none to the bytes; file renamed (the Authenticode signature covers the contents, not the name) |
+| osx-arm64 | `runtimes/osx-arm64/native/libmsquic.dylib`, our own build of msquic `v2.6.5` with the quictls fork linked statically (see the quictls section) | `bae520e39c34887971f58398f722791327330e76cc899ea0026e7449666d1b46` | install name set to `@rpath/libmsquic.dylib`, ad-hoc signed |
 
 | Our path or asset | Upstream path | Upstream commit | Changes |
 | --- | --- | --- | --- |
@@ -298,7 +298,7 @@ SOFTWARE.
   2.0, January 2004")
 - Copyright: The OpenSSL Project Authors and the contributors to the quictls fork (the source files
   carry the per-file headers)
-- Pinned commit: `ff36838bb69801cad56823159a036977bcbe5c75` (the msquic `v2.6.4` submodule)
+- Pinned commit: `ff36838bb69801cad56823159a036977bcbe5c75` (the msquic `v2.6.5` submodule)
 - Used for: the TLS stack linked statically into `runtimes/osx-arm64/native/libmsquic.dylib`; it exports
   no OpenSSL symbol (the dylib exports `MsQuicOpenVersion` and `MsQuicClose` only). Only the macOS
   library contains it; the Windows libraries use Schannel.

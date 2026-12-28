@@ -18,7 +18,7 @@ namespace OpenTransport.Quic.Tests;
 /// An app that uses this library and the framework's <c>System.Net.Quic</c> (Kestrel, HttpClient with HTTP/3) loads msquic twice on Windows:
 /// the packaged file by its full path and the shared framework's file by its own. This test starts one connection with each library in one
 /// process and reports every msquic module the process holds, with path and file version, for the Windows lead
-/// (docs/design/native-build-and-packaging.md § 2a, "Two msquic.dll in one process"). On Linux both libraries use the same
+/// (docs/design/native-build-and-packaging.md § 2a, "Two msquic modules in one process"). On Linux both libraries use the same
 /// system library, and the test only asserts that both work. It does not assert how many modules Windows holds: that is what the report is for.
 /// </summary>
 [NotInParallel]
@@ -110,10 +110,11 @@ public sealed class MsQuicModulesTests
             [
                 .. self
                     .Modules.Cast<ProcessModule>()
+                    // The packaged file has a name of its own; the framework's is msquic.dll.
                     .Where(module =>
-                        string.Equals(
-                            module.ModuleName,
-                            "msquic.dll",
+                        module.ModuleName.Equals("msquic.dll", StringComparison.OrdinalIgnoreCase)
+                        || module.ModuleName.Equals(
+                            MsQuicApi.WindowsLibraryName,
                             StringComparison.OrdinalIgnoreCase
                         )
                     )
@@ -121,9 +122,7 @@ public sealed class MsQuicModulesTests
                         $"{module.FileName} (file version {FileVersionInfo.GetVersionInfo(module.FileName).FileVersion})"
                     ),
             ];
-            Console.WriteLine(
-                $"MSQUIC-MODULES: msquic.dll modules in this process: {modules.Length}"
-            );
+            Console.WriteLine($"MSQUIC-MODULES: msquic modules in this process: {modules.Length}");
             foreach (string module in modules)
             {
                 Console.WriteLine($"MSQUIC-MODULES:   {module}");

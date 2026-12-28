@@ -1,8 +1,10 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net.Security;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
@@ -113,6 +115,10 @@ public sealed partial class QuicListener : IAsyncDisposable
     /// <summary>OpenTransport: the places of the accept backlog that are taken now (handshakes in progress and results not yet accepted), for the tests of the WebTransport layer.</summary>
     internal int PendingConnections => _listenBacklog - Volatile.Read(ref _pendingConnectionsCapacity);
 
+    // LIFT+: see StartOnMacOS. The cap bounds the ports tried for a port-0 listener when others hold them for IPv6.
+    private const int MaxPortReservations = 32;
+    private static readonly Lock s_macOSStartLock = new();
+
     /// <summary>
     /// The actual listening endpoint.
     /// </summary>
@@ -154,24 +160,130 @@ public sealed partial class QuicListener : IAsyncDisposable
         // Start the listener, from now on MsQuic events will come.
         using MsQuicBuffers alpnBuffers = new MsQuicBuffers();
         alpnBuffers.Initialize(options.ApplicationProtocols, applicationProtocol => applicationProtocol.Protocol);
-        QuicAddr address = options.ListenEndPoint.ToQuicAddr();
-        if (options.ListenEndPoint.Address.Equals(IPAddress.IPv6Any))
+        // LIFT+: macOS lets the dual-mode socket of msquic bind a port that an IPv4 socket holds, see StartOnMacOS
+        ThrowHelper.ThrowIfMsQuicError(
+            OperatingSystem.IsMacOS()
+                ? StartOnMacOS(options.ListenEndPoint, alpnBuffers)
+                : Start(options.ListenEndPoint, alpnBuffers),
+            "ListenerStart failed");
+
+        // Get the actual listening endpoint.
+        QuicAddr address = GetMsQuicParameter<QuicAddr>(_handle, QUIC_PARAM_LISTENER_LOCAL_ADDRESS);
+        LocalEndPoint = MsQuicHelpers.QuicAddrToIPEndPoint(&address, options.ListenEndPoint.AddressFamily);
+    }
+
+    private unsafe int Start(IPEndPoint endPoint, MsQuicBuffers alpnBuffers)
+    {
+        QuicAddr address = endPoint.ToQuicAddr();
+        if (endPoint.Address.Equals(IPAddress.IPv6Any))
         {
             // For IPv6Any, MsQuic would listen only for IPv6 connections. This would make it impossible
             // to connect the listener by using the IPv4 address (which could have been e.g. resolved by DNS).
             // Using the Unspecified family makes MsQuic handle connections from all IP addresses.
             address.Family = QUIC_ADDRESS_FAMILY_UNSPEC;
         }
-        ThrowHelper.ThrowIfMsQuicError(MsQuicApi.Api.ListenerStart(
+
+        return MsQuicApi.Api.ListenerStart(
             _handle,
             alpnBuffers.Buffers,
             (uint)alpnBuffers.Count,
-            &address),
-            "ListenerStart failed");
+            &address);
+    }
 
-        // Get the actual listening endpoint.
-        address = GetMsQuicParameter<QuicAddr>(_handle, QUIC_PARAM_LISTENER_LOCAL_ADDRESS);
-        LocalEndPoint = MsQuicHelpers.QuicAddrToIPEndPoint(&address, options.ListenEndPoint.AddressFamily);
+    // LIFT+: msquic listens on a dual-mode wildcard socket, and macOS lets such a socket bind a port that IPv4 sockets (of any
+    // process) already hold; what is then sent to 127.0.0.1 and that port goes to the IPv4 socket, and the listener receives
+    // nothing. So the port is bound for IPv4 first. One start runs at a time: the sockets bound here would otherwise fail the
+    // start of another listener, and msquic itself fails one of two first binds of a port that run together.
+    // See docs/listeners-and-ports.md.
+    private int StartOnMacOS(IPEndPoint endPoint, MsQuicBuffers alpnBuffers)
+    {
+        lock (s_macOSStartLock)
+        {
+            if (endPoint.Port == 0)
+            {
+                return StartOnPortOfIPv4Socket(endPoint.Address, alpnBuffers);
+            }
+
+            // Checked for every address: also a listener on an IPv6 address, which receives no IPv4, makes msquic bind the
+            // dual-mode socket of the port, which a later listener on an IPv4 address shares
+            using Socket? reservation = TryBind(IPAddress.Any, endPoint.Port);
+            if (reservation is null)
+            {
+                // The port is held for IPv4. msquic's own socket, which listeners share and which lives as long as a connection
+                // accepted on it, holds it for IPv6 too: then msquic decides. An IPv6 bind that succeeds means an IPv4 socket
+                // that is not msquic's. The probe is closed before msquic binds.
+                using Socket? probe = TryBind(IPAddress.IPv6Any, endPoint.Port);
+                if (probe is not null)
+                {
+                    return QUIC_STATUS_ADDRESS_IN_USE;
+                }
+            }
+
+            return Start(endPoint, alpnBuffers);
+        }
+    }
+
+    // A port-0 bind of an IPv4 socket is never given a port that an IPv4 or dual-mode socket holds, so the port is taken from
+    // one, which stays open until msquic has bound it. A socket that holds the port for IPv6 only (IPv6-only, or bound or
+    // connected to an IPv6 address) can still be on it: msquic then reports it in use, and the next port is tried. A rejected
+    // socket stays open as well, so every pass tries a new port.
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Every socket goes into reservations, which the finally block disposes.")]
+    private int StartOnPortOfIPv4Socket(IPAddress address, MsQuicBuffers alpnBuffers)
+    {
+        List<Socket> reservations = [];
+        try
+        {
+            int status = QUIC_STATUS_ADDRESS_IN_USE;
+            while (status == QUIC_STATUS_ADDRESS_IN_USE && reservations.Count < MaxPortReservations)
+            {
+                Socket? reservation = TryBind(IPAddress.Any, port: 0);
+                if (reservation is null)
+                {
+                    break;
+                }
+
+                reservations.Add(reservation);
+                status = Start(new IPEndPoint(address, ((IPEndPoint)reservation.LocalEndPoint!).Port), alpnBuffers);
+            }
+
+            return status;
+        }
+        finally
+        {
+            foreach (Socket reservation in reservations)
+            {
+                reservation.Dispose();
+            }
+        }
+    }
+
+    // A bound UDP socket, or null when the port is in use. An IPv6 socket is IPv6-only. Every other failure of the socket
+    // calls is reported as ListenerStart reports a failure of its own.
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The socket is returned to the caller, which disposes it; a failure disposes it here.")]
+    private static Socket? TryBind(IPAddress address, int port)
+    {
+        Socket? socket = null;
+        try
+        {
+            socket = new Socket(address.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
+            if (address.AddressFamily == AddressFamily.InterNetworkV6)
+            {
+                socket.DualMode = false;
+            }
+
+            socket.Bind(new IPEndPoint(address, port));
+            return socket;
+        }
+        catch (SocketException ex)
+        {
+            socket?.Dispose();
+            if (ex.SocketErrorCode == SocketError.AddressAlreadyInUse)
+            {
+                return null;
+            }
+
+            throw new QuicException(QuicError.InternalError, null, SR.Format(SR.net_quic_internal_error, "ListenerStart failed: " + ex.Message), ex);
+        }
     }
 
     /// <summary>

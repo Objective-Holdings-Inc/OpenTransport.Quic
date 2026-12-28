@@ -63,9 +63,9 @@ Every statement about upstream code is pinned to one of these refs.
   native send copy, does not compile against its own ref file, and maps `CancelOnBlocked = 64` to
   msquic's `PRIORITY_WORK`; `wegylexy@main` validates certificates by reflecting into
   `System.Net.Quic` internals. See [datagram-api.md](datagram-api.md).
-- Native libraries: Windows reuses the Schannel `msquic.dll` (the copy .NET ships, or Microsoft's
-  signed NuGet package); Linux uses the distribution / packages.microsoft.com `libmsquic.so.2`,
-  exactly like `System.Net.Quic`; macOS ships our own `libmsquic.dylib` built from `msquic@v2.6.4`
+- Native libraries: Windows reuses the Schannel msquic (Microsoft's signed NuGet package, shipped as
+  `opentransport-msquic.dll`; the copy .NET ships when there is no packaged file); Linux uses the distribution / packages.microsoft.com `libmsquic.so.2`,
+  exactly like `System.Net.Quic`; macOS ships our own `libmsquic.dylib` built from `msquic@v2.6.5`
   with quictls statically linked. msquic CI builds macOS but does not run its tests there
   [verified: `.github/workflows/test.yml`@msquic v2.6.4].
 
@@ -103,7 +103,7 @@ These need the owner or the orchestrator; each document repeats the context.
 Reversible; each can be reopened by the owner.
 
 1. Datagram receive: pull with a bounded queue.
-2. Windows msquic: Microsoft's signed `Microsoft.Native.Quic.MsQuic.Schannel` 2.6.4, repackaged unmodified in
+2. Windows msquic: Microsoft's signed `Microsoft.Native.Quic.MsQuic.Schannel` 2.6.5, repackaged unmodified in
    `OpenTransport.Quic.Native` (changed 2026-12-01, owner thread; first taken as the shared-framework
    copy). The framework copy remains the loader's fallback. See [native-build-and-packaging.md](native-build-and-packaging.md) § 2a.
 3. Linux msquic: the system package, as `System.Net.Quic` does.

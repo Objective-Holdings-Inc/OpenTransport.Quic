@@ -174,7 +174,11 @@ try
 
         if (!run)
         {
-            Console.WriteLine($"ok: {name} published without warnings");
+            if (warnings.Count == 0)
+            {
+                Console.WriteLine($"ok: {name} published without warnings");
+            }
+
             continue;
         }
 

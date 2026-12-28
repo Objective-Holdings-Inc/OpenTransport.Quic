@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 
 namespace OpenTransport.Quic;
@@ -11,9 +12,9 @@ internal sealed unsafe partial class MsQuicApi
     internal static string? LoadedLibraryPath { get; private set; }
 
     /// <summary>
-    /// Loads the packaged library by the absolute path of the file. A search by name is not deterministic: on a framework-dependent host it found the
-    /// shared framework's msquic.dll (2.5.12) instead of the packaged one beside the test binaries, because that file is in no deps.json
-    /// (results/win/2026-12-01.md).
+    /// Loads the packaged library by the absolute path of the file. A search for the name msquic was not deterministic: on a framework-dependent
+    /// host it found the shared framework's msquic.dll (2.5.12) instead of the packaged one beside the test binaries, because that file was in no
+    /// deps.json (results/win/2026-12-01.md).
     /// </summary>
     private static bool TryLoadPackagedMsQuic(out IntPtr handle)
     {
@@ -22,7 +23,8 @@ internal sealed unsafe partial class MsQuicApi
             AppContext.BaseDirectory,
             GetAssemblyDirectory(),
             GetPackagedRuntimeIdentifier(),
-            fileName
+            fileName,
+            AppContext.GetData("NATIVE_DLL_SEARCH_DIRECTORIES") as string
         );
         if (packaged is not null)
         {
@@ -50,7 +52,7 @@ internal sealed unsafe partial class MsQuicApi
         }
 
         return TryLoadFromPath(
-            Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), WindowsLibraryName),
+            Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), Interop.Libraries.MsQuic),
             out handle
         );
     }
@@ -58,14 +60,16 @@ internal sealed unsafe partial class MsQuicApi
     /// <summary>
     /// Returns the full path of the packaged library, or <c>null</c> when no candidate exists. The candidates, in order: the application
     /// directory (a RID-specific or self-contained app, and a Native AOT executable, which has no deps.json); the directory of this assembly
-    /// (an assembly loaded from elsewhere, such as a plugin); then <c>runtimes/&lt;rid&gt;/native</c> below the application directory
-    /// (a portable framework-dependent app, where NuGet puts the native asset).
+    /// (an assembly loaded from elsewhere, such as a plugin); <c>runtimes/&lt;rid&gt;/native</c> below the application directory
+    /// (a portable framework-dependent app, where NuGet puts the native asset); then each of the host's native search directories
+    /// (<c>NATIVE_DLL_SEARCH_DIRECTORIES</c>), which is where a single-file app that extracts its native libraries has them.
     /// </summary>
     internal static string? FindPackagedLibrary(
         string baseDirectory,
         string? assemblyDirectory,
         string runtimeIdentifier,
-        string fileName
+        string fileName,
+        string? nativeSearchDirectories = null
     )
     {
         string?[] candidates =
@@ -73,6 +77,9 @@ internal sealed unsafe partial class MsQuicApi
             Path.Combine(baseDirectory, fileName),
             assemblyDirectory is null ? null : Path.Combine(assemblyDirectory, fileName),
             Path.Combine(baseDirectory, "runtimes", runtimeIdentifier, "native", fileName),
+            .. (nativeSearchDirectories ?? string.Empty)
+                .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+                .Select(directory => Path.Combine(directory, fileName)),
         ];
 
         foreach (string? candidate in candidates)

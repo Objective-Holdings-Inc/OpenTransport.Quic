@@ -13,6 +13,14 @@ public static partial class PlatformDetection
     public static bool IsLinux => OperatingSystem.IsLinux();
     public static bool IsOSX => OperatingSystem.IsMacOS();
     public static bool IsFreeBSD => OperatingSystem.IsFreeBSD();
+    public static bool IsApplePlatform26OrLater =>
+        (
+            IsOSX
+            || OperatingSystem.IsIOS()
+            || OperatingSystem.IsTvOS()
+            || OperatingSystem.IsMacCatalyst()
+        )
+        && Environment.OSVersion.Version.Major >= 26;
     public static bool IsInAppContainer => false;
     public static bool IsFirefox => false;
     public static bool IsNotMonoRuntime => !IsMonoRuntime;
