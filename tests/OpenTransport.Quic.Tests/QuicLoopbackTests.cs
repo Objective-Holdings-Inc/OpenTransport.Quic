@@ -190,38 +190,28 @@ public sealed class QuicLoopbackTests
 
     [Test]
     [Timeout(TimeoutMs)]
-    public async Task TheDeadConnectionOfAnEarlierClientOnTheSamePortIsNotHandedOut(
+    public async Task TheConnectionOfAnEarlierHandshakeWithTheSameKeyIsNotHandedOut(
         CancellationToken cancellationToken
     )
     {
+        // One key for every client, as for a client on the port of an earlier one
         await using QuicLoopback loopback = await QuicLoopback.StartAsync(
+            pairingKey: _ => 0,
             cancellationToken: cancellationToken
         );
-        QuicClientConnectionOptions options = loopback.ClientOptions();
-        await using (
-            QuicConnection earlier = await QuicConnection.ConnectAsync(options, cancellationToken)
-        )
-        {
-            options = loopback.ClientOptions();
-            options.LocalEndPoint = earlier.LocalEndPoint;
-        }
+        // Its server end is still in the queue of the listener, ahead of the next one
+        await using QuicConnection earlier = await QuicConnection.ConnectAsync(
+            loopback.ClientOptions(),
+            cancellationToken
+        );
 
-        // The server end of the earlier client is still in the queue of the listener, ahead of this one
         (QuicConnection client, QuicConnection server) = await loopback.ConnectAsync(
-            options,
             cancellationToken
         );
         await using (client)
         await using (server)
         {
-            await using QuicStream sent = await client.OpenOutboundStreamAsync(
-                QuicStreamType.Bidirectional,
-                cancellationToken
-            );
-            await sent.WriteAsync(new byte[1], cancellationToken);
-            await using QuicStream received = await server.AcceptInboundStreamAsync(
-                cancellationToken
-            );
+            await Assert.That(server.RemoteEndPoint.Port).IsEqualTo(client.LocalEndPoint.Port);
         }
     }
 }

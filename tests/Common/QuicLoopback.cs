@@ -18,12 +18,13 @@ internal sealed class QuicLoopback : IAsyncDisposable
     private readonly X509Certificate2 _certificate;
     private readonly bool _datagrams;
 
-    // By client port, the server end of the latest handshake from it (null: connections are not paired)
+    // By the pairing key of the client, which is its port, the server end of its latest handshake (null: not paired)
     private readonly ConcurrentDictionary<int, ServerEnd>? _ends;
 
     // The server connections that were accepted and not handed to a caller: of a direct client, or of a connect that failed
     private readonly ConcurrentDictionary<QuicConnection, bool> _kept = new();
     private readonly Func<QuicConnection, ValueTask>? _beforeHandOver;
+    private readonly Func<IPEndPoint, int> _pairingKey;
     private readonly AcceptPump _pump;
 
     private QuicLoopback(
@@ -31,7 +32,8 @@ internal sealed class QuicLoopback : IAsyncDisposable
         X509Certificate2 certificate,
         bool datagrams,
         ConcurrentDictionary<int, ServerEnd>? ends,
-        Func<QuicConnection, ValueTask>? beforeHandOver
+        Func<QuicConnection, ValueTask>? beforeHandOver,
+        Func<IPEndPoint, int> pairingKey
     )
     {
         Listener = listener;
@@ -39,6 +41,7 @@ internal sealed class QuicLoopback : IAsyncDisposable
         _datagrams = datagrams;
         _ends = ends;
         _beforeHandOver = beforeHandOver;
+        _pairingKey = pairingKey;
         _pump = new AcceptPump(AcceptOneAsync);
     }
 
@@ -56,6 +59,9 @@ internal sealed class QuicLoopback : IAsyncDisposable
     /// <param name="beforeConnectionOptions">Awaited in every handshake, by a test that holds or fails one.</param>
     /// <param name="beforeHandOver">Awaited with every accepted connection before its caller gets it, by a test.</param>
     /// <param name="pairConnections">Whether <see cref="ConnectAsync"/> can be used.</param>
+    /// <param name="pairingKey">
+    /// What tells the client of a handshake from others, its port unless a test gives several clients one key.
+    /// </param>
     /// <param name="cancellationToken">Cancels the start.</param>
     public static async Task<QuicLoopback> StartAsync(
         int maxInboundStreams = 256,
@@ -64,9 +70,11 @@ internal sealed class QuicLoopback : IAsyncDisposable
         Func<ValueTask>? beforeConnectionOptions = null,
         Func<QuicConnection, ValueTask>? beforeHandOver = null,
         bool pairConnections = true,
+        Func<IPEndPoint, int>? pairingKey = null,
         CancellationToken cancellationToken = default
     )
     {
+        pairingKey ??= client => client.Port;
         X509Certificate2 certificate = LoopbackCertificate.Create();
         ConcurrentDictionary<int, ServerEnd>? ends = pairConnections ? new() : null;
         QuicListener listener = await QuicListener.ListenAsync(
@@ -79,7 +87,7 @@ internal sealed class QuicLoopback : IAsyncDisposable
                 {
                     if (ends is not null)
                     {
-                        Expect(ends, connection, handshake);
+                        Expect(ends, pairingKey, connection, handshake);
                     }
 
                     if (beforeConnectionOptions is not null)
@@ -103,34 +111,31 @@ internal sealed class QuicLoopback : IAsyncDisposable
             },
             cancellationToken
         );
-        return new QuicLoopback(listener, certificate, datagrams, ends, beforeHandOver);
+        return new QuicLoopback(listener, certificate, datagrams, ends, beforeHandOver, pairingKey);
     }
 
     /// <summary>
     /// Connects a client to the listener and accepts the connection: the two ends of one connection, also when calls overlap. A
     /// caller gets the failure of its own handshake only.
     /// </summary>
-    public Task<(QuicConnection Client, QuicConnection Server)> ConnectAsync(
-        CancellationToken cancellationToken = default
-    ) => ConnectAsync(ClientOptions(), cancellationToken);
-
-    /// <summary>As <see cref="ConnectAsync(CancellationToken)"/>, with these options of the client.</summary>
     public async Task<(QuicConnection Client, QuicConnection Server)> ConnectAsync(
-        QuicClientConnectionOptions options,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken = default
     )
     {
         ConcurrentDictionary<int, ServerEnd> ends =
             _ends ?? throw new InvalidOperationException("Connections are not paired.");
         // Connect first, accept after: the listener queues the connection until it is accepted, so a refused connect leaves no
         // accept waiting.
-        QuicConnection client = await QuicConnection.ConnectAsync(options, cancellationToken);
+        QuicConnection client = await QuicConnection.ConnectAsync(
+            ClientOptions(),
+            cancellationToken
+        );
         ServerEnd? end = null;
         bool paired = false;
         try
         {
             // The handshake of this client ran the options callback before the client was connected
-            end = ends[client.LocalEndPoint.Port];
+            end = ends[_pairingKey(client.LocalEndPoint)];
             Task loop = _pump.Join();
             try
             {
@@ -166,18 +171,19 @@ internal sealed class QuicLoopback : IAsyncDisposable
         }
     }
 
-    // Runs in the options callback of every handshake, so also for direct clients. A later handshake from the same port
+    // Runs in the options callback of every handshake, so also for direct clients. A later handshake with the same key
     // replaces the entry. The token is canceled when the handshake fails, and never after one that succeeded
     // (docs/design/accepted-differences.md).
     private static void Expect(
         ConcurrentDictionary<int, ServerEnd> ends,
+        Func<IPEndPoint, int> pairingKey,
         QuicConnection connection,
         CancellationToken handshake
     )
     {
         var end = new ServerEnd(connection);
         int port = connection.RemoteEndPoint.Port;
-        ends[port] = end;
+        ends[pairingKey(connection.RemoteEndPoint)] = end;
         handshake.UnsafeRegister(
             _ =>
                 end.Arrived.TrySetException(
@@ -215,9 +221,10 @@ internal sealed class QuicLoopback : IAsyncDisposable
             await _beforeHandOver(connection);
         }
 
-        // Not the connection of the entry: a later handshake from the port replaced it, so the client of this one is gone
+        // Not the connection of the entry: a later handshake with the key replaced it. A port is used again only when the client
+        // that had it is gone.
         if (
-            !_ends!.TryGetValue(connection.RemoteEndPoint.Port, out ServerEnd? end)
+            !_ends!.TryGetValue(_pairingKey(connection.RemoteEndPoint), out ServerEnd? end)
             || end.Connection != connection
             || !end.Arrived.TrySetResult(connection)
         )
