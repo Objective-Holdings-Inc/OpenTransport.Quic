@@ -33,6 +33,8 @@ internal sealed class QuicLoopback : IAsyncDisposable
     public static async Task<QuicLoopback> StartAsync(
         int maxInboundStreams = 256,
         bool datagrams = true,
+        int listenBacklog = 0,
+        Func<ValueTask>? beforeConnectionOptions = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -42,21 +44,27 @@ internal sealed class QuicLoopback : IAsyncDisposable
             {
                 ListenEndPoint = new IPEndPoint(IPAddress.Loopback, 0),
                 ApplicationProtocols = [Alpn],
-                ConnectionOptionsCallback = (_, _, _) =>
-                    ValueTask.FromResult(
-                        new QuicServerConnectionOptions
+                ListenBacklog = listenBacklog,
+                ConnectionOptionsCallback = async (_, _, _) =>
+                {
+                    if (beforeConnectionOptions is not null)
+                    {
+                        await beforeConnectionOptions();
+                    }
+
+                    return new QuicServerConnectionOptions
+                    {
+                        DefaultStreamErrorCode = 0,
+                        DefaultCloseErrorCode = 0,
+                        DatagramReceiveEnabled = datagrams,
+                        MaxInboundBidirectionalStreams = maxInboundStreams,
+                        ServerAuthenticationOptions = new SslServerAuthenticationOptions
                         {
-                            DefaultStreamErrorCode = 0,
-                            DefaultCloseErrorCode = 0,
-                            DatagramReceiveEnabled = datagrams,
-                            MaxInboundBidirectionalStreams = maxInboundStreams,
-                            ServerAuthenticationOptions = new SslServerAuthenticationOptions
-                            {
-                                ApplicationProtocols = [Alpn],
-                                ServerCertificate = certificate,
-                            },
-                        }
-                    ),
+                            ApplicationProtocols = [Alpn],
+                            ServerCertificate = certificate,
+                        },
+                    };
+                },
             },
             cancellationToken
         );
@@ -68,27 +76,33 @@ internal sealed class QuicLoopback : IAsyncDisposable
         CancellationToken cancellationToken = default
     )
     {
-        ValueTask<QuicConnection> accept = Listener.AcceptConnectionAsync(cancellationToken);
+        // Connect first, accept after: the listener queues the connection until it is accepted. An accept started before a connect
+        // that is then refused stays waiting, takes the connection of another caller, and that caller hangs instead of the refusal
+        // showing.
         QuicConnection client = await QuicConnection.ConnectAsync(
-            new QuicClientConnectionOptions
-            {
-                DefaultStreamErrorCode = 0,
-                DefaultCloseErrorCode = 0,
-                DatagramReceiveEnabled = _datagrams,
-                RemoteEndPoint = Listener.LocalEndPoint,
-                ClientAuthenticationOptions = new SslClientAuthenticationOptions
-                {
-                    ApplicationProtocols = [Alpn],
-                    TargetHost = LoopbackCertificate.LoopbackName,
-                    RemoteCertificateValidationCallback = LoopbackCertificate.PinnedTo(
-                        LoopbackCertificate.Thumbprint(_certificate)
-                    ),
-                },
-            },
+            ClientOptions(),
             cancellationToken
         );
-        return (client, await accept);
+        return (client, await Listener.AcceptConnectionAsync(cancellationToken));
     }
+
+    /// <summary>The options of a client of the listener.</summary>
+    public QuicClientConnectionOptions ClientOptions() =>
+        new()
+        {
+            DefaultStreamErrorCode = 0,
+            DefaultCloseErrorCode = 0,
+            DatagramReceiveEnabled = _datagrams,
+            RemoteEndPoint = Listener.LocalEndPoint,
+            ClientAuthenticationOptions = new SslClientAuthenticationOptions
+            {
+                ApplicationProtocols = [Alpn],
+                TargetHost = LoopbackCertificate.LoopbackName,
+                RemoteCertificateValidationCallback = LoopbackCertificate.PinnedTo(
+                    LoopbackCertificate.Thumbprint(_certificate)
+                ),
+            },
+        };
 
     public async ValueTask DisposeAsync()
     {

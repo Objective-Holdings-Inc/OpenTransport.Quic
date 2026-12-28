@@ -22,6 +22,7 @@
       Include="../../tests/Common/LoopbackCertificate.cs"
       Link="Common/LoopbackCertificate.cs"
     />
+    <Compile Include="../../tests/Common/LoopbackSessions.cs" Link="Common/LoopbackSessions.cs" />
     <Compile Include="../../tests/Common/QuicLoopback.cs" Link="Common/QuicLoopback.cs" />
     <Compile
       Include="../../tests/Common/WebTransportLoopback.cs"
