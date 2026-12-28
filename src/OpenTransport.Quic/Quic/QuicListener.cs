@@ -204,14 +204,8 @@ public sealed partial class QuicListener : IAsyncDisposable
                 return StartOnPortOfIPv4Socket(endPoint.Address, alpnBuffers);
             }
 
-            // A listener on an IPv6 address receives no IPv4
-            if (endPoint.AddressFamily == AddressFamily.InterNetworkV6
-                && !endPoint.Address.Equals(IPAddress.IPv6Any)
-                && !endPoint.Address.IsIPv4MappedToIPv6)
-            {
-                return Start(endPoint, alpnBuffers);
-            }
-
+            // Checked for every address: also a listener on an IPv6 address, which receives no IPv4, makes msquic bind the
+            // dual-mode socket of the port, which a later listener on an IPv4 address shares
             using Socket? reservation = TryBind(IPAddress.Any, endPoint.Port);
             if (reservation is null)
             {

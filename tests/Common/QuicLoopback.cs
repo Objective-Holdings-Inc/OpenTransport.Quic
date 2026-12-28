@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
@@ -17,9 +19,19 @@ internal sealed class QuicLoopback : IAsyncDisposable
     private readonly X509Certificate2 _certificate;
     private readonly bool _datagrams;
 
-    private QuicLoopback(QuicListener listener, X509Certificate2 certificate, bool datagrams)
+    // The server end of each handshake, by the port of its client, and what the listener reported for failed handshakes
+    private readonly ConcurrentDictionary<int, TaskCompletionSource<QuicConnection>> _servers;
+    private readonly ConcurrentQueue<Exception> _failures = new();
+
+    private QuicLoopback(
+        QuicListener listener,
+        X509Certificate2 certificate,
+        bool datagrams,
+        ConcurrentDictionary<int, TaskCompletionSource<QuicConnection>> servers
+    )
     {
         Listener = listener;
+        _servers = servers;
         _certificate = certificate;
         _datagrams = datagrams;
     }
@@ -39,14 +51,31 @@ internal sealed class QuicLoopback : IAsyncDisposable
     )
     {
         X509Certificate2 certificate = LoopbackCertificate.Create();
+        ConcurrentDictionary<int, TaskCompletionSource<QuicConnection>> servers = new();
         QuicListener listener = await QuicListener.ListenAsync(
             new QuicListenerOptions
             {
                 ListenEndPoint = new IPEndPoint(IPAddress.Loopback, 0),
                 ApplicationProtocols = [Alpn],
                 ListenBacklog = listenBacklog,
-                ConnectionOptionsCallback = async (_, _, _) =>
+                ConnectionOptionsCallback = async (connection, _, handshake) =>
                 {
+                    // The token is canceled when the handshake fails, and never after one that succeeded
+                    // (docs/design/accepted-differences.md). A later handshake from the same port replaces the entry.
+                    var server = NewServer();
+                    int port = connection.RemoteEndPoint.Port;
+                    servers[port] = server;
+                    handshake.UnsafeRegister(
+                        _ =>
+                            server.TrySetException(
+                                new QuicException(
+                                    QuicError.InternalError,
+                                    null,
+                                    $"The server's handshake with the client on port {port} failed."
+                                )
+                            ),
+                        null
+                    );
                     if (beforeConnectionOptions is not null)
                     {
                         await beforeConnectionOptions();
@@ -68,22 +97,96 @@ internal sealed class QuicLoopback : IAsyncDisposable
             },
             cancellationToken
         );
-        return new QuicLoopback(listener, certificate, datagrams);
+        return new QuicLoopback(listener, certificate, datagrams, servers);
     }
 
-    /// <summary>Connects a client to the listener and accepts the connection: the two ends of one connection.</summary>
+    /// <summary>
+    /// Connects a client to the listener and accepts the connection: the two ends of one connection, also when calls overlap. A
+    /// caller gets the failure of its own handshake only.
+    /// </summary>
     public async Task<(QuicConnection Client, QuicConnection Server)> ConnectAsync(
         CancellationToken cancellationToken = default
     )
     {
-        // Connect first, accept after: the listener queues the connection until it is accepted. An accept started before a connect
-        // that is then refused stays waiting, takes the connection of another caller, and that caller hangs instead of the refusal
-        // showing.
+        // Connect first, accept after: the listener queues the connection until it is accepted, so a refused connect leaves no
+        // accept waiting.
         QuicConnection client = await QuicConnection.ConnectAsync(
             ClientOptions(),
             cancellationToken
         );
-        return (client, await Listener.AcceptConnectionAsync(cancellationToken));
+        int port = client.LocalEndPoint.Port;
+        TaskCompletionSource<QuicConnection> server = _servers.GetOrAdd(port, _ => NewServer());
+        bool paired = false;
+        try
+        {
+            await AcceptUntilAsync(server.Task, cancellationToken);
+            QuicConnection accepted = await server.Task;
+            paired = true;
+            return (client, accepted);
+        }
+        catch (QuicException failure) when (server.Task.IsFaulted && !_failures.IsEmpty)
+        {
+            throw new QuicException(
+                failure.QuicError,
+                null,
+                $"{failure.Message} The listener reported: {string.Join(" | ", _failures)}"
+            );
+        }
+        finally
+        {
+            _servers.TryRemove(KeyValuePair.Create(port, server));
+            if (!paired)
+            {
+                await client.DisposeAsync();
+            }
+        }
+    }
+
+    private static TaskCompletionSource<QuicConnection> NewServer() =>
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // Accepts connections, of this or other callers, until the server end of this one is there. The accept is canceled then,
+    // so none is left waiting.
+    private async Task AcceptUntilAsync(
+        Task<QuicConnection> own,
+        CancellationToken cancellationToken
+    )
+    {
+        using var served = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        while (!own.IsCompleted)
+        {
+            Task<QuicConnection> accept = Listener.AcceptConnectionAsync(served.Token).AsTask();
+            if (await Task.WhenAny(accept, own) == own)
+            {
+                await served.CancelAsync();
+            }
+
+            await ((Task)accept).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            if (accept.IsCompletedSuccessfully)
+            {
+                QuicConnection connection = await accept;
+                if (
+                    !_servers
+                        .GetOrAdd(connection.RemoteEndPoint.Port, _ => NewServer())
+                        .TrySetResult(connection)
+                )
+                {
+                    await connection.DisposeAsync();
+                }
+            }
+            else if (accept.Exception?.InnerException is { } failure)
+            {
+                if (failure is ObjectDisposedException)
+                {
+                    await accept;
+                }
+
+                // The listener does not say whose handshake this was; the one that failed knows it from its token
+                _failures.Enqueue(failure);
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
     }
 
     /// <summary>The options of a client of the listener.</summary>

@@ -68,7 +68,11 @@ public sealed class ListenerPortTests
         holder.Bind(new IPEndPoint(IPAddress.Any, 0));
         int port = ((IPEndPoint)holder.LocalEndPoint!).Port;
 
-        foreach (IPAddress address in (IPAddress[])[IPAddress.Loopback, IPAddress.IPv6Any])
+        // [::1] first: a listener started there would make msquic bind the port, which the one on 127.0.0.1 then shares
+        foreach (
+            IPAddress address in (IPAddress[])
+                [IPAddress.IPv6Loopback, IPAddress.Loopback, IPAddress.IPv6Any]
+        )
         {
             await Assert
                 .That(async () =>

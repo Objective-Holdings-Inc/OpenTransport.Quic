@@ -1,3 +1,5 @@
+using System;
+using System.Security.Authentication;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -45,5 +47,57 @@ public sealed class QuicLoopbackTests
             cancellationToken
         );
         await Assert.That(server.RemoteEndPoint.Port).IsEqualTo(client.LocalEndPoint.Port);
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task TheFailedHandshakeOfOneCallerDoesNotReachTheNext(
+        CancellationToken cancellationToken
+    )
+    {
+        int handshakes = 0;
+        await using QuicLoopback loopback = await QuicLoopback.StartAsync(
+            beforeConnectionOptions: () =>
+                Interlocked.Increment(ref handshakes) == 1
+                    ? throw new InvalidOperationException("The first handshake fails.")
+                    : ValueTask.CompletedTask,
+            cancellationToken: cancellationToken
+        );
+
+        await Assert
+            .That(() => loopback.ConnectAsync(cancellationToken))
+            .Throws<AuthenticationException>();
+
+        // The listener queued the failure of the first handshake ahead of this connection
+        (QuicConnection client, QuicConnection server) = await loopback.ConnectAsync(
+            cancellationToken
+        );
+        await client.DisposeAsync();
+        await server.DisposeAsync();
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task TheConnectionOfAnotherClientIsNotTakenForTheCallersOwn(
+        CancellationToken cancellationToken
+    )
+    {
+        await using QuicLoopback loopback = await QuicLoopback.StartAsync(
+            cancellationToken: cancellationToken
+        );
+        // Connected first and never accepted: it is ahead of the next connection in the queue of the listener
+        await using QuicConnection other = await QuicConnection.ConnectAsync(
+            loopback.ClientOptions(),
+            cancellationToken
+        );
+
+        (QuicConnection client, QuicConnection server) = await loopback.ConnectAsync(
+            cancellationToken
+        );
+        await using (client)
+        await using (server)
+        {
+            await Assert.That(server.RemoteEndPoint.Port).IsEqualTo(client.LocalEndPoint.Port);
+        }
     }
 }

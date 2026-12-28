@@ -65,7 +65,10 @@ internal sealed class OpenTransportQuicHarness : IEchoHarness, IDatagramHarness
 
     public async ValueTask ConnectAsync()
     {
-        (QuicConnection client, QuicConnection server) = await _loopback.ConnectAsync();
+        // The same steps as the System.Net.Quic harness, without what the helper does to pair overlapping connects
+        ValueTask<QuicConnection> accept = _loopback.Listener.AcceptConnectionAsync();
+        QuicConnection client = await QuicConnection.ConnectAsync(_loopback.ClientOptions());
+        QuicConnection server = await accept;
         await client.DisposeAsync();
         await server.DisposeAsync();
     }

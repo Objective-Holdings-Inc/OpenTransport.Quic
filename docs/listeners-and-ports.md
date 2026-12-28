@@ -64,7 +64,8 @@ The library binds the port for IPv4 first and keeps that socket open until msqui
 - **Explicit port:** when the IPv4 bind fails and an IPv6 bind of the same port succeeds, an IPv4 socket that is not msquic's holds
   it, and the listener reports address-in-use (`SocketError.AddressAlreadyInUse`). When both fail, msquic decides: its own socket,
   which listeners with different ALPNs share and which lives as long as a connection accepted on it, holds both.
-- A listener on an IPv6 address other than `[::]` receives no IPv4, and an explicit port of it is not checked.
+- Every explicit port is checked, also that of a listener on an IPv6 address other than `[::]`. It receives no IPv4, but msquic
+  binds the dual-mode port for it, which a later listener on an IPv4 address would share.
 
 One listener start runs at a time in the process. This also keeps two listeners that start together on one port from failing each
 other, which msquic does on macOS by itself.
