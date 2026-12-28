@@ -3,7 +3,8 @@
   "msquic": {
     "version": "2.6.5",
     "tag": "v2.6.5",
-    "commit": "a184457bfdc955bf06591583e8b95e0c84267bcb"
+    "commit": "a184457bfdc955bf06591583e8b95e0c84267bcb",
+    "repository": "https://github.com/microsoft/msquic.git"
   },
   "windows": {
     "package": {
@@ -34,11 +35,17 @@
     "quictlsCommit": "ff36838bb69801cad56823159a036977bcbe5c75",
     "tls": "quictls",
     "signing": "adhoc",
-    "files": {
-      "osx-arm64": {
-        "sha256": "bae520e39c34887971f58398f722791327330e76cc899ea0026e7449666d1b46",
-        "size": 3503408
+    "reproducible": [
+      {
+        "toolchain": {
+          "clang": "Apple clang version 21.0.0 (clang-2100.4.1.1)",
+          "linker": "@(#)PROGRAM:ld PROJECT:ld-27106.1",
+          "sdk": "26B118",
+          "cmake": "cmake version 3.22.1-g37088a8"
+        },
+        "sha256": "23d6040c7ceedbd8e134e897f30eceaa789df27df7a4d88cfa690892e286fb97",
+        "size": 3434128
       }
-    }
+    ]
   }
 }

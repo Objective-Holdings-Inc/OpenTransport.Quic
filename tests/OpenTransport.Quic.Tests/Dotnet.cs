@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -9,9 +10,25 @@ namespace OpenTransport.Quic.Tests;
 internal static class Dotnet
 {
     /// <summary>Runs the command and returns its exit code and output. <paramref name="packages"/> replaces the global package folder.</summary>
+    internal static Task<(int ExitCode, string Output)> RunAsync(
+        string workingDirectory,
+        string? packages,
+        CancellationToken cancellationToken,
+        params string[] arguments
+    ) =>
+        RunAsync(
+            workingDirectory,
+            packages,
+            new Dictionary<string, string>(),
+            cancellationToken,
+            arguments
+        );
+
+    /// <summary>The same with <paramref name="environment"/> added to the command's environment.</summary>
     internal static async Task<(int ExitCode, string Output)> RunAsync(
         string workingDirectory,
         string? packages,
+        IReadOnlyDictionary<string, string> environment,
         CancellationToken cancellationToken,
         params string[] arguments
     )
@@ -32,6 +49,11 @@ internal static class Dotnet
         if (packages is not null)
         {
             startInfo.Environment["NUGET_PACKAGES"] = packages;
+        }
+
+        foreach ((string name, string value) in environment)
+        {
+            startInfo.Environment[name] = value;
         }
 
         using Process process = Process.Start(startInfo)!;

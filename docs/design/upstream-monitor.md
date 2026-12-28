@@ -201,7 +201,7 @@ jobs:
         if: steps.compare.outputs.changed == 'true'
         run: |
           git config user.name "upstream-monitor"
-          git config user.email "noreply@objective.holdings"
+          git config user.email "noreply@git.objective.holdings"
           dir="$RUNNER_TEMP/state-branch"
           if [ "$HAS_STATE_BRANCH" = "true" ]; then
             git worktree add --detach "$dir" FETCH_HEAD
@@ -216,7 +216,7 @@ jobs:
 
 Notes:
 
-- The commit identity is the repository's required `noreply@objective.holdings` address, so the
+- The commit identity is the repository's required `noreply@git.objective.holdings` address, so the
   commit-email check in CI would accept it (it does not run on this branch anyway).
 - Action references follow `ci.yml` (major tags). Pinning both workflows to commit SHAs is
   recommended in one change for the whole repository.

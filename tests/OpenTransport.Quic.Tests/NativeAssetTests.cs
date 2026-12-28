@@ -16,8 +16,9 @@ using TUnit.Core;
 namespace OpenTransport.Quic.Tests;
 
 /// <summary>
-/// Design lock D3 and the packaged native libraries. The Windows and macOS files are staged by
-/// <c>Scripts/FetchNative.cs</c>; a test that needs a staged file is skipped, with the command to run, when there is none.
+/// Design lock D3 and the packaged native libraries. The Windows files are staged by <c>Scripts/FetchNative.cs</c>, the macOS
+/// one is built and staged by <c>Scripts/BuildMsQuic.cs</c>; a test that needs a staged file is skipped, with the command to
+/// run, when there is none.
 /// </summary>
 public sealed partial class NativeAssetTests
 {
@@ -106,13 +107,25 @@ public sealed partial class NativeAssetTests
             );
         }
 
-        JsonElement dylib = macos.GetProperty("files").GetProperty("osx-arm64");
-        hashes.Add(dylib.GetProperty("sha256").GetString()!);
-        Check(
-            Sha256Digest().IsMatch(hashes[^1]),
-            "osx-arm64: sha256 is not 64 lower-case hex digits"
-        );
-        Check(dylib.GetProperty("size").GetInt64() > 0, "osx-arm64: size is not positive");
+        foreach (JsonElement pin in macos.GetProperty("reproducible").EnumerateArray())
+        {
+            string sha256 = pin.GetProperty("sha256").GetString()!;
+            hashes.Add(sha256);
+            Check(
+                Sha256Digest().IsMatch(sha256),
+                "osx-arm64: sha256 is not 64 lower-case hex digits"
+            );
+            Check(pin.GetProperty("size").GetInt64() > 0, "osx-arm64: size is not positive");
+            foreach (string tool in (string[])["clang", "linker", "sdk", "cmake"])
+            {
+                Check(
+                    !string.IsNullOrEmpty(
+                        pin.GetProperty("toolchain").GetProperty(tool).GetString()
+                    ),
+                    $"osx-arm64: a pinned hash does not name its {tool}"
+                );
+            }
+        }
 
         // The notices name what the package redistributes, so they must carry the same pins.
         foreach (
@@ -187,25 +200,28 @@ public sealed partial class NativeAssetTests
         if (!File.Exists(path))
         {
             Skip.Test(
-                "no macOS libmsquic.dylib is staged under artifacts/native; run 'dotnet Scripts/FetchNative.cs --osx-dylib <path>'."
+                "no macOS libmsquic.dylib is staged under artifacts/native; run 'dotnet Scripts/BuildMsQuic.cs'."
             );
         }
 
-        JsonElement pin = NativePins
-            .Root.GetProperty("macos")
-            .GetProperty("files")
-            .GetProperty("osx-arm64");
         List<string> problems = SelfContainmentProblems(
             MachOFile.Parse(await File.ReadAllBytesAsync(path))
         );
-        if (NativePins.Sha256(path) != pin.GetProperty("sha256").GetString())
+        // NativeRecordTests covers what the check refuses; this is the staged file and its own record
+        JsonElement record = JsonElement.Parse(
+            await File.ReadAllTextAsync(Path.ChangeExtension(path, ".build.json"))
+        );
+        if (NativePins.Sha256(path) != record.GetProperty("sha256").GetString())
         {
-            problems.Add("sha256 differs from the pin");
+            problems.Add("sha256 differs from the build record");
         }
 
-        if (new FileInfo(path).Length != pin.GetProperty("size").GetInt64())
+        if (
+            record.GetProperty("msquicCommit").GetString()
+            != NativePins.Root.GetProperty("msquic").GetProperty("commit").GetString()
+        )
         {
-            problems.Add("size differs from the pin");
+            problems.Add("the build record names another msquic commit than the pin");
         }
 
         await Assert.That(problems).IsEmpty();
@@ -275,7 +291,7 @@ public sealed partial class NativeAssetTests
         if (!File.Exists(packaged))
         {
             Skip.Test(
-                $"{name} is not beside the test binaries; stage it with Scripts/FetchNative.cs and build again."
+                $"{name} is not beside the test binaries; stage it (Scripts/FetchNative.cs on Windows, Scripts/BuildMsQuic.cs on macOS) and build again."
             );
         }
 

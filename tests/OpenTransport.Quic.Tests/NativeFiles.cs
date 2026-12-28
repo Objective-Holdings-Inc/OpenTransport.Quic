@@ -9,7 +9,7 @@ using System.Text.Json;
 
 namespace OpenTransport.Quic.Tests;
 
-/// <summary><c>eng/msquic.json</c> and the staged native files (<c>artifacts/native/&lt;rid&gt;</c>, written by <c>Scripts/FetchNative.cs</c>).</summary>
+/// <summary><c>eng/msquic.json</c> and the staged native files (<c>artifacts/native/&lt;rid&gt;</c>, written by <c>Scripts/FetchNative.cs</c> and <c>Scripts/BuildMsQuic.cs</c>).</summary>
 internal static class NativePins
 {
     internal static JsonElement Root { get; } =

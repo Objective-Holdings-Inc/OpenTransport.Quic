@@ -11,7 +11,7 @@ may refine.
 | [lift-inventory.md](lift-inventory.md) | Every `System.Net.Quic` source file, its verdict, its internal dependencies and their public replacements; the exact public surface to reproduce |
 | [datagram-api.md](datagram-api.md) | The datagram API we add, alternatives, and the migration to a future .NET API |
 | [datagram-upstream-comparison.md](datagram-upstream-comparison.md) | Our datagram shapes against dotnet/runtime#53533 and #123418; a draft for a possible upstream comment, never posted without the owner |
-| [native-build-and-packaging.md](native-build-and-packaging.md) | How msquic is obtained per RID, the macOS build recipe, NuGet layout, pinning and supply chain |
+| [native-build-and-packaging.md](native-build-and-packaging.md) | How msquic is obtained per RID, the macOS build from source, NuGet layout, pinning and supply chain |
 | [engine-seam.md](engine-seam.md) | The managed seam that would let another QUIC engine replace msquic (step 4 contingency) |
 | [test-strategy.md](test-strategy.md) | Upstream tests to port, conformance, analyzers, benchmarks |
 | [benchmarks.md](benchmarks.md) | Benchmark harness (QUIC and WebTransport layers), deterministic allocation gates, the A/B method for later timing gates, first results |
@@ -65,8 +65,9 @@ Every statement about upstream code is pinned to one of these refs.
   `System.Net.Quic` internals. See [datagram-api.md](datagram-api.md).
 - Native libraries: Windows reuses the Schannel msquic (Microsoft's signed NuGet package, shipped as
   `opentransport-msquic.dll`; the copy .NET ships when there is no packaged file); Linux uses the distribution / packages.microsoft.com `libmsquic.so.2`,
-  exactly like `System.Net.Quic`; macOS ships our own `libmsquic.dylib` built from `msquic@v2.6.5`
-  with quictls statically linked. msquic CI builds macOS but does not run its tests there
+  exactly like `System.Net.Quic`; macOS uses our own `libmsquic.dylib`, built from `msquic@v2.6.5`
+  with quictls statically linked, in our package (the release pack builds it on a Mac arm64 and packs with
+  `-p:RequireMacOsAsset=true`; a source checkout runs `Scripts/BuildMsQuic.cs`). msquic CI builds macOS but does not run its tests there
   [verified: `.github/workflows/test.yml`@msquic v2.6.4].
 
 - Native AOT and trimming: the lifted layer already reaches msquic only through
@@ -111,5 +112,5 @@ Reversible; each can be reopened by the owner.
 5. Tests: keep xunit for the ported upstream functional suite (a separate project, so a
    contribution stays easy) and TUnit for our own tests.
 6. `.editorconfig`: copy dotnet/runtime's whole file with attribution.
-7. macOS signing: ad-hoc for now (owner ruling: `codesign -s -`); the signing step is a
-   parameter so a Developer ID plus notarisation switches in later. See `../macos-signing.md`.
+7. macOS signing: ad-hoc for now (owner ruling: `codesign -s -`), done by `Scripts/BuildMsQuic.cs`; a Developer ID and
+   notarisation would be a change to it. See `../macos-signing.md`.

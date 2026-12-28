@@ -1,12 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     Content-only package: msquic native libraries as runtimes/<rid>/native assets, no managed code.
-    The libraries are not built here. Scripts/FetchNative.cs verifies them against eng/msquic.json and stages
-    them under artifacts/native/<rid>/; this project packs what is staged (docs/design/native-build-and-packaging.md).
+    The libraries are not built here. Under artifacts/native/<rid>/, Scripts/FetchNative.cs stages the Windows ones,
+    verified against eng/msquic.json, and Scripts/BuildMsQuic.cs builds the macOS one from the pinned source; this
+    project packs what is staged (docs/design/native-build-and-packaging.md).
       win-x64, win-arm64   required to pack (Microsoft's signed msquic.dll, byte for byte, as opentransport-msquic.dll:
                            under its own name the SDK replaces it at publish with the shared framework's file)
-      osx-arm64            required to pack only with -p:RequireMacOsAsset=true (a release); otherwise it is
-                           packed when staged and reported by a message when it is not
+      osx-arm64            required to pack only with -p:RequireMacOsAsset=true; otherwise it is
+                           packed when staged and reported by a message when it is not. The release pack builds it on a
+                           Mac (arm64) and passes that property
     Linux uses the system libmsquic and ships nothing.
   -->
   <PropertyGroup>
@@ -73,9 +75,23 @@
       Pack="false"
       CopyToOutputDirectory="PreserveNewest"
       CopyToPublishDirectory="PreserveNewest"
-      Condition="$(NativeBuildRid.StartsWith('osx-')) And Exists('$(StagedNativeDirectory)$(NativeBuildRid)/libmsquic.dylib')"
+      Condition="'$(NativeBuildRid)' == 'osx-arm64' And Exists('$(StagedNativeDirectory)osx-arm64/libmsquic.dylib')"
     />
   </ItemGroup>
+
+  <!-- The library copied above is checked first, like the one a pack takes: a file left by an earlier pin or script, or
+       changed since its build, fails the build. AssignTargetPaths runs before every copy to an output or publish folder,
+       in this project and in those that reference it. -->
+  <Target
+    Name="VerifyCopiedMacOsLibrary"
+    BeforeTargets="AssignTargetPaths"
+    Condition="'$(NativeBuildRid)' == 'osx-arm64' And Exists('$(StagedNativeDirectory)osx-arm64/libmsquic.dylib')"
+  >
+    <Exec
+      Command="dotnet &quot;$(MSBuildThisFileDirectory)../../Scripts/FetchNative.cs&quot; --verify-staged &quot;$(StagedNativeDirectory).&quot;"
+      WorkingDirectory="$(MSBuildThisFileDirectory)"
+    />
+  </Target>
 
   <Target Name="RequireStagedNativeAssets" BeforeTargets="GenerateNuspec">
     <Error
@@ -84,7 +100,7 @@
     />
     <Error
       Condition="'$(RequireMacOsAsset)' == 'true' And !Exists('$(StagedNativeDirectory)osx-arm64/libmsquic.dylib')"
-      Text="OpenTransport.Quic.Native: RequireMacOsAsset is true but libmsquic.dylib is not staged under $(StagedNativeDirectory). Run 'dotnet Scripts/FetchNative.cs --osx-dylib &lt;path to the macOS build&gt;' first."
+      Text="OpenTransport.Quic.Native: RequireMacOsAsset is true but libmsquic.dylib is not staged under $(StagedNativeDirectory). Run 'dotnet Scripts/BuildMsQuic.cs' on a Mac (arm64) first; on another host, copy its libmsquic.dylib and libmsquic.build.json there."
     />
     <Message
       Condition="'$(RequireMacOsAsset)' != 'true' And !Exists('$(StagedNativeDirectory)osx-arm64/libmsquic.dylib')"

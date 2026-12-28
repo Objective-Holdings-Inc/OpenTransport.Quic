@@ -2,8 +2,8 @@
 
 1. Read `AGENTS.md` (the binding contract), `CONTEXT.md` (vocabulary) and `DESIGN-LOCK.md`
    (decisions that change only with the owner's say-so).
-2. Before your first commit in a clone: `git config user.email noreply@objective.holdings`
-   (author and committer email must be that address; CI checks it).
+2. Before your first commit in a clone: `git config user.email noreply@git.objective.holdings`
+   (author and committer email must be that address; CI checks it, and still accepts the address of the earlier commits).
 3. Build and test: `dotnet tool restore`, `dotnet csharpier check .`, `dotnet build`, `dotnet test --max-parallel-test-modules 1`
    (one test process at a time; see `docs/listeners-and-ports.md`).
 4. Public API changes update `PublicAPI.Unshipped.txt` in the same change.

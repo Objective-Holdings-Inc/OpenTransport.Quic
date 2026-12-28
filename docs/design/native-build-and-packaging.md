@@ -41,7 +41,7 @@ stated.
 | --- | --- | --- |
 | `win-x64`, `win-arm64` | Microsoft's signed nuget.org package `Microsoft.Native.Quic.MsQuic.Schannel` 2.6.5 (MIT), repackaged unmodified: `build/native/bin/{x64,arm64}/msquic.dll` becomes `runtimes/win-{x64,arm64}/native/opentransport-msquic.dll` in `OpenTransport.Quic.Native` (§ 3 says why the name differs) [verified: package listing]. (The package also carries x86; we do not ship it.) The shared framework's own copy is the loader's fallback | **Packaged**, decision 2 as changed on 2026-12-01 (§ 2a). Pins, hashes and the fetch script: § 6 |
 | `linux-x64`, `linux-arm64` | (a) the distribution or packages.microsoft.com `libmsquic` (`libmsquic.so.2`), exactly what `System.Net.Quic` loads [verified: `MsQuicApi.cs` L115-L116]; (b) our own build bundled under `runtimes/linux-*/native` | **(a)**, open decision 3. Bundling means a second OpenSSL in the process; msquic's answer (`QUIC_OPENSSL_SYMBOL_PREFIX`) works only on Linux static builds today [verified: `CMakeLists.txt` L843-L862]. Revisit if runtime#137461 (no libmsquic for OpenSSL 4 / Ubuntu 26.10) is not fixed upstream before we need 26.10 |
-| `osx-arm64`, `osx-x64` | our own build from source, `quictls` statically linked (§ 3), shipped in our package | Required by `DESIGN-LOCK.md` D3. Per-RID dylibs, not a universal binary (msquic can `lipo` with `scripts/merge-darwin.ps1` [verified: tree], but NuGet already selects per RID). Only `osx-arm64` is built and pinned so far |
+| `osx-arm64`, `osx-x64` | our own build from source, `quictls` statically linked (§ 3), shipped in our package: the release pack builds it on a Mac (arm64) and packs with `-p:RequireMacOsAsset=true`; a source checkout builds it itself (§ 4) | Required by `DESIGN-LOCK.md` D3. Per-RID dylibs, not a universal binary (msquic can `lipo` with `scripts/merge-darwin.ps1` [verified: tree], but NuGet already selects per RID). Only `osx-arm64` is built so far |
 
 macOS support caveats, all of which we accept knowingly:
 
@@ -150,13 +150,13 @@ library's loaded file is among the modules. On Linux it asserts the same and rep
   MIT, quictls/OpenSSL Apache-2.0). `osx-x64` is not built yet, so it is not packed. Linux ships
   nothing (decision 3). The one warning a package without code cannot avoid, CS2008 (no source
   files), is suppressed in that project with a comment.
-- The libraries are not built or committed (`*.dll` and `*.dylib` are git-ignored).
-  `dotnet Scripts/FetchNative.cs` stages them under `artifacts/native/<rid>/` after checking them
-  against `eng/msquic.json` (§ 6); the project packs what is staged, after `FetchNative.cs --verify-staged` has
-  checked every staged file against the pin again, so a file left by an earlier pin fails the pack. A pack with a
-  Windows file
+- No library is committed (`*.dll` and `*.dylib` are git-ignored). Under `artifacts/native/<rid>/`,
+  `dotnet Scripts/FetchNative.cs` stages the Windows ones after checking them against `eng/msquic.json`, and
+  `dotnet Scripts/BuildMsQuic.cs` builds and stages the macOS one (§ 4). The project packs what is staged, after
+  `FetchNative.cs --verify-staged` has checked every staged file again (§ 6), so a file left by an earlier pin fails the
+  pack. A pack with a Windows file
   missing fails with an error that names the command. The macOS file is packed when staged and
-  required only with `-p:RequireMacOsAsset=true` (a release build); otherwise the pack prints a
+  required only with `-p:RequireMacOsAsset=true`; otherwise the pack prints a
   message that the package has no macOS library.
 - NuGet copies the matching `runtimes/<rid>/native` file into the output for RID-specific builds
   and publishes (next to the executable); for portable (RID-less) framework-dependent builds the
@@ -182,80 +182,53 @@ library's loaded file is among the modules. On Linux it asserts the same and rep
   `dlopen`, so this only matters for anything that links it at build time, such as the static
   AOT option in § 5).
 
-## 4. macOS build recipe (to run on the Mac host)
+## 4. macOS build from source
 
-Run as a normal user. The build writes its own directory into the library, so build in a neutral directory with no account
-name in it, and copy the finished dylib somewhere that survives reboots. Each step states the check that must pass before the
-next one.
+The published `OpenTransport.Quic.Native` package carries `libmsquic.dylib` (`DESIGN-LOCK.md` D3; owner decision,
+2026-12-28): the release pack builds it on a Mac (arm64), packs with `-p:RequireMacOsAsset=true` and compares the file in
+the `.nupkg` with the staged one (`docs/release.md` of OpenTransport.NET). A source checkout builds it on its own Mac.
+Both run `dotnet Scripts/BuildMsQuic.cs`, and nothing is uploaded on its own to a GitHub release. The script is the recipe; this section says what it does and why.
 
-```sh
-# 0. Tools. Xcode command line tools, CMake >= 3.16, PowerShell 7 (msquic's build script).
-xcode-select -p                      # prints a developer directory
-cmake --version                      # >= 3.16
-pwsh --version                       # >= 7
-/usr/bin/openssl version -d          # note OPENSSLDIR; must be a root-owned system path
+It needs macOS on arm64, the Xcode command line tools, git, CMake on `PATH` (msquic needs 3.16 or later) and network
+access to github.com. It does not use msquic's `scripts/build.ps1`, so it needs no PowerShell.
 
-# 1. Pinned source.
-export MSQUIC_TAG=v2.6.5
-export MSQUIC_SHA=a184457bfdc955bf06591583e8b95e0c84267bcb
-export QUICTLS_SHA=ff36838bb69801cad56823159a036977bcbe5c75
-export WORK="/private/tmp/msquic-$MSQUIC_TAG"
-mkdir -m 700 "$WORK" || exit 1   # fails when it exists: a directory another user created first stops the build
-git clone --branch "$MSQUIC_TAG" --depth 1 https://github.com/microsoft/msquic.git "$WORK/src"
-test "$(git -C "$WORK/src" rev-parse HEAD)" = "$MSQUIC_SHA" || exit 1
-test "$(git -C "$WORK/src" ls-tree HEAD submodules/quictls | awk '{print $3}')" = "$QUICTLS_SHA" || exit 1
-git -C "$WORK/src" submodule update --init --depth 1 submodules/quictls
+1. **A fresh directory**, `/private/tmp/opentransport-msquic-<version>`, made with mode 700. The script stops when it
+   exists, so it never builds in a directory another user made. The path is fixed because the build writes it into the
+   library (the `__FILE__` strings of msquic's assertions) and it holds no account name. Every tool runs with an
+   environment the script makes: a fixed `PATH` (`/usr/bin` first, so the OpenSSL configure step takes `OPENSSLDIR` from
+   the system `openssl`, `/private/etc/ssl`, § 1), `HOME` in that directory and no system git configuration. Three things
+   come from the caller: the directory of the `cmake` found on `PATH` (added at the end of the fixed `PATH`),
+   `DEVELOPER_DIR` and the proxy settings (`http_proxy`, `https_proxy`, `HTTPS_PROXY`, `no_proxy`).
+2. **Pinned source.** It clones the tag of `eng/msquic.json` and refuses a `HEAD` other than the pinned commit, a
+   quictls submodule entry other than the pinned one, and a submodule checkout that is not at it.
+3. **Build** with CMake and `Unix Makefiles`: `RelWithDebInfo`, `arm64`, deployment target 13.0, `QUIC_TLS_LIB=quictls`,
+   `QUIC_ENABLE_LOGGING=OFF`, `QUIC_TELEMETRY_ASSERTS=ON`, tests, tools and perf off, and the linker flag `-S`, which
+   leaves out the debug map (it holds the times of the object files). The install name is then set to
+   `@rpath/libmsquic.dylib` and the file signed ad hoc.
+4. **Checks**, all of which must pass before anything is staged: `arm64` only; the two exports `_MsQuicOpenVersion` and
+   `_MsQuicClose`; links only `/usr/lib` and system frameworks; no home or account path in the file; minimum macOS not
+   above 14.0, which is what the .NET 11 runtime asks for; a valid ad-hoc signature; `OPENSSLDIR` is `/private/etc/ssl`; and the loaded library reports the
+   pinned commit and version.
+5. **Stage** `artifacts/native/osx-arm64/libmsquic.dylib` with `libmsquic.build.json`: the msquic and quictls commits,
+   the SHA-256 of the script, the toolchain (clang, linker, SDK build, CMake) and the SHA-256 and size of the library.
+   The work directory is removed; after a failure it stays, for reading. Exit codes: 0 staged, 1 a check or a build step
+   failed, 2 usage or a host that cannot build it, 3 staged but the work directory could not be removed.
 
-# 2. Build each architecture with msquic's own script (same path as msquic CI).
-#    PATH puts /usr/bin first so the OpenSSL configure step picks the system openssl's
-#    OPENSSLDIR (see section 1), never a user-writable Homebrew prefix.
-cd "$WORK/src"
-for arch in arm64 x64; do
-  PATH="/usr/bin:/bin:/usr/sbin:/sbin:$(dirname "$(command -v cmake)"):$(dirname "$(command -v pwsh)")" \
-    pwsh ./scripts/build.ps1 -Config Release -Platform macos -Arch "$arch" -Tls quictls \
-      -DisableTest -DisableTools -DisablePerf
-done
-# Equivalent plain CMake for one arch, if the script is not usable:
-#   cmake -S . -B build/macos/arm64_quictls -DCMAKE_BUILD_TYPE=Release \
-#     -DCMAKE_OSX_ARCHITECTURES=arm64 -DQUIC_TLS_LIB=quictls \
-#     -DQUIC_BUILD_TEST=OFF -DQUIC_BUILD_TOOLS=OFF -DQUIC_BUILD_PERF=OFF
-#   cmake --build build/macos/arm64_quictls --config Release
+**Reproducibility** (measured on one Mac, 2026-12-28). Two builds from fresh directories at the same path were identical
+byte for byte. A build from another path differed: same size, other bytes, because of the embedded source paths. The
+library therefore depends on the source commits, the script (flags and path), clang, the linker, the SDK and CMake.
+`macos.reproducible` in `eng/msquic.json` names a toolchain with the hash it gave; a build with that toolchain must give
+that hash, and `--verify-staged` requires it too. A build with another toolchain is accepted on the source, the flags and
+the checks. That two machines with the same toolchain give the same file is [unverified].
 
-# 3. Collect, fix the install name, sign ad hoc, and inspect.
-for pair in "arm64 osx-arm64" "x64 osx-x64"; do
-  set -- $pair
-  lib="$(ls artifacts/bin/macos/${1}_Release_quictls/libmsquic*.dylib | head -n1)"
-  mkdir -p "$WORK/out/$2"
-  cp -L "$lib" "$WORK/out/$2/libmsquic.dylib"
-  install_name_tool -id @rpath/libmsquic.dylib "$WORK/out/$2/libmsquic.dylib"
-  codesign --force --sign - "$WORK/out/$2/libmsquic.dylib"
-  otool -L "$WORK/out/$2/libmsquic.dylib"      # only /usr/lib/* and CoreFoundation/Security
-  nm -gU "$WORK/out/$2/libmsquic.dylib"        # only _MsQuicOpenVersion and _MsQuicClose
-  lipo -info "$WORK/out/$2/libmsquic.dylib"    # one architecture, matching $1
-  otool -l "$WORK/out/$2/libmsquic.dylib" | grep -A3 LC_BUILD_VERSION   # minos
-  shasum -a 256 "$WORK/out/$2/libmsquic.dylib"
-  if strings "$WORK/out/$2/libmsquic.dylib" | grep -q /Users/; then exit 1; fi   # no home directory in the file
-done
+The record is the builder's own, unauthenticated statement: it says that the file is what a build of this checkout's
+script wrote from the pinned source, and nothing signs it. `--verify-staged` catches a file or a record left by another
+pin or script and a file changed since, not someone who can write to the checkout: they can write the record too. Only a
+pinned hash compares the file with something outside the record, and the check says which of the two it did.
 
-# 4. Prove it: the datagram loopback test from the Q1 spike, with the asset beside the test
-#    binary, on arm64 (and under Rosetta for x64 if the host is Apple Silicon).
-```
-
-Notes:
-
-- The artifact path in step 3 follows msquic's `artifacts/bin/<platform>/<arch>_<config>_<tls>`
-  layout [unverified on macOS: adjust after the first run and update this recipe].
-- The deployment target (`minos`) must not exceed .NET 11's minimum supported macOS; set
-  `CMAKE_OSX_DEPLOYMENT_TARGET` if the default is
-  the build host's version [unverified: what msquic sets by default].
-- The checks in step 3 become `NativeAssetTests.MacOsAssetIsSelfContained` (D3 guard): no
-  `libssl`/`libcrypto` dependency, two exported symbols, one architecture.
-- Signing: arm64 macOS refuses unsigned code, and the linker already ad-hoc signs; the explicit
-  `codesign --sign -` reseals after `install_name_tool`. Hardened-runtime apps with library
-  validation load a dylib only if it is signed by the same team or the app re-signs it, which is
-  normal for embedded dylibs; notarisation needs every Mach-O signed with a Developer ID and a
-  secure timestamp. Open decision 7: we sign with our Developer ID in CI, or ship ad hoc and
-  document that apps re-sign.
+The script takes the checkout from its own path, not from the current directory, and refuses to run while a `DYLD_*`
+variable is set, because it loads the library it built into its own process. The record holds `developerDir` when
+`DEVELOPER_DIR` was set.
 
 ## 5. Loading, single-file and Native AOT
 
@@ -332,25 +305,28 @@ Notes:
 
 ## 6. Version pinning and supply chain
 
-- One pin file, `eng/msquic.json`: the msquic tag and commit, for Windows the Microsoft package
+- One pin file, `eng/msquic.json`: the msquic repository, tag and commit; for Windows the Microsoft package
   (id, version, nupkg SHA-256, author certificate SHA-256) and the SHA-256, file version and
-  machine of each extracted `msquic.dll` (staged and shipped as `opentransport-msquic.dll`), for macOS the quictls commit and the SHA-256 and size of
-  the dylib. (The minimum runtime version, 2.2.2, is upstream's own gate [verified:
-  `MsQuicApi.cs` L23].) `NativeAssetTests.PinFileIsConsistent` cross-checks the file with
+  machine of each extracted `msquic.dll` (staged and shipped as `opentransport-msquic.dll`); for macOS the quictls commit
+  and the toolchains whose builds have a pinned hash (§ 4). (The minimum runtime version, 2.2.2, is upstream's own gate
+  [verified: `MsQuicApi.cs` L23].) `NativeAssetTests.PinFileIsConsistent` cross-checks the file with
   `THIRD-PARTY-NOTICES.md`.
-- `Scripts/FetchNative.cs` is the only way the libraries get staged. For Windows it downloads (or
+- `Scripts/FetchNative.cs` stages the Windows libraries. It downloads (or
   reuses the cached copy under `artifacts/cache`) the nupkg, compares its SHA-256 with the pin, runs
   `dotnet nuget verify --certificate-fingerprint <pinned author certificate>` (online: certificate
   chain, revocation and timestamp; if that cannot complete the script fails and stages nothing),
-  extracts the two DLLs and compares their SHA-256. With `--osx-dylib <path>` it checks the size
-  and SHA-256 of the dylib built on the Mac and stages it. Any mismatch exits non-zero and deletes
-  the file that did not match. With `--verify-staged <directory>` it checks every staged file against the pin and
-  stages nothing; the `OpenTransport.Quic.Native` pack runs it.
+  extracts the two DLLs and compares their SHA-256. Any mismatch exits non-zero and deletes
+  the file that did not match.
+- `Scripts/BuildMsQuic.cs` stages the macOS library (§ 4).
+- `FetchNative.cs --verify-staged <directory>` checks every staged file and stages nothing; the
+  `OpenTransport.Quic.Native` pack runs it. A Windows file must have its pinned hash. The macOS file must have a record
+  beside it that names the pinned commits and the script of this checkout, must be unchanged since that record, and must
+  have the pinned hash and size where the record's toolchain has one; its output says whether it did. A build that copies
+  the file beside a consumer runs the same check first.
   It checks the staged files, not an existing `.nupkg`: packing the same version again into a folder that already holds one
   keeps that package, so a release packs into an empty folder.
-- The macOS job checks the SHAs before building (recipe step 1), records `otool`/`nm` output,
-  produces an SPDX SBOM and a build-provenance attestation, and fails if a hash differs from the
-  pin file on a release build.
+- There is no macOS CI job. One would run `Scripts/BuildMsQuic.cs`; an SBOM and a build-provenance attestation for the
+  package are not produced today.
 - Linux: the runtime check that the loaded library is at least the pinned minimum is upstream's
   own version gate; we log the loaded version through the lifted `MsQuicLibraryVersion`.
 - Datagram floor: the library loads msquic 2.2.2 or later, but datagrams need **2.5.0** (older
@@ -360,7 +336,7 @@ Notes:
   (2.5.10 at `runtime@v11.0.0`) and the macOS build meet it; a Linux host with an older
   `libmsquic.so.2` does not, and the package must say so.
 - Updates: the upstream monitor ([upstream-monitor.md](upstream-monitor.md)) watches msquic
-  releases; a bump is a PR that changes the pin file and re-runs the macOS build.
+  releases; a bump is a PR that changes the pin file (commits and the reproducible entries) and re-runs the macOS build.
 
 ## 7. Licences and attribution
 

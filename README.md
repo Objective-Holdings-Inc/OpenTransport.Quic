@@ -2,10 +2,10 @@
 
 A QUIC library for .NET whose public surface is identical to `System.Net.Quic`, plus
 **RFC 9221 datagrams**. It runs on [msquic](https://github.com/microsoft/msquic) through our own
-binding on Windows, Linux and macOS. The package ships the native library where one is needed:
-Microsoft's signed msquic on Windows x64 and arm64 (byte for byte, under the file name
-`opentransport-msquic.dll`, so Native AOT and self-contained apps work without a shared framework) and a statically linked OpenSSL build of msquic on macOS (no
-Homebrew install). Linux uses the system `libmsquic`.
+binding on Windows, Linux and macOS. The package ships Microsoft's signed msquic for Windows x64 and arm64 (byte for byte,
+under the file name `opentransport-msquic.dll`, so Native AOT and self-contained apps work without a shared framework). On
+macOS it ships msquic built from the pinned source, with OpenSSL linked statically (no Homebrew msquic); a checkout of
+the source builds it with a script (see [The macOS library](#the-macos-library)). Linux uses the system `libmsquic`.
 
 Status: **pre-release**. The source is public under the MIT license; no package is published yet. Packages are published by the release process in [docs/release.md of OpenTransport.NET](https://github.com/Objective-Holdings-Inc/OpenTransport.NET/blob/main/docs/release.md).
 
@@ -22,7 +22,7 @@ namespace change, and anything built on top (such as WebTransport) is correct on
 | Path | What |
 | --- | --- |
 | `src/OpenTransport.Quic` | the managed library (namespace `OpenTransport.Quic`) |
-| `src/OpenTransport.Quic.Native` | the msquic libraries shipped as `runtimes/<rid>/native` (pins: `eng/msquic.json`; staged by `Scripts/FetchNative.cs`) |
+| `src/OpenTransport.Quic.Native` | the msquic libraries shipped as `runtimes/<rid>/native` (pins: `eng/msquic.json`; staged by `Scripts/FetchNative.cs` for Windows, built by `Scripts/BuildMsQuic.cs` for macOS) |
 | `tests/` | TUnit tests, ported from and compared with the `System.Net.Quic` functional tests |
 | `docs/design/` | design notes and the upstream-monitor design |
 | `docs/design/accepted-differences.md` | where this library knowingly differs from `System.Net.Quic`, and why |
@@ -55,7 +55,8 @@ apt-cache policy libmsquic        # or: rpm -q libmsquic
 Restart the processes that use QUIC afterwards. A distribution's own package can carry backported fixes under an older
 version number; its security advisory says which.
 
-**macOS** and **Windows x64 and arm64** load the msquic of this package, which is 2.6.5.
+**macOS** and **Windows x64 and arm64** load the msquic of this package (a checkout of the source on macOS: the one it
+built), which is 2.6.5.
 
 ### When Windows loads the shared framework's msquic instead
 
@@ -162,12 +163,24 @@ dotnet test --max-parallel-test-modules 1
 The test projects run one process at a time: on Linux, test processes that run together can be handed the same UDP port, see
 [docs/listeners-and-ports.md](docs/listeners-and-ports.md).
 
-The native libraries are not built or committed. To pack `OpenTransport.Quic.Native`, stage them first:
+No native library is committed to this repository. To pack `OpenTransport.Quic.Native`, stage them first:
 
 ```text
 dotnet Scripts/FetchNative.cs                       # Windows: Microsoft's msquic, verified against eng/msquic.json
-dotnet Scripts/FetchNative.cs --osx-dylib <path>    # macOS: our own build, verified against the pin
-dotnet pack -c Release                               # fails when the Windows files are not staged
+dotnet Scripts/BuildMsQuic.cs                       # macOS (arm64): build libmsquic from the pinned source
+dotnet pack -c Release                              # fails when the Windows files are not staged
 ```
+
+### The macOS library
+
+The published `OpenTransport.Quic.Native` package carries `libmsquic.dylib` for macOS arm64: the release pack builds it
+on a Mac (arm64) and packs with `-p:RequireMacOsAsset=true`. It is not uploaded on its own. A checkout of the source
+builds it itself, with `dotnet Scripts/BuildMsQuic.cs`, which needs macOS on arm64, the Xcode command line tools, git,
+CMake on `PATH` and network access to github.com. The
+script clones msquic at the tag of `eng/msquic.json`, refuses any other msquic or quictls commit, builds with fixed
+flags, checks the result and stages it under `artifacts/native/osx-arm64/` with a record that the pack checks again. A
+build of the solution then copies it next to the consumers, and `dotnet pack -c Release -p:RequireMacOsAsset=true`
+fails without it. Two builds with the same toolchain gave the same file byte for byte; `eng/msquic.json` names that
+toolchain and hash ([docs/design/native-build-and-packaging.md](docs/design/native-build-and-packaging.md) section 4).
 
 Licence: MIT. Lifted code keeps its upstream headers and is listed in `THIRD-PARTY-NOTICES.md`.

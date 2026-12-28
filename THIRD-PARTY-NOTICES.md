@@ -247,14 +247,14 @@ SOFTWARE.
   dotnet/runtime), and the native msquic binaries in `OpenTransport.Quic.Native`.
 - Native base: tag `v2.6.5`, commit `a184457bfdc955bf06591583e8b95e0c84267bcb`.
 
-Binaries redistributed in `OpenTransport.Quic.Native` (pins and checks: `eng/msquic.json`,
-`Scripts/FetchNative.cs`):
+Binaries in `OpenTransport.Quic.Native` (pins and checks: `eng/msquic.json`, `Scripts/FetchNative.cs` for the Windows
+files, `Scripts/BuildMsQuic.cs` for the macOS one, which is built from source by whoever packs the package):
 
 | Platform | Asset in the package and source | SHA-256 | Changes |
 | --- | --- | --- | --- |
 | win-x64 | `runtimes/win-x64/native/opentransport-msquic.dll` from `build/native/bin/x64/msquic.dll` in Microsoft's `Microsoft.Native.Quic.MsQuic.Schannel` 2.6.5 package (nuget.org, MIT, signed by Microsoft) | `62ec00e47a20b6140eafcf5eac0baf2ad87e5e6d65e5b08e48f47b96f9dc0deb` | none to the bytes; file renamed (the Authenticode signature covers the contents, not the name) |
 | win-arm64 | `runtimes/win-arm64/native/opentransport-msquic.dll` from `build/native/bin/arm64/msquic.dll` in the same package | `7a843ab3bd0fe2d7582ff75c7ff3b4b1e3b8a8fcbceffafd9f8430ed5171ba6f` | none to the bytes; file renamed (the Authenticode signature covers the contents, not the name) |
-| osx-arm64 | `runtimes/osx-arm64/native/libmsquic.dylib`, our own build of msquic `v2.6.5` with the quictls fork linked statically (see the quictls section) | `bae520e39c34887971f58398f722791327330e76cc899ea0026e7449666d1b46` | install name set to `@rpath/libmsquic.dylib`, ad-hoc signed |
+| osx-arm64 | `runtimes/osx-arm64/native/libmsquic.dylib`, built from msquic `v2.6.5` with the quictls fork linked statically (see the quictls section) | depends on the toolchain that built it; `23d6040c7ceedbd8e134e897f30eceaa789df27df7a4d88cfa690892e286fb97` with the one `eng/msquic.json` names | install name set to `@rpath/libmsquic.dylib`, ad-hoc signed |
 
 | Our path or asset | Upstream path | Upstream commit | Changes |
 | --- | --- | --- | --- |

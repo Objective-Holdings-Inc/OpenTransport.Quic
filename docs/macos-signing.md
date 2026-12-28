@@ -1,44 +1,31 @@
 # macOS native library signing
 
 Ruling (owner, 2026-11-30): the `osx-*` msquic library is signed **ad hoc** for now
-(`codesign --force --sign - <dylib>`). An Apple Developer ID will be obtained later; the CI signing
-step then switches to it without a workflow rewrite.
+(`codesign --force --sign - <dylib>`). An Apple Developer ID will be obtained later.
 
 Claims marked [unverified] describe Apple behaviour I have not reproduced on a Mac. They are
-checked on the Mac host during slice N3 and corrected here.
+checked on the Mac host and corrected here.
 
-## The signing step is a parameter
+## Who signs
 
-The macOS native build workflow (slice N3, `native-macos.yml`) has one input and one environment
-switch, and nothing else changes when the identity changes:
-
-| Input | Values | Default | Effect |
-| --- | --- | --- | --- |
-| `signing` | `adhoc`, `developer-id` | `adhoc` | `adhoc` runs `codesign --force --sign - <dylib>`. `developer-id` signs with the imported identity, enables the hardened runtime and a secure timestamp, then submits for notarisation and staples the result where the format allows it. |
-
-`developer-id` is gated on repository secrets that the owner adds later. The workflow refuses to
-run it when they are missing and says which are absent; it never falls back silently to ad hoc.
-
-| Secret | Purpose |
-| --- | --- |
-| `APPLE_DEVELOPER_ID_P12` | base64 of the Developer ID Application certificate with its private key |
-| `APPLE_DEVELOPER_ID_P12_PASSWORD` | password for the p12 |
-| `APPLE_SIGNING_IDENTITY` | the identity name passed to `codesign --sign` |
-| `APPLE_NOTARY_KEY`, `APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER` | App Store Connect API key for `notarytool` |
-
-Agents never create these. They are the owner's to add.
+`Scripts/BuildMsQuic.cs` builds the library on a Mac (arm64), in the release pack for the published package and in a
+source checkout for itself, and signs it ad hoc
+(`codesign --force --sign - --identifier libmsquic`). There is no signing option, signing workflow or Apple secret in
+this repository. A consumer who needs their own identity signs the copy in their application again (below), not
+the staged file: the record beside that one holds the hash of the ad-hoc signed file.
 
 ## What ad hoc means for consumers
 
 An ad-hoc signature has no identity: it satisfies the Apple Silicon rule that all executable code
 carries a signature, and nothing else.
 
-- **NuGet restore (the normal path).** A package restored by `dotnet restore` is not downloaded by
-  a browser, so it carries no quarantine attribute, and the library loads [unverified]. This is the
-  supported way to consume it.
-- **A browser or a download tool that sets quarantine.** A `libmsquic.dylib` taken from a GitHub
-  Release zip through a browser carries `com.apple.quarantine`. Gatekeeper may refuse to load a
-  quarantined, non-notarised library [unverified]. Remove it with
+- **The published package (the normal path).** Package consumers get the library from `OpenTransport.Quic.Native`. A
+  package restored by `dotnet restore` is not downloaded by a browser, so it carries no quarantine attribute, and the
+  library loads [unverified].
+- **A build of the source.** The library is built on the Mac that uses it, so it carries no quarantine attribute either
+  [unverified].
+- **A copy taken through a browser** or another tool that sets `com.apple.quarantine`. Gatekeeper may refuse to load a
+  quarantined, non-notarised library [unverified]. Remove the attribute with
   `xattr -dr com.apple.quarantine <folder>` (a decision the person who downloaded it makes).
 - **Apps that use the hardened runtime** (for example apps signed with a Developer ID and
   notarised) enforce library validation: the loaded library must be signed by the same team as the
@@ -67,6 +54,5 @@ carries a signature, and nothing else.
 
 ## What changes when a Developer ID exists
 
-The `signing` default flips to `developer-id` in the macOS native build workflow, the library is notarised, and
-the consumer's re-signing step is only needed for hardened-runtime apps from another team. This
-document is updated in the same change; the secrets above are the owner's to add.
+`Scripts/BuildMsQuic.cs` would take the identity to sign with, and this document would be updated in the same change.
+The certificate and any notarisation key are the owner's to provide; agents never create them.

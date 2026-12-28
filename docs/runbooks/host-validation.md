@@ -9,7 +9,7 @@ Rules for the runner:
 
 - Work in a clean clone or worktree of `Objective-Holdings-Inc/OpenTransport.Quic` outside any other
   project's folder. Do not enable GitHub Actions and do not create workflow runs.
-- Set the repo-local identity before any commit: `git config user.email noreply@objective.holdings`
+- Set the repo-local identity before any commit: `git config user.email noreply@git.objective.holdings`
   (keep the existing name). No other address may appear in a commit or a file.
 - Never push to `main`. Push results to a branch named `results/<host>-<yyyy-mm-dd>`.
 - No secrets, no product or tenant names in anything you write.
@@ -32,7 +32,7 @@ Record OS version, CPU architecture and the dotnet version in the result file.
 
 ```sh
 git clone https://github.com/Objective-Holdings-Inc/OpenTransport.Quic.git && cd OpenTransport.Quic
-git config user.email noreply@objective.holdings
+git config user.email noreply@git.objective.holdings
 git checkout <branch or SHA the Orchestrator names; default main>
 dotnet tool restore
 dotnet build OpenTransport.Quic.slnx -c Release -m:1
@@ -93,18 +93,12 @@ the per-test outcome matrix.
 
 ## 3. macOS (slices N1 and N2)
 
-The macOS native library is built from source. Follow
-[native-build-and-packaging.md](../design/native-build-and-packaging.md) section 4 exactly, in a
-folder outside `/tmp`, with these changes: build **one architecture at a time** (the host's own
-first), run the build with at most two jobs, and sign **ad hoc only** (`codesign --force --sign -`).
-The Developer ID path is not used on this host.
+The macOS native library is built from source on the host, on Apple Silicon only (no `osx-x64` library is built). Besides
+the prerequisites of section 0 it needs the Xcode command line tools, CMake on `PATH` and network access to github.com.
+[native-build-and-packaging.md](../design/native-build-and-packaging.md) section 4 describes the build.
 
-After each step in the recipe, record the check it names and its output. At the end:
-
-1. Stage the produced library with the script, which checks its SHA-256 and size against
-   `eng/msquic.json` and exits non-zero on a mismatch (report a mismatch; the pin changes only by a
-   reviewed commit):
-   `dotnet Scripts/FetchNative.cs --osx-dylib <path to the built libmsquic.dylib>`. Then build and run
+1. Run `dotnet Scripts/BuildMsQuic.cs` and record its output (the `ok:`, `toolchain:` and `staged:` lines); report a
+   `FAIL:` line, and the pin file changes only by a reviewed commit. Then build and run
    the TUnit host (`dotnet build OpenTransport.Quic.slnx -c Release -m:1`, then the test executable).
    The build copies the staged library beside the test host, and the loader requests it by full path from the application
    directory first (then the assembly directory and `runtimes/osx-<arch>/native`; no OS library path). `NativeAssetTests.MacOsAssetIsSelfContained` and `PackagedMsQuicIsLoaded`
@@ -119,9 +113,8 @@ After each step in the recipe, record the check it names and its output. At the 
 4. Check that no Homebrew library is needed: run the tests once with `brew list libmsquic` failing
    (or with Homebrew's lib folders absent from the search paths) and say how you set that up.
 
-Fix nothing in the recipe silently: where a step needs a different path or flag (the recipe marks
-three [unverified] items), write down exactly what you changed and why, so the recipe can be
-corrected.
+Change nothing in the script silently: where the host needs a different path or flag, write down exactly what you changed
+and why, so the script can be corrected.
 
 ## 3a. Re-run for the loader and datagram-capability slice (Windows and macOS)
 
@@ -139,7 +132,7 @@ What changed ([native-build-and-packaging.md](../design/native-build-and-packagi
 - A server connection knows `DatagramSendEnabled` and `DatagramMaxSendLength` when the accept
   returns.
 
-Run, after `dotnet Scripts/FetchNative.cs` (and the dylib staging on macOS) and a Release build with
+Run, after `dotnet Scripts/FetchNative.cs` (on macOS `dotnet Scripts/BuildMsQuic.cs` instead) and a Release build with
 `-m:1`, and report each result with its output:
 
 1. **`PackagedMsQuicIsLoaded` passes, not skipped.** It now asserts that `MsQuicApi.LoadedLibraryPath` is the full

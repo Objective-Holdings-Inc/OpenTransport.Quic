@@ -122,9 +122,12 @@ the same process, instances behind a balancer, shared addresses, a spoofed flood
 
 ## Git identity (before the first commit in any new clone)
 
-Run `git config user.email noreply@objective.holdings` in every clone and worktree you use
-before your first commit. Keep the configured name. Every commit's author and committer email
-must be that address; CI fails otherwise, and no personal email address belongs in any file.
+Run `git config user.email noreply@git.objective.holdings` in every clone and worktree you use
+before your first commit. Keep the configured name. Every new commit's author and committer email
+must be that address. CI reads the whole history, so it also accepts `noreply@objective.holdings`, the
+address of earlier commits, on any commit (it does not catch a new commit that uses it), and
+`noreply@github.com` as committer of the merges GitHub makes. It fails for any other address, and no
+personal email address belongs in any file.
 Commits with this address are not attributed to a GitHub profile; that is intended.
 
 ## Commands
