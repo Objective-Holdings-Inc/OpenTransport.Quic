@@ -185,8 +185,10 @@ library's loaded file is among the modules. On Linux it asserts the same and rep
 ## 4. macOS build from source
 
 The published `OpenTransport.Quic.Native` package carries `libmsquic.dylib` (`DESIGN-LOCK.md` D3; owner decision,
-2026-12-28): the release pack builds it on a Mac (arm64), packs with `-p:RequireMacOsAsset=true` and compares the file in
-the `.nupkg` with the staged one (`docs/release.md` of OpenTransport.NET). A source checkout builds it on its own Mac.
+2026-12-28): the release pack builds it on a Mac (arm64), packs with `-p:RequireMacOsAsset=true` and compares the
+`runtimes/osx-arm64/native/libmsquic.dylib` entry in the `.nupkg` with the SHA-256 that passed the pin check
+(`RequirePinnedMacOsLibrary`; `docs/release.md` of OpenTransport.NET), not with the file staged at pack time. A source
+checkout builds it on its own Mac.
 Both run `dotnet Scripts/BuildMsQuic.cs`, and nothing is uploaded on its own to a GitHub release. The script is the recipe; this section says what it does and why.
 
 It needs macOS on arm64, the Xcode command line tools, git, CMake on `PATH` (msquic needs 3.16 or later) and network
