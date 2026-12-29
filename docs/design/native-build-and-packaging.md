@@ -146,7 +146,7 @@ library's loaded file is among the modules. On Linux it asserts the same and rep
 - `OpenTransport.Quic.Native` has no managed code (`IncludeBuildOutput=false`, no dependency
   group) and carries `runtimes/win-x64/native/opentransport-msquic.dll`,
   `runtimes/win-arm64/native/opentransport-msquic.dll`,
-  `runtimes/osx-arm64/native/libmsquic.dylib`, plus `LICENSE` and `THIRD-PARTY-NOTICES.md` (msquic
+  `runtimes/osx-arm64/native/libmsquic.dylib`, plus `LICENSE.md` and `THIRD-PARTY-NOTICES.md` (msquic
   MIT, quictls/OpenSSL Apache-2.0). `osx-x64` is not built yet, so it is not packed. Linux ships
   nothing (decision 3). The one warning a package without code cannot avoid, CS2008 (no source
   files), is suppressed in that project with a comment.
@@ -344,6 +344,7 @@ variable is set, because it loads the library it built into its own process. The
 
 | Component | Licence | Where it appears |
 | --- | --- | --- |
+| OpenTransport.Quic's own code (every file without an upstream header) | Objective Holdings Source-Available License 1.0 | `LICENSE.md`, packed in every package; our SPDX header on each file |
 | dotnet/runtime managed sources | MIT (.NET Foundation) | Headers kept on each lifted file; `THIRD-PARTY-NOTICES.md` |
 | msquic, including its C# interop files | MIT (Microsoft) | Native package `THIRD-PARTY-NOTICES.md`; `Interop/` headers |
 | quictls (OpenSSL fork) statically linked into the macOS dylib | Apache-2.0 [verified: `LICENSE.txt` at quictls `ff36838bb6`] | Native package `THIRD-PARTY-NOTICES.md` with the full Apache-2.0 text, as Microsoft's own OpenSSL msquic package does (it ships a `THIRD-PARTY-NOTICES` file [verified: package listing]) |

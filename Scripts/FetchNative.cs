@@ -1,4 +1,10 @@
 #!/usr/bin/env dotnet
+// Copyright (c) 2026 Objective Holdings Inc.
+// SPDX-License-Identifier: LicenseRef-Objective-Holdings-SAL-1.0
+// Source-available, not open source. Use is subject to LICENSE.md in the repository root.
+// Stages the native msquic binaries that OpenTransport.Quic.Native packs, from the pins in eng/msquic.json.
+//   dotnet Scripts/FetchNative.cs                       Windows: fetch Microsoft's signed nupkg, verify, stage win-x64 and win-arm64
+//   dotnet Scripts/FetchNative.cs --osx-dylib <path>    macOS: verify our own build against the pin, stage osx-arm64
 // Stages the Windows msquic binaries that OpenTransport.Quic.Native packs, from the pins in eng/msquic.json.
 // (The macOS one is built from source: Scripts/BuildMsQuic.cs.)
 //   dotnet Scripts/FetchNative.cs                       fetch Microsoft's signed nupkg, verify, stage win-x64 and win-arm64

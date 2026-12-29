@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Objective Holdings Inc.
+// SPDX-License-Identifier: LicenseRef-Objective-Holdings-SAL-1.0
+// Source-available, not open source. Use is subject to LICENSE.md in the repository root.
 // The upstream suite is written for xunit v2 and Microsoft.DotNet.XUnitExtensions (an Arcade package that is not on
 // nuget.org). This file re-creates the few shapes it uses on xunit v3, so the upstream test files stay unchanged.
 using System;

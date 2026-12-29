@@ -1,3 +1,8 @@
+<!--
+  Copyright (c) 2026 Objective Holdings Inc.
+  SPDX-License-Identifier: LicenseRef-Objective-Holdings-SAL-1.0
+  Source-available, not open source. Use is subject to LICENSE.md in the repository root.
+-->
 <Project>
   <!-- Central package management (issue OpenTransport.Quic-archive#25): every package version of the repository is here, and nowhere else. -->
   <PropertyGroup>

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Objective Holdings Inc.
+// SPDX-License-Identifier: LicenseRef-Objective-Holdings-SAL-1.0
+// Source-available, not open source. Use is subject to LICENSE.md in the repository root.
 // Re-creates the members of dotnet/runtime's PlatformDetection (src/libraries/Common/tests/TestUtilities) that the
 // ported System.Net.Quic suite uses. Upstream's file probes the machine through runtime-private native shims.
 using System.Diagnostics;

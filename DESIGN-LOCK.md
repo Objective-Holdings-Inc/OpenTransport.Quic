@@ -68,13 +68,13 @@ exactly that name.
 - Guard: `tests/OpenTransport.Quic.Tests/ArchitectureTests.cs::PublicSurfaceNamesNoEngine`
 - Status: LOCKED
 
-### D7. MIT, with attribution for lifted code
+### D7. Source-available licence, with attribution for lifted code
 
-- Decision: MIT licence; every lifted file keeps its upstream header and has an entry in `THIRD-PARTY-NOTICES.md`.
-- Owner words: "MIT licence" (relayed, 2026-11-30)
-- Date: 2026-11-30
+- Decision: the code of this repository is source-available under the Objective Holdings Source-Available License 1.0 (`LICENSE.md`); every lifted file keeps its upstream header and its upstream licence, and has an entry in `THIRD-PARTY-NOTICES.md`; every other C# source file (under `src`, `tests`, `bench` and `Scripts`) carries our header. Versions published before the effective date of the new licence stay under the MIT License (amended by C6).
+- Owner words: "MIT licence" (relayed, 2026-11-30), replaced by the instruction recorded in C6
+- Date: 2026-11-30, amended 2026-12-13
 - Ports: none
-- Guard: `tests/OpenTransport.Quic.Tests/LicenseTests.cs::LiftedFilesAreListedInThirdPartyNotices`
+- Guard: `tests/OpenTransport.Quic.Tests/LicenseTests.cs::LiftedFilesAreListedInThirdPartyNotices`; `tests/OpenTransport.Quic.Tests/LicenseTests.cs::EveryOtherSourceFileCarriesOurHeader`
 - Status: LOCKED
 
 ### D8. Fully Native AOT compatible, usable as a library
@@ -128,3 +128,10 @@ exactly that name.
 - Owner instruction: owner decision (2026-12-07, issue OpenTransport.Quic-archive#1, four options put to the owner in the status of 2026-12-07): "Option 1: Retry + cap".
 - Change: the AppContext switch `OpenTransport.Quic.AlwaysRetry` is on by default (every connection is answered with a Retry packet; `false` is the opt-out and leaves the msquic parameter untouched), and a new WebTransport option, `MaxHandshakesPerAddress`, is 16 by default (an IPv4 address or the IPv6 /64; 0 is no limit). The accepted default of C4 item 2 is not changed: `MaxConnectionsPerAddress` stays off by default; C5 adds the new option and the Retry default beside it. The text of D1 to D9 is unchanged and no guard of them changes: the surface that D1 holds identical to `System.Net.Quic` gets no member from the switch, and `MaxHandshakesPerAddress` is an option of the WebTransport layer, outside that surface. The Retry for every connection is a difference of behaviour from `System.Net.Quic` in the same process (the msquic parameter is process-wide), recorded in `docs/design/accepted-differences.md`. `lockVersion` is not bumped here: C4 records the owner's instruction that it moves once, at publication, with every change accepted since the last bump, and this change touches no decision D1 to D9; the next publication bump lists this record. A listener with the cap above 0 does not start when the switch is `false` or when another user of the msquic module has written the Retry memory limit again (the cap would count addresses nobody validated), so a deployment that opts out sets the cap to 0; this fail-closed rule is the one addition beyond the quoted option, made on the security review, and is open to the owner. If the owner reads the header ("A change needs `lockVersion + 1`") as requiring a bump for this record, the change is `lockVersion: 5` and its date, nothing else.
 - Evidence: `docs/design/webtransport-lift.md` section 4.4; `HandshakeAdmissionTests` (the sustained flood measures the places of the accept backlog), `OpenTransport.Quic.AlwaysRetryTests` (`RetryEveryConnectionTests`, `RetryAdmissionTests`), `OpenTransport.Quic.RetryOptOutTests`.
+
+### C6. The licence changes from MIT to the Objective Holdings Source-Available License
+
+- Date: 2026-12-13
+- Owner instruction: 2026-12-13: "Update all of our OSS licensing so that copy left (ie forking into new libraries or personal use is expressly forbidden and all use by any company over $30 million in gross revenue requires a license. Everyone else is free to use until that point. Contributions welcome." and "Push everything. The quitclaim can come later." (relayed by the Orchestrator, 2026-12-13). `lockVersion` stays 4 here: under C4 the next publication bump covers this record, as it covers every change accepted since lockVersion 4.
+- Change: D7 amended (its title, decision text and guard). `LICENSE` (MIT) is replaced by `LICENSE.md`; `CLA.md` is added. The files that Objective Holdings Inc. wrote carry the SPDX header; lifted files keep their upstream header and licence. The placeholders of the licence text (contact domain, postal address, governing law, effective date) are open and marked in the files. The texts also hold what the owner answered in the licence review of the same day: the second test on capital raised over US$30,000,000 in a completed fiscal year (LICENSE.md Sections 1.6 and 1.8), the extra clauses of Section 3 and 4 that the owner kept, and the separate Objective Holdings Specification License 1.0 for the OpenTransport specification.
+- Evidence: `LICENSE.md`, `CLA.md`; `tests/OpenTransport.Quic.Tests/LicenseTests.cs`.
