@@ -506,6 +506,52 @@ public sealed class DeadlineTests
 
     [Test]
     [Timeout(TimeoutMs)]
+    public async Task AFrameHeaderArrivingInPiecesWhileSkippingAnUnknownCapsuleDoesNotLeaveAStaleDeadline(
+        CancellationToken cancellationToken
+    )
+    {
+        ManualTimeProvider time = new();
+        await using LoopbackWebTransport server = await StartAsync(time);
+        (RawHttp3Client raw, QuicStream request, WebTransportSession session) =
+            await SessionHardeningTests.OpenSessionAsync(server, cancellationToken);
+        await using RawHttp3Client rawClient = raw;
+        await using WebTransportSession serverSession = session;
+
+        // Send the header and first half (50 of 100 bytes) of an unknown capsule: skipRemaining = 50, capsuleBuffer = 0
+        byte[] unknownCapsule = Capsule.Encode(0x1234, new byte[100]);
+        int split = unknownCapsule.Length - 50;
+        await request.WriteAsync(
+            Http3FrameReader.EncodeFrame(Http3FrameType.Data, unknownCapsule.AsSpan(0, split)),
+            cancellationToken
+        );
+
+        // Send a 2-byte empty DATA frame header (0x00 0x00) in two pieces so the partial-header deadline arms
+        await request.WriteAsync(new byte[] { 0x00 }, cancellationToken);
+        await time.WaitForPendingTimersAsync(s_capsule, 1, cancellationToken);
+        await request.WriteAsync(new byte[] { 0x00 }, cancellationToken);
+
+        // Once the frame header is complete, the deadline must clear even though skipRemaining > 0
+        await time.WaitForPendingTimersAsync(s_capsule, 0, cancellationToken);
+        time.Advance(TimeSpan.FromSeconds(10));
+
+        // Finish the skipped capsule and follow with DRAIN to confirm the session stayed healthy
+        await request.WriteAsync(
+            Http3FrameReader.EncodeFrame(Http3FrameType.Data, unknownCapsule.AsSpan(split)),
+            cancellationToken
+        );
+        await request.WriteAsync(
+            Http3FrameReader.EncodeFrame(
+                Http3FrameType.Data,
+                Capsule.Encode(Capsule.DrainWebTransportSession, [])
+            ),
+            cancellationToken
+        );
+        await session.Draining.WaitAsync(s_refusal, cancellationToken);
+        await Assert.That(session.Closed.IsCompleted).IsFalse();
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
     public async Task AServerThatSendsNoSettingsFailsTheClientWhenTheSettingsTimeoutPasses(
         CancellationToken cancellationToken
     )

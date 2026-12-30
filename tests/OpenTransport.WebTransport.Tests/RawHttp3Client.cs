@@ -92,6 +92,16 @@ internal sealed class RawHttp3Client : IAsyncDisposable
             cancellationToken
         );
 
+    /// <summary>Writes raw bytes on the control stream (for batched frames or headers with an unfulfilled claimed length).</summary>
+    internal ValueTask WriteControlBytesAsync(
+        ReadOnlyMemory<byte> bytes,
+        CancellationToken cancellationToken
+    ) =>
+        (_control ?? throw new InvalidOperationException("SendSettingsAsync first")).WriteAsync(
+            bytes,
+            cancellationToken
+        );
+
     /// <summary>Resets the write side of the control stream with an application error code.</summary>
     internal void AbortControl(long errorCode) =>
         (_control ?? throw new InvalidOperationException("SendSettingsAsync first")).Abort(

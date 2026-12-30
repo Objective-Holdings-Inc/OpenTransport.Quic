@@ -1,4 +1,7 @@
 #!/usr/bin/env dotnet
+// Copyright (c) 2026 Objective Holdings Inc.
+// SPDX-License-Identifier: LicenseRef-Objective-Holdings-SAL-1.0
+// Source-available, not open source. Use is subject to LICENSE.md in the repository root.
 // Builds the macOS msquic library that OpenTransport.Quic.Native packs, from the pinned source, on a Mac (arm64). Package
 // consumers get it from the package, whose release pack runs this; a source checkout runs it for itself.
 //   dotnet Scripts/BuildMsQuic.cs       clone, verify, build osx-arm64, check and stage under artifacts/native/osx-arm64

@@ -81,8 +81,17 @@ internal readonly record struct Capsule(long Type, ReadOnlyMemory<byte> Value)
         List<Capsule> capsules,
         int maxCapsuleSize,
         ref long skipRemaining
+    ) => ReadCapsules(buffer, capsules, maxCapsuleSize, ref skipRemaining, out _);
+
+    public static int ReadCapsules(
+        ReadOnlySpan<byte> buffer,
+        List<Capsule> capsules,
+        int maxCapsuleSize,
+        ref long skipRemaining,
+        out int unknownCapsules
     )
     {
+        unknownCapsules = 0;
         var position = 0;
         while (true)
         {
@@ -109,17 +118,27 @@ internal readonly record struct Capsule(long Type, ReadOnlyMemory<byte> Value)
                 return position;
 
             var headerLength = typeLength + lengthLength;
+            var isUnknown =
+                type is not (Datagram or CloseWebTransportSession or DrainWebTransportSession);
             // A DATAGRAM capsule longer than a QUIC datagram would be dropped by the session: it is skipped like one of a type
             // nobody defines, and never buffered
-            if (
-                type is not (Datagram or CloseWebTransportSession or DrainWebTransportSession)
-                || (type == Datagram && length > Http3Connection.MaxDatagramLength)
-            )
+            if (isUnknown || (type == Datagram && length > Http3Connection.MaxDatagramLength))
             {
+                if (isUnknown)
+                {
+                    unknownCapsules++;
+                }
+
                 position += headerLength;
                 skipRemaining = length;
                 continue;
             }
+
+            if (type == DrainWebTransportSession && length != 0)
+                throw new Http3ProtocolException(
+                    Http3ErrorCode.MessageError,
+                    "DRAIN_WEBTRANSPORT_SESSION capsule must have length 0."
+                );
 
             if (length > maxCapsuleSize)
                 throw new Http3ProtocolException(
@@ -132,6 +151,11 @@ internal readonly record struct Capsule(long Type, ReadOnlyMemory<byte> Value)
 
             capsules.Add(new Capsule(type, remaining.Slice(headerLength, (int)length).ToArray()));
             position += headerLength + (int)length;
+
+            // Stop after CLOSE_WEBTRANSPORT_SESSION so any trailing bytes in the same chunk are left in the
+            // caller's buffer and rejected as H3_MESSAGE_ERROR (draft-ietf-webtrans-http3, session termination).
+            if (type == CloseWebTransportSession)
+                return position;
         }
     }
 }

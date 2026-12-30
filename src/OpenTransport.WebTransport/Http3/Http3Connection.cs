@@ -94,7 +94,7 @@ internal sealed class Http3Connection : IAsyncDisposable
     // What the SETTINGS of the peer announced: the lines of Limits.Drafts the peer speaks, in the order of preference, and the number
     // of sessions the connection allows for them. Both are set before the SETTINGS are published (PeerSettings completes), so
     // whoever awaited them reads them.
-    private IReadOnlyList<WebTransportDraftProfile> _peerDrafts = [];
+    private WebTransportDraftProfile[] _peerDrafts = [];
     private int _sessionLimit;
     private ITimer? _noSessionTimer; // guarded by _lock
     private bool _closingForIdle; // guarded by _lock: the no-session timeout closes the connection
@@ -522,15 +522,31 @@ internal sealed class Http3Connection : IAsyncDisposable
         await stream.WriteAsync(frame, completeWrites, cancellationToken).ConfigureAwait(false);
     }
 
-    // The frames of a type nobody knows that a request or response may carry before its HEADERS frame, headers included: no
-    // more than a field section (finding F11)
+    // Budget for skipped frames before HEADERS, control frames after SETTINGS, and skipped/empty frames on a CONNECT
+    // stream (RFC 9114 section 10.5, finding F11): 64 KiB burst (one field section), 8 bytes per frame header,
+    // refilling at 2 KiB/s on long-lived streams (control and CONNECT). A single frame over 65,528 bytes of payload
+    // or sustained traffic above 2 KiB/s (256 empty frames/s) is refused with H3_EXCESSIVE_LOAD.
     public const int MaxSkippedFrameBytes = MaxFieldSectionSize;
+    public const int FrameHeaderCost = 8;
+    public const int SkippedFrameRefillBytesPerSecond = 2 * 1024;
+
+    // Draft 17 requires H3_FRAME_UNEXPECTED for frame type 0x41 outside the start of a bidirectional stream;
+    // drafts 07, 13 and 15 require H3_FRAME_ERROR.
+    internal long UnexpectedWebTransportStreamErrorCode =>
+        (
+            _peerDrafts.Length > 0
+                ? _peerDrafts[0].Draft == WebTransportDraft.Draft17
+                : _limits.Drafts.Count == 1 && _limits.Drafts[0].Draft == WebTransportDraft.Draft17
+        )
+            ? Http3ErrorCode.FrameUnexpected
+            : Http3ErrorCode.FrameError;
 
     // Reads the frames of a request or response up to its HEADERS frame (RFC 9114, section 4.1)
     public static async Task<List<QPackField>> ReadHeadersAsync(
         Http3FrameReader reader,
         long? firstFrameType,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        long webTransportStreamErrorCode = Http3ErrorCode.FrameError
     )
     {
         var skipped = 0L;
@@ -579,6 +595,12 @@ internal sealed class Http3Connection : IAsyncDisposable
                         $"Unexpected frame 0x{type:X} before the HEADERS frame."
                     );
 
+                case Http3FrameType.WebTransportStream:
+                    throw new Http3ProtocolException(
+                        webTransportStreamErrorCode,
+                        "Unexpected WEBTRANSPORT_STREAM frame before the HEADERS frame."
+                    );
+
                 default:
                     if (Http3FrameType.IsReservedHttp2Type(type))
                         throw new Http3ProtocolException(
@@ -588,7 +610,6 @@ internal sealed class Http3Connection : IAsyncDisposable
 
                     // Unknown frame types are ignored (RFC 9114, section 9), but not without a limit: each costs a few bytes
                     // of header even when it is empty
-                    const int FrameHeaderCost = 8;
                     if (length > MaxSkippedFrameBytes - skipped - FrameHeaderCost)
                     {
                         WebTransportDiagnostics.Refused("skipped-frames");
@@ -617,7 +638,7 @@ internal sealed class Http3Connection : IAsyncDisposable
         }
     }
 
-    private void CloseOnProtocolError(Http3ProtocolException exception)
+    internal void CloseOnProtocolError(Http3ProtocolException exception)
     {
         _closeException ??= exception;
         Observe(CloseAsync(exception.ErrorCode).AsTask());
@@ -841,7 +862,12 @@ internal sealed class Http3Connection : IAsyncDisposable
             List<QPackField> fields;
             try
             {
-                fields = await ReadHeadersAsync(reader, type, cancellationToken)
+                fields = await ReadHeadersAsync(
+                        reader,
+                        type,
+                        cancellationToken,
+                        UnexpectedWebTransportStreamErrorCode
+                    )
                     .ConfigureAwait(false);
             }
             catch (Http3ProtocolException ex)
@@ -1090,6 +1116,13 @@ internal sealed class Http3Connection : IAsyncDisposable
     )
     {
         var first = true;
+        // Every control frame after SETTINGS that is not refused up front is charged to the refilling token bucket
+        // (see MaxSkippedFrameBytes); refused frames close the connection immediately without charging.
+        var budget = new FrameRateBudget(
+            _limits.TimeProvider,
+            MaxSkippedFrameBytes,
+            SkippedFrameRefillBytesPerSecond
+        );
         while (true)
         {
             var header = await reader.ReadFrameHeaderAsync(cancellationToken).ConfigureAwait(false);
@@ -1120,6 +1153,47 @@ internal sealed class Http3Connection : IAsyncDisposable
                 _peerSettings.TrySetResult(settings);
                 first = false;
                 continue;
+            }
+
+            if (
+                type
+                    is Http3FrameType.Data
+                        or Http3FrameType.Headers
+                        or Http3FrameType.PushPromise
+                        or Http3FrameType.Settings
+                || (type == Http3FrameType.MaxPushId && !IsServer)
+                || Http3FrameType.IsReservedHttp2Type(type)
+            )
+                throw new Http3ProtocolException(
+                    Http3ErrorCode.FrameUnexpected,
+                    $"Unexpected frame 0x{type:X} on the control stream."
+                );
+
+            if (type == Http3FrameType.WebTransportStream)
+                throw new Http3ProtocolException(
+                    UnexpectedWebTransportStreamErrorCode,
+                    "Unexpected WEBTRANSPORT_STREAM frame on the control stream."
+                );
+
+            if (
+                type
+                    is Http3FrameType.GoAway
+                        or Http3FrameType.MaxPushId
+                        or Http3FrameType.CancelPush
+                && length is < 1 or > 8
+            )
+                throw new Http3ProtocolException(
+                    Http3ErrorCode.FrameError,
+                    $"The 0x{type:X} frame is not one variable-length integer."
+                );
+
+            if (!budget.TryConsume(length, FrameHeaderCost))
+            {
+                WebTransportDiagnostics.Refused("control-frames");
+                throw new Http3ProtocolException(
+                    Http3ErrorCode.ExcessiveLoad,
+                    "Too many frames on the control stream."
+                );
             }
 
             switch (type)
@@ -1172,12 +1246,6 @@ internal sealed class Http3Connection : IAsyncDisposable
                 case Http3FrameType.MaxPushId:
                 {
                     // Only a client sends it (RFC 9114, section 7.2.7), and the maximum does not decrease
-                    if (!IsServer)
-                        throw new Http3ProtocolException(
-                            Http3ErrorCode.FrameUnexpected,
-                            "A server sent MAX_PUSH_ID."
-                        );
-
                     var maxPushId = await ReadIntegerFrameAsync(
                             reader,
                             length,
@@ -1215,30 +1283,14 @@ internal sealed class Http3Connection : IAsyncDisposable
                     break;
                 }
 
-                case Http3FrameType.Data:
-                case Http3FrameType.Headers:
-                case Http3FrameType.PushPromise:
-                case Http3FrameType.Settings:
-                case Http3FrameType.WebTransportStream:
-                    throw new Http3ProtocolException(
-                        Http3ErrorCode.FrameUnexpected,
-                        $"Unexpected frame 0x{type:X} on the control stream."
-                    );
-
                 default:
-                    if (Http3FrameType.IsReservedHttp2Type(type))
-                        throw new Http3ProtocolException(
-                            Http3ErrorCode.FrameUnexpected,
-                            $"Unexpected frame 0x{type:X} on the control stream."
-                        );
-
                     await reader.SkipAsync(length, cancellationToken).ConfigureAwait(false);
                     break;
             }
         }
     }
 
-    // The payload of a frame that is one variable-length integer, and nothing else
+    // The payload of a frame that is one variable-length integer, and nothing else (length 1..8 already checked)
     private static async Task<long> ReadIntegerFrameAsync(
         Http3FrameReader reader,
         long length,
@@ -1246,12 +1298,6 @@ internal sealed class Http3Connection : IAsyncDisposable
         CancellationToken cancellationToken
     )
     {
-        if (length is < 1 or > 8)
-            throw new Http3ProtocolException(
-                Http3ErrorCode.FrameError,
-                $"The {frame} frame is not one variable-length integer."
-            );
-
         var payload = await reader
             .ReadPayloadAsync(length, 8, cancellationToken)
             .ConfigureAwait(false);

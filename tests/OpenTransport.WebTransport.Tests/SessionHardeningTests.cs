@@ -390,12 +390,14 @@ public sealed class SessionHardeningTests
         );
         await raw.SendSettingsAsync(ListenerHardeningTests.s_settings, cancellationToken);
 
-        // An unknown frame longer than a receive window, then a second one that msquic completes only after the server has read
-        // most of the first (see AResetOfAQPackStreamClosesTheConnection): the reset hits a stream the server identified
-        await raw.WriteControlFrameAsync(0x21, new byte[BulkLength], cancellationToken);
-        await raw.WriteControlFrameAsync(0x21, new byte[1], cancellationToken)
+        // Wait for something the server does only after reading SETTINGS on the control stream: a CONNECT request is
+        // held until peer SETTINGS arrive (F9), so AcceptAsync returning proves the control stream is identified.
+        _ = await raw.SendRequestAsync(ListenerHardeningTests.ConnectFields(), cancellationToken);
+        WebTransportSessionRequest request = await server
+            .Listener.AcceptAsync(cancellationToken)
             .AsTask()
             .WaitAsync(s_refusal, cancellationToken);
+        await request.RejectAsync(404, cancellationToken: cancellationToken);
         raw.AbortControl(Http3ErrorCode.NoError);
 
         QuicException close = await raw.WaitForCloseAsync(cancellationToken)

@@ -73,6 +73,6 @@ other, which msquic does on macOS by itself.
 `tests/OpenTransport.Quic.Tests/ListenerPortTests.cs` guards this only when run on macOS by hand: CI has no macOS job, and other
 systems do not behave this way.
 
-### What an application does
+### What an application does on macOS
 
 A listener on a port that another socket holds reports address-in-use. Give a server a port that nothing else on the host uses.

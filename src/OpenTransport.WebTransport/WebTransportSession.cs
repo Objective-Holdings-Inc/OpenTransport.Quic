@@ -296,7 +296,13 @@ public sealed class WebTransportSession : IAsyncDisposable
             var interimResponses = 0;
             while (true)
             {
-                response = await ReadResponseHeadersAsync(stream, reader, limits, cancellationToken)
+                response = await ReadResponseHeadersAsync(
+                        stream,
+                        reader,
+                        limits,
+                        connection.UnexpectedWebTransportStreamErrorCode,
+                        cancellationToken
+                    )
                     .ConfigureAwait(false);
                 if (!response.TrueForAll(Http3FieldValidation.IsValid))
                     throw new Http3ProtocolException(
@@ -361,7 +367,10 @@ public sealed class WebTransportSession : IAsyncDisposable
                 );
             }
 
-            await connection.CloseAsync(Http3ErrorCode.NoError).ConfigureAwait(false);
+            var closeCode = ex is Http3ProtocolException protocolException
+                ? protocolException.ErrorCode
+                : Http3ErrorCode.NoError;
+            await connection.CloseAsync(closeCode).ConfigureAwait(false);
 
             // The session owns the CONNECT stream and the connection: its disposal releases the reader, disposes the stream (the
             // native handle of a stream holds a reference on the connection handle) and then the connection (issue #47)
@@ -450,6 +459,7 @@ public sealed class WebTransportSession : IAsyncDisposable
         QuicStream stream,
         Http3FrameReader reader,
         Http3Limits limits,
+        long webTransportStreamErrorCode,
         CancellationToken cancellationToken
     )
     {
@@ -462,7 +472,12 @@ public sealed class WebTransportSession : IAsyncDisposable
         try
         {
             return await Http3Connection
-                .ReadHeadersAsync(reader, firstFrameType: null, cancellationToken)
+                .ReadHeadersAsync(
+                    reader,
+                    firstFrameType: null,
+                    cancellationToken,
+                    webTransportStreamErrorCode
+                )
                 .ConfigureAwait(false);
         }
         catch (QuicException)
@@ -1144,6 +1159,13 @@ public sealed class WebTransportSession : IAsyncDisposable
                 chargedCapacity = capacity;
             }
 
+            var skippedFrames = new FrameRateBudget(
+                _connection.Limits.TimeProvider,
+                Http3Connection.MaxSkippedFrameBytes,
+                Http3Connection.SkippedFrameRefillBytesPerSecond
+            );
+            var drained = false;
+
             while (true)
             {
                 if (
@@ -1166,7 +1188,7 @@ public sealed class WebTransportSession : IAsyncDisposable
                     var header = await _connectReader
                         .ReadFrameHeaderAsync(CancellationToken.None)
                         .ConfigureAwait(false);
-                    if (capsuleBuffer.Count == 0 && skipRemaining == 0)
+                    if (capsuleBuffer.Count == 0)
                     {
                         deadline.Dispose();
                         deadline = null;
@@ -1180,11 +1202,25 @@ public sealed class WebTransportSession : IAsyncDisposable
 
                 if (type == Http3FrameType.Data)
                 {
-                    if (closeInfo is not null && length > 0)
+                    if (closeInfo is not null)
                         throw new Http3ProtocolException(
                             Http3ErrorCode.MessageError,
                             "Data follows the CLOSE_WEBTRANSPORT_SESSION capsule."
                         );
+
+                    if (length == 0)
+                    {
+                        if (!skippedFrames.TryConsume(0, Http3Connection.FrameHeaderCost))
+                        {
+                            WebTransportDiagnostics.Refused("skipped-connect-frames");
+                            throw new Http3ProtocolException(
+                                Http3ErrorCode.ExcessiveLoad,
+                                "Too many empty DATA frames on the CONNECT stream."
+                            );
+                        }
+
+                        continue;
+                    }
 
                     // The capsules are parsed after each chunk: a capsule larger than MaxCapsuleSize is rejected once its
                     // header is read, so the buffer stays bounded whatever the length of the DATA frame
@@ -1204,27 +1240,26 @@ public sealed class WebTransportSession : IAsyncDisposable
                             System.Runtime.InteropServices.CollectionsMarshal.AsSpan(capsuleBuffer),
                             capsules,
                             MaxCapsuleSize,
-                            ref skipRemaining
+                            ref skipRemaining,
+                            out var unknownCapsules
                         );
                         capsuleBuffer.RemoveRange(0, consumed);
                         ChargeCapacity();
 
-                        // CLOSE_WEBTRANSPORT_SESSION is the last capsule of the stream: nothing may follow it, not even the start of
-                        // another capsule (draft-ietf-webtrans-http3, session termination)
-                        if (closeInfo is not null && (capsuleBuffer.Count > 0 || skipRemaining > 0))
-                            throw new Http3ProtocolException(
-                                Http3ErrorCode.MessageError,
-                                "Data follows the CLOSE_WEBTRANSPORT_SESSION capsule."
-                            );
+                        for (var i = 0; i < unknownCapsules; i++)
+                        {
+                            if (!skippedFrames.TryConsume(0, Http3Connection.FrameHeaderCost))
+                            {
+                                WebTransportDiagnostics.Refused("skipped-connect-frames");
+                                throw new Http3ProtocolException(
+                                    Http3ErrorCode.ExcessiveLoad,
+                                    "Too many unknown capsules on the CONNECT stream."
+                                );
+                            }
+                        }
 
                         foreach (var capsule in capsules)
                         {
-                            if (closeInfo is not null)
-                                throw new Http3ProtocolException(
-                                    Http3ErrorCode.MessageError,
-                                    "A capsule follows the CLOSE_WEBTRANSPORT_SESSION capsule."
-                                );
-
                             switch (capsule.Type)
                             {
                                 case Capsule.CloseWebTransportSession:
@@ -1235,7 +1270,30 @@ public sealed class WebTransportSession : IAsyncDisposable
                                     break;
 
                                 case Capsule.DrainWebTransportSession:
-                                    OnDrain();
+                                    if (drained)
+                                    {
+                                        if (
+                                            !skippedFrames.TryConsume(
+                                                0,
+                                                Http3Connection.FrameHeaderCost
+                                            )
+                                        )
+                                        {
+                                            WebTransportDiagnostics.Refused(
+                                                "skipped-connect-frames"
+                                            );
+                                            throw new Http3ProtocolException(
+                                                Http3ErrorCode.ExcessiveLoad,
+                                                "Too many DRAIN_WEBTRANSPORT_SESSION capsules on the CONNECT stream."
+                                            );
+                                        }
+                                    }
+                                    else
+                                    {
+                                        drained = true;
+                                        OnDrain();
+                                    }
+
                                     break;
 
                                 case Capsule.Datagram:
@@ -1245,6 +1303,17 @@ public sealed class WebTransportSession : IAsyncDisposable
                         }
 
                         capsules.Clear();
+
+                        // CLOSE_WEBTRANSPORT_SESSION is the last capsule of the stream: nothing may follow it in this
+                        // chunk or in the rest of this DATA frame (draft-ietf-webtrans-http3, session termination).
+                        if (
+                            closeInfo is not null
+                            && (capsuleBuffer.Count > 0 || skipRemaining > 0 || remaining > 0)
+                        )
+                            throw new Http3ProtocolException(
+                                Http3ErrorCode.MessageError,
+                                "Data follows the CLOSE_WEBTRANSPORT_SESSION capsule."
+                            );
 
                         // A capsule that is not complete has a time to be, counted from its first byte (the stream may idle
                         // between capsules)
@@ -1271,16 +1340,10 @@ public sealed class WebTransportSession : IAsyncDisposable
                         }
                     }
                 }
-                else if (type == Http3FrameType.Headers)
-                {
-                    // Trailers
-                    await _connectReader
-                        .SkipAsync(length, CancellationToken.None)
-                        .ConfigureAwait(false);
-                }
                 else if (
                     type
-                        is Http3FrameType.Settings
+                        is Http3FrameType.Headers
+                            or Http3FrameType.Settings
                             or Http3FrameType.GoAway
                             or Http3FrameType.MaxPushId
                             or Http3FrameType.CancelPush
@@ -1288,13 +1351,37 @@ public sealed class WebTransportSession : IAsyncDisposable
                     || Http3FrameType.IsReservedHttp2Type(type)
                 )
                 {
+                    // RFC 9114 section 4.4: once CONNECT has completed, any known frame other than DATA is a
+                    // connection error of type H3_FRAME_UNEXPECTED.
                     throw new Http3ProtocolException(
                         Http3ErrorCode.FrameUnexpected,
                         $"Unexpected frame 0x{type:X} on the CONNECT stream."
                     );
                 }
+                else if (type == Http3FrameType.WebTransportStream)
+                {
+                    throw new Http3ProtocolException(
+                        _connection.UnexpectedWebTransportStreamErrorCode,
+                        "Unexpected WEBTRANSPORT_STREAM frame on the CONNECT stream."
+                    );
+                }
                 else
                 {
+                    if (closeInfo is not null)
+                        throw new Http3ProtocolException(
+                            Http3ErrorCode.MessageError,
+                            "A frame follows the CLOSE_WEBTRANSPORT_SESSION capsule."
+                        );
+
+                    if (!skippedFrames.TryConsume(length, Http3Connection.FrameHeaderCost))
+                    {
+                        WebTransportDiagnostics.Refused("skipped-connect-frames");
+                        throw new Http3ProtocolException(
+                            Http3ErrorCode.ExcessiveLoad,
+                            "Too many skipped frames on the CONNECT stream."
+                        );
+                    }
+
                     await _connectReader
                         .SkipAsync(length, CancellationToken.None)
                         .ConfigureAwait(false);
@@ -1376,13 +1463,21 @@ public sealed class WebTransportSession : IAsyncDisposable
             () => _connectStream.Abort(QuicAbortDirection.Both, Http3ErrorCode.MessageError)
         );
 
-    // The peer broke the rules on the CONNECT stream: the stream is aborted with the error code, and the session ends
+    // The peer broke the rules on the CONNECT stream: H3_FRAME_UNEXPECTED (RFC 9114 section 4.4) and
+    // H3_FRAME_ERROR (RFC 9114 section 7.1) are connection errors; other errors abort the CONNECT stream.
+    // Terminate the session before closing the connection so Closed records ProtocolError rather than racing
+    // with OnConnectionClosed (SessionReset).
     private async Task FailConnectStreamAsync(
         Http3ProtocolException exception,
         WebTransportCloseInfo? closeInfo
     )
     {
-        _connectStream.Abort(QuicAbortDirection.Both, exception.ErrorCode);
+        var isConnectionError =
+            exception.ErrorCode is Http3ErrorCode.FrameUnexpected or Http3ErrorCode.FrameError;
+        if (!isConnectionError)
+        {
+            _connectStream.Abort(QuicAbortDirection.Both, exception.ErrorCode);
+        }
 
         // A peer that closed the session and then broke the rules still closed it
         Terminate(
@@ -1395,6 +1490,12 @@ public sealed class WebTransportSession : IAsyncDisposable
                 )
                 : null
         );
+
+        if (isConnectionError)
+        {
+            _connection.CloseOnProtocolError(exception);
+        }
+
         await CloseOwnedConnectionAsync().ConfigureAwait(false);
     }
 
