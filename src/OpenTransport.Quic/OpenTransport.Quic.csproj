@@ -27,6 +27,7 @@
     <InternalsVisibleTo Include="OpenTransport.Quic.AlwaysRetryTests" />
     <InternalsVisibleTo Include="OpenTransport.Quic.RetryOptOutTests" />
     <InternalsVisibleTo Include="OpenTransport.WebTransport" />
+    <InternalsVisibleTo Include="OpenTransport.WebTransport.Tests" />
     <!-- The msquic libraries travel in OpenTransport.Quic.Native as runtimes/<rid>/native assets; pack turns this reference
          into a package dependency (with ReferenceOutputAssembly=false it would not, and consumers would get no library). -->
     <ProjectReference Include="../OpenTransport.Quic.Native/OpenTransport.Quic.Native.csproj" />

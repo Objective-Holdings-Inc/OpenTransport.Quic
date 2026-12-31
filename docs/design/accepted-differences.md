@@ -96,6 +96,19 @@ proposals of dotnet/runtime#53533 and #123418. It exists because the peer choose
 its datagrams and msquic has no receive limit (security review D1, finding m3). The default
 (65535) changes nothing. See [datagram-api.md § 3.2](datagram-api.md#32-receive-semantics).
 
+## Send buffering (OT-SES-945)
+
+`System.Net.Quic` and Kestrel expose no switch for msquic `QUIC_SETTINGS.SendBufferingEnabled`.
+This library adds `QuicConnectionOptions.SendBufferingEnabled` (`bool?`, null inherits
+`QuicListener.SendBufferingEnabled`, initially true), plus matching WebTransport listener
+(`bool?`) and client (`bool`, default true) options, and always sets the msquic `IsSet` flag so the
+configuration cache never merges endpoints that disagree. With buffering off, `QuicStream.WriteAsync`
+still completes only on `QUIC_STREAM_EVENT_SEND_COMPLETE`; the managed path copies into a native
+buffer before `StreamSend`, and that native buffer is held until the event (the caller's
+`ReadOnlyMemory` is not pinned across the wait). MsQuic does not report "taken" separately from
+`SEND_COMPLETE`, and does not expose a Kestrel-style host switch. Pinned by
+`tests/OpenTransport.Quic.Tests/SendBufferingTests.cs`.
+
 ## The options callback token after a failed handshake
 
 `QuicListener` hands `QuicListenerOptions.ConnectionOptionsCallback` a token linked to the listener's

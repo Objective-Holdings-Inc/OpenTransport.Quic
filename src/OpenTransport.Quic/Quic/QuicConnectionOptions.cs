@@ -149,6 +149,20 @@ public abstract class QuicConnectionOptions
     public Action<QuicConnection, QuicStreamCapacityChangedArgs>? StreamCapacityCallback { get; set; }
 
     /// <summary>
+    /// Gets or sets whether msquic copies stream send data into its own buffers (OT-SES-945 send buffering).
+    /// When <see langword="true"/>, a write is taken once msquic accepts its bytes into the send buffer
+    /// (<c>QUIC_STREAM_EVENT_SEND_COMPLETE</c> can fire before the peer acknowledges). When <see langword="false"/>,
+    /// msquic holds the send buffers until the peer acknowledges, and <see cref="QuicStream.WriteAsync(System.ReadOnlyMemory{byte},bool,System.Threading.CancellationToken)"/>
+    /// completes only then. <see langword="null"/> inherits <see cref="QuicListener.SendBufferingEnabled"/>.
+    /// Client connection options default to <see langword="true"/>; server connection options default to <see langword="null"/>.
+    /// </summary>
+    /// <remarks>
+    /// Maps to msquic <c>QUIC_SETTINGS.SendBufferingEnabled</c> (with its <c>IsSet</c> flag) on every configuration path,
+    /// so two endpoints that differ only here never share a cached configuration. Kestrel exposes no switch for this.
+    /// </remarks>
+    public bool? SendBufferingEnabled { get; set; }
+
+    /// <summary>
     /// Gets or sets whether the connection accepts QUIC datagrams from the peer, see <see href="https://www.rfc-editor.org/rfc/rfc9221.html">RFC 9221</see>.
     /// When <c>true</c>, the connection advertises the <c>max_datagram_frame_size</c> transport parameter to the peer and received datagrams
     /// are returned by <see cref="QuicConnection.ReceiveDatagramAsync(Memory{byte}, CancellationToken)"/>. The default is <c>false</c>.
@@ -210,6 +224,7 @@ public sealed class QuicClientConnectionOptions : QuicConnectionOptions
     {
         MaxInboundBidirectionalStreams = QuicDefaults.DefaultClientMaxInboundBidirectionalStreams;
         MaxInboundUnidirectionalStreams = QuicDefaults.DefaultClientMaxInboundUnidirectionalStreams;
+        SendBufferingEnabled = true;
     }
 
     /// <summary>

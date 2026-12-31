@@ -24,7 +24,9 @@ public sealed class CloseCapsuleAbortTests
 {
     private const int TimeoutMs = 120_000;
     private const int Drains = 60_000;
+    private const int SmallPeerWindow = 128;
     private static readonly TimeSpan s_bound = TimeSpan.FromSeconds(10);
+    private static readonly string s_largeCloseReason = new('x', Capsule.MaxCloseReasonLength);
     private static readonly int s_overloadedFrameLength = Http3FrameReader
         .EncodeFrame(Http3FrameType.Data, Capsule.EncodeClose(7, "overloaded"))
         .Length;
@@ -228,6 +230,226 @@ public sealed class CloseCapsuleAbortTests
 
     [Test]
     [Timeout(TimeoutMs)]
+    public async Task BufferingOffCloseCancelResetsConnectWithNoErrorAndStopsSending(
+        CancellationToken cancellationToken
+    )
+    {
+        // Buffering off + peer window smaller than the close capsule: CloseAsync stalls inside WriteAsync. Nothing else writes
+        // on CONNECT here (a DrainAsync queued on the write lock would hold the close before WriteAsync), so the capsule's
+        // first bytes reach the peer only once WriteAsync is in flight. Cancel must then reset with H3_NO_ERROR, and stop the
+        // peer's sending direction with WT_SESSION_GONE.
+        ManualTimeProvider time = new();
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
+            new WebTransportListenerOptions { TimeProvider = time, SendBufferingEnabled = false }
+        );
+
+        (RawHttp3Client raw, QuicStream request, WebTransportSession session) =
+            await SessionHardeningTests.OpenSessionAsync(
+                server,
+                cancellationToken,
+                requestStreamReceiveWindow: SmallPeerWindow
+            );
+        try
+        {
+            await Assert
+                .That(session.Connection.Quic.GetSendBufferingEnabledSetting())
+                .IsEqualTo((byte)0);
+
+            using CancellationTokenSource cancel = new();
+            Task closing = session
+                .CloseAsync(7, s_largeCloseReason, cancel.Token)
+                .AsTask()
+                .Observed();
+            await Assert.That(closing.IsCompleted).IsFalse();
+
+            // The peer reads the capsule's first byte only once WriteAsync has started; the write lock is free, so nothing else
+            // is ahead of it
+            byte[] head = new byte[1];
+            int first = await request
+                .ReadAsync(head, cancellationToken)
+                .AsTask()
+                .WaitAsync(s_bound, cancellationToken);
+            await Assert.That(first).IsEqualTo(1);
+
+            await cancel.CancelAsync();
+            await Assert
+                .That(async () => await closing.WaitAsync(s_bound, cancellationToken))
+                .Throws<OperationCanceledException>();
+
+            await session.DisposeAsync().AsTask().WaitAsync(s_bound, cancellationToken);
+            await AssertPeerSawConnectResetAsync(request, cancellationToken);
+            await AssertPeerSawStopSendingAsync(request, cancellationToken);
+        }
+        finally
+        {
+            await raw.DisposeAsync();
+        }
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task CloseAsyncWithoutCancelDisposeDuringStalledWriteCompletes(
+        CancellationToken cancellationToken
+    )
+    {
+        // The clock is never advanced and no token is cancelled: only DisposeAsync can end the stalled capsule write. Yield before
+        // racing DisposeAsync against the stalled CloseAsync, as in CloseAsyncDisposeDuringStalledWriteDoesNotHang.
+        ManualTimeProvider time = new();
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
+            new WebTransportListenerOptions { TimeProvider = time, SendBufferingEnabled = false }
+        );
+
+        (RawHttp3Client raw, QuicStream request, WebTransportSession session) =
+            await SessionHardeningTests.OpenSessionAsync(
+                server,
+                cancellationToken,
+                requestStreamReceiveWindow: SmallPeerWindow
+            );
+        try
+        {
+            Task closing = session
+                .CloseAsync(7, s_largeCloseReason, CancellationToken.None)
+                .AsTask()
+                .Observed();
+            await Assert.That(closing.IsCompleted).IsFalse();
+            await Task.Yield();
+
+            Task disposing = session.DisposeAsync().AsTask().Observed();
+            await closing.WaitAsync(s_bound, cancellationToken);
+            await disposing.WaitAsync(s_bound, cancellationToken);
+            await AssertPeerSawConnectResetAsync(request, cancellationToken);
+            await AssertPeerSawStopSendingAsync(request, cancellationToken);
+        }
+        finally
+        {
+            await raw.DisposeAsync();
+        }
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task CloseAsyncDisposeDuringStalledWriteDoesNotHang(
+        CancellationToken cancellationToken
+    )
+    {
+        // Blocker: DisposeAsync during a stalled close write used to dispose the stream (Abort becomes a no-op) while
+        // WriteAsync still awaited CancellationToken.None, hanging CloseAsync. WaitAsync + abort-before-dispose end both.
+        // Either the cancel or DisposeAsync ends the write first: both end in the same resets, so both tasks must complete,
+        // and the peer must see RESET_STREAM and STOP_SENDING with WT_SESSION_GONE.
+        ManualTimeProvider time = new();
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
+            new WebTransportListenerOptions { TimeProvider = time, SendBufferingEnabled = false }
+        );
+
+        (RawHttp3Client raw, QuicStream request, WebTransportSession session) =
+            await SessionHardeningTests.OpenSessionAsync(
+                server,
+                cancellationToken,
+                requestStreamReceiveWindow: SmallPeerWindow
+            );
+        try
+        {
+            using CancellationTokenSource cancel = new();
+            Task closing = session
+                .CloseAsync(7, s_largeCloseReason, cancel.Token)
+                .AsTask()
+                .Observed();
+            await Assert.That(closing.IsCompleted).IsFalse();
+            await Task.Yield();
+
+            Task disposing = session.DisposeAsync().AsTask().Observed();
+            await cancel.CancelAsync();
+
+            try
+            {
+                await closing.WaitAsync(s_bound, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                // Cancel won the race against DisposeAsync's Abort.
+            }
+
+            await disposing.WaitAsync(s_bound, cancellationToken);
+            await AssertPeerSawConnectResetAsync(request, cancellationToken);
+            await AssertPeerSawStopSendingAsync(request, cancellationToken);
+        }
+        finally
+        {
+            await raw.DisposeAsync();
+        }
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task BufferingOnUnacknowledgedCapsuleIsResetAtTheBound(
+        CancellationToken cancellationToken
+    )
+    {
+        // Buffering on: WriteAsync completes on the send-buffer acceptance, but the peer acknowledges nothing, so WritesClosed stays
+        // pending. Acceptance does not satisfy the bound (OT-SES-240, OT-SES-945). The relay holds everything the server sends
+        // until the bound has fired, so the peer has none of the capsule when the bound fires (a 1 KiB capsule would otherwise
+        // be delivered whole inside the stream's initial credit, and then the peer would see the end of the stream, not a reset).
+        // At CloseCapsuleTimeout the capsule is reset with H3_NO_ERROR, and the peer's sending direction is stopped with
+        // WT_SESSION_GONE. The relay then releases the datagrams, and the peer reads the reset with no byte of the capsule.
+        ManualTimeProvider time = new();
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
+            new WebTransportListenerOptions { TimeProvider = time, SendBufferingEnabled = true }
+        );
+        await using UdpRelay relay = new(server.Listener.LocalEndPoint);
+
+        (RawHttp3Client raw, QuicStream request, WebTransportSession session) =
+            await SessionHardeningTests.OpenSessionAsync(
+                server,
+                cancellationToken,
+                requestStreamReceiveWindow: SmallPeerWindow,
+                relay: relay
+            );
+        try
+        {
+            await Assert
+                .That(session.Connection.Quic.GetSendBufferingEnabledSetting())
+                .IsEqualTo((byte)1);
+
+            relay.DropServerPackets = true;
+            Task closing = session
+                .CloseAsync(0, s_largeCloseReason, CancellationToken.None)
+                .AsTask()
+                .Observed();
+
+            await time.WaitForPendingTimersAsync(
+                    WebTransportSession.CloseCapsuleTimeout,
+                    1,
+                    cancellationToken
+                )
+                .WaitAsync(s_bound, cancellationToken);
+            await Assert.That(closing.IsCompleted).IsFalse();
+
+            time.Advance(WebTransportSession.CloseCapsuleTimeout);
+            await closing.WaitAsync(s_bound, cancellationToken);
+
+            // The bound has fired and the reset is sent: the datagrams are released, and the peer reads the reset with no byte of the
+            // capsule (no end of the stream, no FIN)
+            relay.DropServerPackets = false;
+            (bool aborted, uint? code, long bytes) = await ReadConnectOutcomeAsync(
+                    request,
+                    cancellationToken,
+                    completeWrites: false
+                )
+                .ConfigureAwait(false);
+            await Assert.That(bytes).IsEqualTo(0L);
+            await Assert.That(aborted).IsTrue();
+            await Assert.That(code).IsEqualTo((uint?)Http3ErrorCode.NoError);
+            await AssertPeerSawStopSendingAsync(request, cancellationToken);
+            await session.DisposeAsync().AsTask().WaitAsync(s_bound, cancellationToken);
+        }
+        finally
+        {
+            await raw.DisposeAsync();
+        }
+    }
+
+    [Test]
+    [Timeout(TimeoutMs)]
     public async Task SuccessfulOwnedCloseIsNotReset(CancellationToken cancellationToken)
     {
         // Peer has a normal receive window and reads: the capsule and the FIN are acknowledged, the peer ends its side, and
@@ -260,8 +482,11 @@ public sealed class CloseCapsuleAbortTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
     [Timeout(TimeoutMs)]
     public async Task AcknowledgedCloseWhosePeerNeverEndsItsSideIsStoppedAtTheBound(
+        bool sendBuffering,
         CancellationToken cancellationToken
     )
     {
@@ -270,7 +495,7 @@ public sealed class CloseCapsuleAbortTests
         // the receiving direction is stopped with WT_SESSION_GONE, and the peer reads the end of the stream, not a reset. The
         // real clock is used: the acknowledgement comes at once on loopback, long before the bound
         await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
-            new WebTransportListenerOptions()
+            new WebTransportListenerOptions { SendBufferingEnabled = sendBuffering }
         );
         (RawHttp3Client raw, QuicStream request, WebTransportSession session) =
             await SessionHardeningTests.OpenSessionAsync(server, cancellationToken);

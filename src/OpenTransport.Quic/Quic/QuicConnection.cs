@@ -242,6 +242,12 @@ public sealed partial class QuicConnection : IAsyncDisposable
     /// </summary>
     public IPEndPoint LocalEndPoint => _localEndPoint;
 
+    /// <summary>
+    /// Reads msquic <c>QUIC_SETTINGS.SendBufferingEnabled</c> for this connection (tests / diagnostics).
+    /// </summary>
+    internal byte GetSendBufferingEnabledSetting() =>
+        MsQuicHelpers.GetMsQuicParameter<QUIC_SETTINGS>(_handle, QUIC_PARAM_CONN_SETTINGS).SendBufferingEnabled;
+
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A user callback runs on a thread-pool thread with no caller to report to; the failure is traced.")]
     private async void OnStreamCapacityIncreased(int bidirectionalIncrement, int unidirectionalIncrement)
     {

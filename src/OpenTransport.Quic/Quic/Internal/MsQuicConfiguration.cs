@@ -188,6 +188,12 @@ internal static partial class MsQuicConfiguration
             settings.DatagramReceiveEnabled = 1;
         }
 
+        // Always set: two endpoints that differ only here must not share a cached configuration (OT-SES-945).
+        bool sendBuffering =
+            options.SendBufferingEnabled ?? QuicListener.SendBufferingEnabled;
+        settings.IsSet.SendBufferingEnabled = 1;
+        settings.SendBufferingEnabled = sendBuffering ? (byte)1 : (byte)0;
+
         QUIC_ALLOWED_CIPHER_SUITE_FLAGS allowedCipherSuites = QUIC_ALLOWED_CIPHER_SUITE_FLAGS.NONE;
 
         if (cipherSuitesPolicy != null)

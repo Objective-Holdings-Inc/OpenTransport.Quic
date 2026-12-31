@@ -29,6 +29,8 @@ OpenTransport.WebTransport.WebTransportClientOptions.ReceivedDatagramQueueMaxByt
 OpenTransport.WebTransport.WebTransportClientOptions.ReceivedDatagramQueueMaxBytes.set -> void
 OpenTransport.WebTransport.WebTransportClientOptions.RemoteCertificateValidationCallback.get -> System.Net.Security.RemoteCertificateValidationCallback?
 OpenTransport.WebTransport.WebTransportClientOptions.RemoteCertificateValidationCallback.set -> void
+OpenTransport.WebTransport.WebTransportClientOptions.SendBufferingEnabled.get -> bool
+OpenTransport.WebTransport.WebTransportClientOptions.SendBufferingEnabled.set -> void
 OpenTransport.WebTransport.WebTransportClientOptions.ServerCertificateHashes.get -> System.Collections.Generic.IList<byte[]!>!
 OpenTransport.WebTransport.WebTransportClientOptions.SettingsTimeout.get -> System.TimeSpan
 OpenTransport.WebTransport.WebTransportClientOptions.SettingsTimeout.set -> void
@@ -127,6 +129,8 @@ OpenTransport.WebTransport.WebTransportListenerOptions.ReceivedDatagramQueueCapa
 OpenTransport.WebTransport.WebTransportListenerOptions.ReceivedDatagramQueueCapacity.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.ReceivedDatagramQueueMaxBytes.get -> int
 OpenTransport.WebTransport.WebTransportListenerOptions.ReceivedDatagramQueueMaxBytes.set -> void
+OpenTransport.WebTransport.WebTransportListenerOptions.SendBufferingEnabled.get -> bool?
+OpenTransport.WebTransport.WebTransportListenerOptions.SendBufferingEnabled.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.ServerCertificate.get -> System.Security.Cryptography.X509Certificates.X509Certificate2?
 OpenTransport.WebTransport.WebTransportListenerOptions.ServerCertificate.set -> void
 OpenTransport.WebTransport.WebTransportListenerOptions.ServerCertificateSelector.get -> System.Func<System.Net.Security.SslClientHelloInfo, System.Security.Cryptography.X509Certificates.X509Certificate2!>?

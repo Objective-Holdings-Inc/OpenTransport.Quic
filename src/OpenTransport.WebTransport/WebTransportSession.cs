@@ -559,6 +559,7 @@ public sealed class WebTransportSession : IAsyncDisposable
             ),
             IdleTimeout = options.IdleTimeout,
             KeepAliveInterval = options.KeepAliveInterval,
+            SendBufferingEnabled = options.SendBufferingEnabled,
             InitialReceiveWindowSizes = Http3Limits.ReceiveWindowSizes(
                 options.ConnectionReceiveWindow,
                 options.StreamReceiveWindow

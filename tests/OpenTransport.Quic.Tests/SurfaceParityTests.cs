@@ -49,16 +49,19 @@ public sealed class SurfaceParityTests
         "System.Runtime.Versioning.NonVersionableAttribute",
     ];
 
-    // The datagram allow-list (design lock D4, docs/design/datagram-api.md section 3): every surface line that
-    // System.Net.Quic does not have. Adding a public member means adding its line here and in PublicAPI.Unshipped.txt.
-    private static readonly string[] s_datagramAdditions =
+    // Surface allow-list beyond System.Net.Quic (design lock D4 datagrams, plus OT-SES-945 send buffering):
+    // every surface line System.Net.Quic does not have. Adding a public member means adding its line here and in
+    // PublicAPI.Unshipped.txt.
+    private static readonly string[] s_surfaceAdditions =
     [
         "OpenTransport.Quic.QuicConnectionOptions: property System.Boolean DatagramReceiveEnabled { public get; public set; }",
         "OpenTransport.Quic.QuicConnectionOptions: property System.Int32 DatagramMaxReceiveLength { public get; public set; }",
+        "OpenTransport.Quic.QuicConnectionOptions: property System.Nullable<System.Boolean> SendBufferingEnabled { public get; public set; }",
         "OpenTransport.Quic.QuicConnection: property System.Boolean DatagramSendEnabled { public get; }",
         "OpenTransport.Quic.QuicConnection: property System.Int32 DatagramMaxSendLength { public get; }",
         "OpenTransport.Quic.QuicConnection: method System.Void SendDatagram(System.ReadOnlySpan<System.Byte> datagram, OpenTransport.Quic.QuicDatagramSendOptions options = 0) public",
         "OpenTransport.Quic.QuicConnection: method System.Threading.Tasks.ValueTask<System.Int32> ReceiveDatagramAsync(System.Memory<System.Byte> buffer, System.Threading.CancellationToken cancellationToken = null) public",
+        "OpenTransport.Quic.QuicListener: property static System.Boolean SendBufferingEnabled { public get; public set; }",
         "enum [Flags] System.Int32 OpenTransport.Quic.QuicDatagramSendOptions [System.FlagsAttribute()]",
         "OpenTransport.Quic.QuicDatagramSendOptions : System.Enum",
         "OpenTransport.Quic.QuicDatagramSendOptions implements System.IComparable",
@@ -109,10 +112,10 @@ public sealed class SurfaceParityTests
         Console.WriteLine($"reference {referenceAssemblyPath}: {expected.Length} surface lines");
         await Assert.That(expected.Length).IsGreaterThan(100);
 
-        // The only lines we have that System.Net.Quic does not are the datagram members, exactly.
+        // The only lines we have that System.Net.Quic does not are the datagram members and the send buffering options, exactly.
         await Assert
             .That(actual.Except(expected, StringComparer.Ordinal).Order(StringComparer.Ordinal))
-            .IsEquivalentTo(s_datagramAdditions.Order(StringComparer.Ordinal));
+            .IsEquivalentTo(s_surfaceAdditions.Order(StringComparer.Ordinal));
         await Assert.That(expected.Except(actual, StringComparer.Ordinal).ToArray()).IsEmpty();
     }
 

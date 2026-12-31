@@ -48,6 +48,8 @@ OpenTransport.Quic.QuicConnectionOptions.MaxInboundBidirectionalStreams.get -> i
 OpenTransport.Quic.QuicConnectionOptions.MaxInboundBidirectionalStreams.set -> void
 OpenTransport.Quic.QuicConnectionOptions.MaxInboundUnidirectionalStreams.get -> int
 OpenTransport.Quic.QuicConnectionOptions.MaxInboundUnidirectionalStreams.set -> void
+OpenTransport.Quic.QuicConnectionOptions.SendBufferingEnabled.get -> bool?
+OpenTransport.Quic.QuicConnectionOptions.SendBufferingEnabled.set -> void
 OpenTransport.Quic.QuicConnectionOptions.StreamCapacityCallback.get -> System.Action<OpenTransport.Quic.QuicConnection!, OpenTransport.Quic.QuicStreamCapacityChangedArgs>?
 OpenTransport.Quic.QuicConnectionOptions.StreamCapacityCallback.set -> void
 OpenTransport.Quic.QuicDatagramSendOptions
@@ -157,3 +159,5 @@ static OpenTransport.Quic.QuicConnection.ConnectAsync(OpenTransport.Quic.QuicCli
 static OpenTransport.Quic.QuicConnection.IsSupported.get -> bool
 static OpenTransport.Quic.QuicListener.IsSupported.get -> bool
 static OpenTransport.Quic.QuicListener.ListenAsync(OpenTransport.Quic.QuicListenerOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<OpenTransport.Quic.QuicListener!>
+static OpenTransport.Quic.QuicListener.SendBufferingEnabled.get -> bool
+static OpenTransport.Quic.QuicListener.SendBufferingEnabled.set -> void

@@ -19,16 +19,16 @@ internal sealed class LoopbackPair : IAsyncDisposable
 {
     private static readonly SslApplicationProtocol s_alpn = new("ot-quic-test");
 
-    private readonly X509Certificate2 _certificate;
+    private readonly X509Certificate2? _ownedCertificate;
 
     private LoopbackPair(
-        X509Certificate2 certificate,
+        X509Certificate2? ownedCertificate,
         QuicListener listener,
         QuicConnection client,
         QuicConnection server
     )
     {
-        _certificate = certificate;
+        _ownedCertificate = ownedCertificate;
         Listener = listener;
         Client = client;
         Server = server;
@@ -43,13 +43,23 @@ internal sealed class LoopbackPair : IAsyncDisposable
     internal static QuicClientConnectionOptions ClientOptions(
         IPEndPoint server,
         RemoteCertificateValidationCallback validation,
-        bool datagramReceive
+        bool datagramReceive,
+        bool? sendBufferingEnabled = true,
+        int streamReceiveWindow = QuicDefaults.DefaultStreamMaxData
     ) =>
         new()
         {
             DefaultStreamErrorCode = 0,
             DefaultCloseErrorCode = 0,
             DatagramReceiveEnabled = datagramReceive,
+            SendBufferingEnabled = sendBufferingEnabled,
+            InitialReceiveWindowSizes = new QuicReceiveWindowSizes
+            {
+                Connection = QuicDefaults.DefaultConnectionMaxData,
+                LocallyInitiatedBidirectionalStream = streamReceiveWindow,
+                RemotelyInitiatedBidirectionalStream = streamReceiveWindow,
+                UnidirectionalStream = streamReceiveWindow,
+            },
             RemoteEndPoint = server,
             ClientAuthenticationOptions = new SslClientAuthenticationOptions
             {
@@ -63,7 +73,9 @@ internal sealed class LoopbackPair : IAsyncDisposable
         X509Certificate2 certificate,
         bool datagramReceive,
         CancellationToken cancellationToken,
-        int datagramMaxReceiveLength = ushort.MaxValue
+        int datagramMaxReceiveLength = ushort.MaxValue,
+        bool? sendBufferingEnabled = null,
+        int streamReceiveWindow = QuicDefaults.DefaultStreamMaxData
     ) =>
         await QuicListener.ListenAsync(
             new QuicListenerOptions
@@ -78,6 +90,14 @@ internal sealed class LoopbackPair : IAsyncDisposable
                             DefaultCloseErrorCode = 0,
                             DatagramReceiveEnabled = datagramReceive,
                             DatagramMaxReceiveLength = datagramMaxReceiveLength,
+                            SendBufferingEnabled = sendBufferingEnabled,
+                            InitialReceiveWindowSizes = new QuicReceiveWindowSizes
+                            {
+                                Connection = QuicDefaults.DefaultConnectionMaxData,
+                                LocallyInitiatedBidirectionalStream = streamReceiveWindow,
+                                RemotelyInitiatedBidirectionalStream = streamReceiveWindow,
+                                UnidirectionalStream = streamReceiveWindow,
+                            },
                             ServerAuthenticationOptions = new SslServerAuthenticationOptions
                             {
                                 ApplicationProtocols = [s_alpn],
@@ -94,29 +114,89 @@ internal sealed class LoopbackPair : IAsyncDisposable
         "CA2000:Dispose objects before losing scope",
         Justification = "The analyzer does not follow DisposeAsync: the connections and the listener are disposed on the failure path or handed to the pair."
     )]
-    internal static async Task<LoopbackPair> CreateAsync(
+    internal static Task<LoopbackPair> CreateAsync(
         bool serverDatagramReceive,
         bool clientDatagramReceive,
+        CancellationToken cancellationToken,
+        bool? serverSendBufferingEnabled = null,
+        bool? clientSendBufferingEnabled = true,
+        int streamReceiveWindow = QuicDefaults.DefaultStreamMaxData
+    ) =>
+        CreateAsync(
+            LoopbackCertificate.Create(),
+            ownCertificate: true,
+            serverDatagramReceive,
+            clientDatagramReceive,
+            serverSendBufferingEnabled,
+            clientSendBufferingEnabled,
+            streamReceiveWindow,
+            cancellationToken
+        );
+
+    /// <summary>
+    /// Same as <see cref="CreateAsync(bool,bool,CancellationToken,bool?,bool?,int)"/> but reuses
+    /// <paramref name="certificate"/> (caller owns disposal) so two pairs can share a thumbprint.
+    /// </summary>
+    internal static Task<LoopbackPair> CreateAsync(
+        X509Certificate2 certificate,
+        bool serverDatagramReceive,
+        bool clientDatagramReceive,
+        CancellationToken cancellationToken,
+        bool? serverSendBufferingEnabled = null,
+        bool? clientSendBufferingEnabled = true,
+        int streamReceiveWindow = QuicDefaults.DefaultStreamMaxData
+    ) =>
+        CreateAsync(
+            certificate,
+            ownCertificate: false,
+            serverDatagramReceive,
+            clientDatagramReceive,
+            serverSendBufferingEnabled,
+            clientSendBufferingEnabled,
+            streamReceiveWindow,
+            cancellationToken
+        );
+
+    [SuppressMessage(
+        "Reliability",
+        "CA2000:Dispose objects before losing scope",
+        Justification = "The analyzer does not follow DisposeAsync: the connections and the listener are disposed on the failure path or handed to the pair."
+    )]
+    private static async Task<LoopbackPair> CreateAsync(
+        X509Certificate2 certificate,
+        bool ownCertificate,
+        bool serverDatagramReceive,
+        bool clientDatagramReceive,
+        bool? serverSendBufferingEnabled,
+        bool? clientSendBufferingEnabled,
+        int streamReceiveWindow,
         CancellationToken cancellationToken
     )
     {
-        X509Certificate2 certificate = LoopbackCertificate.Create();
         QuicListener? listener = null;
         QuicConnection? client = null;
         try
         {
-            listener = await ListenAsync(certificate, serverDatagramReceive, cancellationToken);
+            listener = await ListenAsync(
+                certificate,
+                serverDatagramReceive,
+                cancellationToken,
+                sendBufferingEnabled: serverSendBufferingEnabled,
+                streamReceiveWindow: streamReceiveWindow
+            );
             ValueTask<QuicConnection> accept = listener.AcceptConnectionAsync(cancellationToken);
             client = await QuicConnection.ConnectAsync(
                 ClientOptions(
                     listener.LocalEndPoint,
                     LoopbackCertificate.PinnedTo(LoopbackCertificate.Thumbprint(certificate)),
-                    clientDatagramReceive
+                    clientDatagramReceive,
+                    clientSendBufferingEnabled,
+                    streamReceiveWindow
                 ),
                 cancellationToken
             );
             QuicConnection server = await accept;
-            return new LoopbackPair(certificate, listener, client, server);
+            return new LoopbackPair(ownCertificate ? certificate : null, listener, client, server);
         }
         catch
         {
@@ -130,7 +210,11 @@ internal sealed class LoopbackPair : IAsyncDisposable
                 await listener.DisposeAsync();
             }
 
-            certificate.Dispose();
+            if (ownCertificate)
+            {
+                certificate.Dispose();
+            }
+
             throw;
         }
     }
@@ -140,6 +224,6 @@ internal sealed class LoopbackPair : IAsyncDisposable
         await Client.DisposeAsync();
         await Server.DisposeAsync();
         await Listener.DisposeAsync();
-        _certificate.Dispose();
+        _ownedCertificate?.Dispose();
     }
 }

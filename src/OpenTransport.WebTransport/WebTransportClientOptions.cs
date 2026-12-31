@@ -35,6 +35,13 @@ public sealed class WebTransportClientOptions
     /// <summary>Gets or sets the callback that validates the certificate of the server, when <see cref="ServerCertificateHashes"/> is empty.</summary>
     public RemoteCertificateValidationCallback? RemoteCertificateValidationCallback { get; set; }
 
+    /// <summary>
+    /// Gets or sets whether msquic copies stream send data into its own buffers (OT-SES-945 send buffering).
+    /// When <see langword="true"/> (the default), a write is taken once the local QUIC stack accepts its bytes into the send buffer.
+    /// When <see langword="false"/>, a write is taken only when the peer has acknowledged those bytes.
+    /// </summary>
+    public bool SendBufferingEnabled { get; set; } = true;
+
     /// <summary>Gets or sets the time without activity after which the connection is closed. <see cref="TimeSpan.Zero"/> keeps the default of the QUIC layer.</summary>
     public TimeSpan IdleTimeout { get; set; }
 

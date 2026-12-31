@@ -46,6 +46,19 @@ public sealed partial class QuicListener : IAsyncDisposable
     [SupportedOSPlatformGuard("osx")]
     public static bool IsSupported => MsQuicApi.IsQuicSupported;
 
+    private static volatile bool s_sendBufferingEnabled = true;
+
+    /// <summary>
+    /// Server-wide default for <see cref="QuicConnectionOptions.SendBufferingEnabled"/> when that property is
+    /// <see langword="null"/> (and for WebTransport listener options that leave their override unset).
+    /// Initially <see langword="true"/>, matching msquic's default for <c>QUIC_SETTINGS.SendBufferingEnabled</c>.
+    /// </summary>
+    public static bool SendBufferingEnabled
+    {
+        get => s_sendBufferingEnabled;
+        set => s_sendBufferingEnabled = value;
+    }
+
     /// <summary>
     /// Creates a new <see cref="QuicListener"/> and starts listening for new connections.
     /// </summary>

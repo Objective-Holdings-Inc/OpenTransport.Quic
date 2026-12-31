@@ -57,6 +57,14 @@ public sealed class WebTransportListenerOptions
     /// </summary>
     public RemoteCertificateValidationCallback? ClientCertificateValidationCallback { get; set; }
 
+    /// <summary>
+    /// Gets or sets whether msquic copies stream send data into its own buffers (OT-SES-945 send buffering).
+    /// When <see langword="true"/>, a write is taken once the local QUIC stack accepts its bytes into the send buffer.
+    /// When <see langword="false"/>, a write is taken only when the peer has acknowledged those bytes.
+    /// <see langword="null"/> inherits <see cref="OpenTransport.Quic.QuicListener.SendBufferingEnabled"/>.
+    /// </summary>
+    public bool? SendBufferingEnabled { get; set; }
+
     /// <summary>Gets or sets the time without activity after which a connection is closed. <see cref="TimeSpan.Zero"/> keeps the default of the QUIC layer.</summary>
     public TimeSpan IdleTimeout { get; set; }
 

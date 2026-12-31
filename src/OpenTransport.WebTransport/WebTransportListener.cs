@@ -233,6 +233,7 @@ public sealed class WebTransportListener : IAsyncDisposable
         var handshakeTimeout = options.HandshakeTimeout;
         var connectionReceiveWindow = options.ConnectionReceiveWindow;
         var streamReceiveWindow = options.StreamReceiveWindow;
+        var sendBufferingEnabled = options.SendBufferingEnabled;
         var serverCertificate = options.ServerCertificate;
         var clientCertificateRequired = options.ClientCertificateRequired;
         var clientCertificateValidation = options.ClientCertificateValidationCallback;
@@ -246,6 +247,7 @@ public sealed class WebTransportListener : IAsyncDisposable
                 IdleTimeout = idleTimeout,
                 KeepAliveInterval = keepAliveInterval,
                 HandshakeTimeout = handshakeTimeout,
+                SendBufferingEnabled = sendBufferingEnabled,
                 InitialReceiveWindowSizes = Http3Limits.ReceiveWindowSizes(
                     connectionReceiveWindow,
                     streamReceiveWindow

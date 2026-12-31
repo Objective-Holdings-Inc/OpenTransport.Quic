@@ -37,6 +37,16 @@ msquic, `SendDatagram` and a connection with `DatagramReceiveEnabled = true` thr
 `PlatformNotSupportedException`; streams are not affected. The macOS and Windows packages ship an
 msquic that meets the minimum; on Linux it is whatever `libmsquic.so.2` the system provides.
 
+**Send buffering (OT-SES-945):** msquic can copy stream sends into its own buffers
+(`QUIC_SETTINGS.SendBufferingEnabled`, on by default) or hold send buffers until the peer
+acknowledges. This library exposes that as `QuicConnectionOptions.SendBufferingEnabled` (`bool?`;
+null inherits `QuicListener.SendBufferingEnabled`, initially true), and the same setting on
+`WebTransportListenerOptions` (`bool?`) and `WebTransportClientOptions` (`bool`, default true). With
+buffering on, a write is taken when msquic accepts it into the send buffer; with buffering off, only
+when the peer has acknowledged. A session close is bounded by OT-SES-240 whatever the setting: a capsule that is only in the
+send buffer is reset at the bound. Kestrel has no switch for this. See
+[accepted-differences.md](docs/design/accepted-differences.md).
+
 ## Retry on every connection (default)
 
 A server of this library answers the first Initial packet of **every** connection with a Retry packet, so a handshake exists only
