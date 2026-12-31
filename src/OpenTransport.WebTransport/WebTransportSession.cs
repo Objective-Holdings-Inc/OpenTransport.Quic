@@ -35,6 +35,12 @@ public sealed class WebTransportSession : IAsyncDisposable
     // above that is skipped by its length, and so is a capsule of an unknown type.
     private const int MaxCapsuleSize = 2 * 1024;
     private const int MaxInterimResponses = 8;
+
+    // The close of a session (OT-SES-240): the close capsule, its acknowledgement and the peer's end of CONNECT are all within this
+    // bound, counted on the clock of the options. It is not a wait for the peer to finish: what is still open at the bound is reset
+    internal static readonly TimeSpan CloseCapsuleTimeout = TimeSpan.FromSeconds(2);
+
+    // The wait for a stream to be disposed (issue #59), and the wait for the write of an answer to a refused request
     internal static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(5);
     private static readonly SslApplicationProtocol Http3Protocol = SslApplicationProtocol.Http3;
 
@@ -71,6 +77,15 @@ public sealed class WebTransportSession : IAsyncDisposable
     private bool _isTerminated;
     private int _inboundStreamCount; // guarded by _lock: the streams the peer opened and the application did not dispose yet
     private int _disposed;
+
+    // Close (OT-SES-240, OT-SES-945). _closeRequested is set in the same step that ends the session on the local side (Terminate),
+    // so a DisposeAsync that finds the session ended knows whether the close is ours to reset. The capsule is written WITHOUT FIN:
+    // the FIN (CompleteWrites) follows the capsule once WriteAsync has returned, so a reset that comes first reaches the peer as
+    // a reset, not as the end of the stream (CloseCapsuleAbortTests). Acceptance of the capsule into a send buffer is not an
+    // acknowledgement: within CloseCapsuleTimeout the peer must acknowledge the capsule and the FIN, and end CONNECT.
+    // AbortUnfinishedConnect resets whatever is still open at the bound. A session that was never closed is not reset:
+    // rejected or never-closed sessions used to hit H3_NO_ERROR and break CapTests / ConnectRejected.
+    private volatile bool _closeRequested;
 
     internal WebTransportSession(
         Http3Connection connection,
@@ -972,13 +987,13 @@ public sealed class WebTransportSession : IAsyncDisposable
         ThrowIfClosed();
         await WriteCapsuleAsync(
                 Capsule.Encode(Capsule.DrainWebTransportSession, []),
-                completeWrites: false,
+                isClose: false,
                 cancellationToken
             )
             .ConfigureAwait(false);
     }
 
-    /// <summary>Closes the session with an application error code and a reason (CLOSE_WEBTRANSPORT_SESSION capsule). Its streams are aborted. A session that owns its connection (a client session) closes the connection after the peer has closed the CONNECT stream, after 5 seconds, or when the call is cancelled.</summary>
+    /// <summary>Closes the session with an application error code and a reason (CLOSE_WEBTRANSPORT_SESSION capsule). Its streams are aborted. The peer has 2 seconds, on the clock of the options, to acknowledge the capsule and the FIN and to end its side of the CONNECT stream (OT-SES-240); what is still open at the end of that wait is reset. A session that owns its connection (a client session) closes the connection then.</summary>
     /// <param name="errorCode">The application error code.</param>
     /// <param name="reason">The reason, at most 1024 bytes in UTF-8.</param>
     /// <param name="cancellationToken">The token to stop sending the capsule and waiting for the peer to receive it and, for a session that owns its connection, to close the CONNECT stream.</param>
@@ -992,40 +1007,40 @@ public sealed class WebTransportSession : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(reason);
         var capsule = Capsule.EncodeClose(errorCode, reason);
-        if (!Terminate(new WebTransportCloseInfo(errorCode, reason), exception: null))
+        if (
+            !Terminate(
+                new WebTransportCloseInfo(errorCode, reason),
+                exception: null,
+                closeRequested: true
+            )
+        )
             return;
 
+        // The whole close is bounded by CloseCapsuleTimeout on the session clock (OT-SES-240): the write of the capsule, its
+        // acknowledgement, and the peer's end of CONNECT. Acceptance of the capsule into a send buffer does not count (OT-SES-945)
         try
         {
-            // CloseTimeout bounds the whole call, the write of the capsule included: a peer that does not take the capsule (its
-            // flow-control window is full) cannot hold the call for longer than the wait for its answer
             using CancellationTokenSource timeout = new(
-                CloseTimeout,
+                CloseCapsuleTimeout,
                 _connection.Limits.TimeProvider
             );
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(
                 cancellationToken,
                 timeout.Token
             );
-            await WriteCapsuleAsync(capsule, completeWrites: true, linked.Token)
-                .ConfigureAwait(false);
+            await WriteCapsuleAsync(capsule, isClose: true, linked.Token).ConfigureAwait(false);
 
-            // An acknowledgement says that the transport of the peer has the capsule, not that its session has read it. A
-            // connection that is closed now can reach the peer before the session of the peer has read the capsule, and
-            // the peer then reports the connection error, not the code and the reason. So the endpoint that closes the
-            // connection waits until the peer has closed or reset the CONNECT stream (draft-ietf-webtrans-http3, section 6),
-            // for the time of CloseTimeout in all.
+            // WritesClosed completes once the capsule and the FIN are acknowledged. ReadsClosed completes once the peer's end is
+            // read: a FIN, or a reset of its side, which ends the wait as the FIN does. Both kinds of session wait for it, so a
+            // connection close does not race ahead of the peer reading the capsule (draft-ietf-webtrans-http3, section 6)
             await _connectStream.WritesClosed.WaitAsync(linked.Token).ConfigureAwait(false);
-            if (_ownsConnection)
+            try
             {
-                try
-                {
-                    await _connectStream.ReadsClosed.WaitAsync(linked.Token).ConfigureAwait(false);
-                }
-                catch (QuicException ex) when (ex.QuicError == QuicError.StreamAborted)
-                {
-                    // The peer reset the stream: a reset ends the wait as a close does
-                }
+                await _connectStream.ReadsClosed.WaitAsync(linked.Token).ConfigureAwait(false);
+            }
+            catch (QuicException ex) when (ex.QuicError == QuicError.StreamAborted)
+            {
+                // The peer reset its side: a reset ends the wait as its end does
             }
         }
         catch (Exception ex)
@@ -1042,6 +1057,9 @@ public sealed class WebTransportSession : IAsyncDisposable
         }
         finally
         {
+            // Whatever the peer has not acknowledged or ended when the wait ends (the bound, or the caller's cancel) is reset (OT-SES-240)
+            AbortUnfinishedConnect();
+
             // The session is terminated and owns the connection, so the connection is closed whichever way the wait ends,
             // also when the caller cancelled it (issue #42)
             await CloseOwnedConnectionAsync().ConfigureAwait(false);
@@ -1073,23 +1091,50 @@ public sealed class WebTransportSession : IAsyncDisposable
                     "The session is disposed."
                 )
             );
+
+            // A close that CloseAsync started may still wait (for the write lock, or for the peer). It is over for this disposal,
+            // so what it has not finished is reset now (OT-SES-240). A session that was never closed is not reset.
+            if (_closeRequested)
+            {
+                AbortUnfinishedConnect();
+            }
         }
 
         _connectReader.Release();
 
-        // The CONNECT stream is not waited on for longer than CloseTimeout (issue #59): the peer decides when its end comes. The
-        // write lock is not disposed: a writer that still queues for it (a DrainAsync, the end of the stream) would wait for ever on
-        // a semaphore that is gone, since disposing a SemaphoreSlim does not complete its waiters, and the lock holds no handle
-        await _connection.DisposeStreamAsync(_connectStream).ConfigureAwait(false);
+        // The CONNECT stream is released in the background: the close is over at its bound, and the peer decides when the stream
+        // ends (issue #59). Waiting for the disposal here would add its wait to the bound of the close (OT-SES-240). The write lock
+        // is not disposed: a writer that still queues for it (a DrainAsync, the end of the stream) would wait for ever on a semaphore
+        // that is gone, since disposing a SemaphoreSlim does not complete its waiters, and the lock holds no handle
+        _connection.DisposeInObserve(_connectStream);
         if (_ownsConnection)
         {
             await _connection.DisposeAsync().ConfigureAwait(false);
         }
     }
 
+    // OT-SES-240: at the end of a close, or of the peer's close, the sending direction of CONNECT is reset with H3_NO_ERROR unless
+    // the peer has acknowledged all of it and the FIN, and the receiving direction is stopped with WT_SESSION_GONE unless the peer
+    // has ended it (FIN or reset). A side that is done is left alone; a direction that is already aborted is not aborted again.
+    private void AbortUnfinishedConnect()
+    {
+        if (!_connectStream.WritesClosed.IsCompleted)
+        {
+            _connectStream.AbortEvenIfDisposing(QuicAbortDirection.Write, Http3ErrorCode.NoError);
+        }
+
+        if (!_connectStream.ReadsClosed.IsCompleted)
+        {
+            _connectStream.AbortEvenIfDisposing(
+                QuicAbortDirection.Read,
+                Http3ErrorCode.WebTransportSessionGone
+            );
+        }
+    }
+
     private async Task WriteCapsuleAsync(
         byte[] capsule,
-        bool completeWrites,
+        bool isClose,
         CancellationToken cancellationToken
     )
     {
@@ -1099,13 +1144,38 @@ public sealed class WebTransportSession : IAsyncDisposable
         {
             // A writer that waited for the lock while the session was closed or disposed fails as one that arrives after it does
             // (ObjectDisposedException once the session is disposed, the close exception once it is closed), not with what the shut
-            // down stream says (CloseAsync, which writes after the session is terminated, is the one caller with completeWrites)
-            if (!completeWrites)
+            // down stream says (CloseAsync, which writes after the session is terminated, is the one caller with isClose)
+            if (!isClose)
                 ThrowIfClosed();
 
-            await _connectStream
-                .WriteAsync(frame, completeWrites, cancellationToken)
-                .ConfigureAwait(false);
+            if (isClose)
+            {
+                // The write of the close capsule is not given the caller's token: QuicStream's CancellationAction would abort it with
+                // DefaultStreamErrorCode (WT_SESSION_GONE). Its wait is bounded by the close instead, and CloseAsync resets what is still
+                // open at the bound with the codes of OT-SES-240. No FIN on this write (see the fields).
+                var write = _connectStream
+                    .WriteAsync(frame, completeWrites: false, CancellationToken.None)
+                    .AsTask();
+                try
+                {
+                    await write.WaitAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Abandoned at the bound: the reset of CloseAsync fails the write, and what that throws is observed here (finding F14)
+                    _connection.Observe(write);
+                    throw;
+                }
+
+                // Accepted: the FIN follows the capsule
+                _connectStream.CompleteWrites();
+            }
+            else
+            {
+                await _connectStream
+                    .WriteAsync(frame, completeWrites: false, cancellationToken)
+                    .ConfigureAwait(false);
+            }
         }
         finally
         {
@@ -1328,14 +1398,15 @@ public sealed class WebTransportSession : IAsyncDisposable
                             deadline = StartPartialReadDeadline();
                         }
 
-                        // The session ends when CLOSE is received, whether or not the peer ends the stream
+                        // The session ends when CLOSE is received, whether or not the peer ends the stream. The reader goes on to the
+                        // end of CONNECT (its FIN completes ReadsClosed, which the completion waits for), so the completion runs in
+                        // the background, bounded by CloseCapsuleTimeout (OT-SES-240)
                         if (closeInfo is not null && !closeHandled)
                         {
                             closeHandled = true;
                             if (Terminate(closeInfo, exception: null))
                             {
-                                await CompleteConnectStreamAsync().ConfigureAwait(false);
-                                await CloseOwnedConnectionAsync().ConfigureAwait(false);
+                                _connection.Observe(CompleteAfterPeerCloseAsync());
                             }
                         }
                     }
@@ -1399,8 +1470,7 @@ public sealed class WebTransportSession : IAsyncDisposable
             if (Terminate(closeInfo ?? new WebTransportCloseInfo(0, ""), exception: null))
             {
                 // The endpoint that receives the capsule closes its side of the CONNECT stream
-                await CompleteConnectStreamAsync().ConfigureAwait(false);
-                await CloseOwnedConnectionAsync().ConfigureAwait(false);
+                await CompleteAfterPeerCloseAsync().ConfigureAwait(false);
             }
         }
         catch (Http3ProtocolException ex)
@@ -1499,24 +1569,40 @@ public sealed class WebTransportSession : IAsyncDisposable
         await CloseOwnedConnectionAsync().ConfigureAwait(false);
     }
 
+    // The peer closed the session: this side ends its sending direction of CONNECT and stops its receiving direction within
+    // CloseCapsuleTimeout, counted from when it learned of the close, then closes the connection of a session that owns it (OT-SES-240)
+    private async Task CompleteAfterPeerCloseAsync()
+    {
+        await CompleteConnectStreamAsync().ConfigureAwait(false);
+        await CloseOwnedConnectionAsync().ConfigureAwait(false);
+    }
+
+    // The write lock is part of the bound: a write that stalls on the peer's credit (a DrainAsync) is ended by the reset that follows
+    // the bound, which also fails that write
     private async Task CompleteConnectStreamAsync()
     {
-        await _connectStreamWriteLock.WaitAsync().ConfigureAwait(false);
+        using CancellationTokenSource timeout = new(
+            CloseCapsuleTimeout,
+            _connection.Limits.TimeProvider
+        );
         try
         {
-            _connectStream.CompleteWrites();
-            await _connectStream
-                .WritesClosed.WaitAsync(
-                    CloseTimeout,
-                    _connection.Limits.TimeProvider,
-                    CancellationToken.None
-                )
-                .ConfigureAwait(false);
+            await _connectStreamWriteLock.WaitAsync(timeout.Token).ConfigureAwait(false);
+            try
+            {
+                _connectStream.CompleteWrites();
+                await _connectStream.WritesClosed.WaitAsync(timeout.Token).ConfigureAwait(false);
+                await _connectStream.ReadsClosed.WaitAsync(timeout.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                _connectStreamWriteLock.Release();
+            }
         }
         catch (Exception ex)
             when (ex
                     is QuicException
-                        or TimeoutException
+                        or OperationCanceledException
                         or ObjectDisposedException
                         or AuthenticationException
             )
@@ -1525,7 +1611,7 @@ public sealed class WebTransportSession : IAsyncDisposable
         }
         finally
         {
-            _connectStreamWriteLock.Release();
+            AbortUnfinishedConnect();
         }
     }
 
@@ -1662,7 +1748,11 @@ public sealed class WebTransportSession : IAsyncDisposable
     }
 
     // Ends the session once: its streams are reset, its queues are completed. Returns false when it already ended.
-    internal bool Terminate(WebTransportCloseInfo? closeInfo, WebTransportException? exception)
+    internal bool Terminate(
+        WebTransportCloseInfo? closeInfo,
+        WebTransportException? exception,
+        bool closeRequested = false
+    )
     {
         WebTransportStream[] streams;
         lock (_lock)
@@ -1671,6 +1761,10 @@ public sealed class WebTransportSession : IAsyncDisposable
                 return false;
 
             _isTerminated = true;
+
+            // The same step as _isTerminated: a DisposeAsync that sees the session ended also sees that this side ends it
+            if (closeRequested)
+                _closeRequested = true;
             streams = [.. _streams];
             _streams.Clear();
             _inboundStreamCount = 0;

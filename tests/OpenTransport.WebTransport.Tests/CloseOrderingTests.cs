@@ -105,7 +105,7 @@ public sealed class CloseOrderingTests
             // The peer has the capsule and the end of the stream, and it is in no hurry to close its side
             await ReadToTheEndAsync(request, cancellationToken);
             await time.WaitForPendingTimersAsync(
-                    WebTransportSession.CloseTimeout,
+                    WebTransportSession.CloseCapsuleTimeout,
                     1,
                     cancellationToken
                 )
@@ -156,7 +156,7 @@ public sealed class CloseOrderingTests
             // The peer has the capsule and the end of the stream, and it never closes its side
             await ReadToTheEndAsync(request, cancellationToken);
             await time.WaitForPendingTimersAsync(
-                    WebTransportSession.CloseTimeout,
+                    WebTransportSession.CloseCapsuleTimeout,
                     1,
                     cancellationToken
                 )
@@ -208,14 +208,14 @@ public sealed class CloseOrderingTests
         }
     }
 
-    // Issue #47: CloseTimeout bounds the write of the CLOSE capsule too. The peer allows 16 KiB on its request stream and reads
+    // Issue #47: CloseCapsuleTimeout bounds the write of the CLOSE capsule too. The peer allows 16 KiB on its request stream and reads
     // none of it, and 60,000 DRAIN capsules, each in its own DATA frame (420,000 bytes on the stream, more than the send buffer of
     // msquic plus that window: the test checks it, the last drain must still be waiting), are queued, so a write of the stream waits
-    // for the peer and the capsule of CloseAsync waits for its place behind them. The timer of CloseTimeout must exist while it
+    // for the peer and the capsule of CloseAsync waits for its place behind them. The timer of CloseCapsuleTimeout must exist while it
     // waits: with the timer made after the write, nothing ever ends this call
     [Test]
     [Timeout(TimeoutMs)]
-    public async Task ACloseWhoseCapsuleCannotBeWrittenEndsAfterTheCloseTimeout(
+    public async Task ACloseWhoseCapsuleCannotBeWrittenEndsAfterTheCloseCapsuleTimeout(
         CancellationToken cancellationToken
     )
     {
@@ -246,7 +246,7 @@ public sealed class CloseOrderingTests
             Task allDrains = Task.WhenAll(drains).Observed();
             Task closing = session.CloseAsync(7, "bye", cancellationToken).AsTask().Observed();
             await time.WaitForPendingTimersAsync(
-                    WebTransportSession.CloseTimeout,
+                    WebTransportSession.CloseCapsuleTimeout,
                     1,
                     cancellationToken
                 )
@@ -257,7 +257,7 @@ public sealed class CloseOrderingTests
             // started to be (a close that only waited for the peer would also be incomplete, and would not prove the timer)
             await Assert.That(drains[^1].IsCompleted).IsFalse();
 
-            time.Advance(WebTransportSession.CloseTimeout);
+            time.Advance(WebTransportSession.CloseCapsuleTimeout);
             await closing.WaitAsync(s_refusal, cancellationToken);
             QuicException closedBy = await connectionClosed.WaitAsync(s_refusal, cancellationToken);
             await Assert.That(closedBy.ApplicationErrorCode).IsEqualTo(Http3ErrorCode.NoError);
@@ -274,7 +274,7 @@ public sealed class CloseOrderingTests
         }
     }
 
-    // A guard for the bound of the wait, not the proof of the ordering (the first test is). The timer of CloseTimeout exists
+    // A guard for the bound of the wait, not the proof of the ordering (the first test is). The timer of CloseCapsuleTimeout exists
     // from the start of the call, so it also bounds the write of the capsule
     [Test]
     [Timeout(TimeoutMs)]
@@ -299,14 +299,14 @@ public sealed class CloseOrderingTests
             Task closing = session.CloseAsync(7, "bye", cancellationToken).AsTask().Observed();
             await ReadToTheEndAsync(request, cancellationToken);
             await time.WaitForPendingTimersAsync(
-                    WebTransportSession.CloseTimeout,
+                    WebTransportSession.CloseCapsuleTimeout,
                     1,
                     cancellationToken
                 )
                 .WaitAsync(s_refusal, cancellationToken);
 
             // A peer that never answers does not hold the closing side for ever
-            time.Advance(WebTransportSession.CloseTimeout);
+            time.Advance(WebTransportSession.CloseCapsuleTimeout);
             await closing.WaitAsync(s_refusal, cancellationToken);
             QuicException closedBy = await connectionClosed.WaitAsync(s_refusal, cancellationToken);
             await Assert.That(closedBy.ApplicationErrorCode).IsEqualTo(Http3ErrorCode.NoError);

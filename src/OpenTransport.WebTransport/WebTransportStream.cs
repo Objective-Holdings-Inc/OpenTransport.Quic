@@ -165,14 +165,10 @@ public sealed class WebTransportStream : Stream
         _stream.Abort(abortDirection, Http3ErrorCode.FromWebTransportErrorCode(errorCode));
 
     // The library resets a stream with an HTTP/3 error code: WT_SESSION_GONE when the session ends, H3_EXCESSIVE_LOAD when
-    // the session has more streams than it allows
-    internal void AbortWithHttp3Error(long http3ErrorCode)
-    {
-        if (_disposed == 0)
-        {
-            _stream.Abort(QuicAbortDirection.Both, http3ErrorCode);
-        }
-    }
+    // the session has more streams than it allows. Also while the stream is being disposed (see DisposeAsync): the session
+    // resets what that disposal still holds (OT-SES-241)
+    internal void AbortWithHttp3Error(long http3ErrorCode) =>
+        _stream.AbortEvenIfDisposing(QuicAbortDirection.Both, http3ErrorCode);
 
     /// <inheritdoc />
     public override int Read(byte[] buffer, int offset, int count)
@@ -241,10 +237,12 @@ public sealed class WebTransportStream : Stream
         if (Interlocked.Exchange(ref _disposed, 1) == 1)
             return;
 
-        Session.RemoveStream(this);
-
-        // Not for longer than CloseTimeout: the peer decides when the end of the stream comes (issue #59)
-        await Session.Connection.DisposeStreamAsync(_stream).ConfigureAwait(false);
+        // Not for longer than CloseTimeout: the peer decides when the end of the stream comes (issue #59). The stream stays
+        // registered with the session until its disposal has completed, so a close of the session in the meantime still
+        // resets the bytes it holds; the disposal goes on in the background after that wait
+        await Session
+            .Connection.DisposeStreamAsync(_stream, whenDisposed: () => Session.RemoveStream(this))
+            .ConfigureAwait(false);
 
         // Stream.DisposeAsync calls Dispose(true), which returns since the stream is already disposed
         await base.DisposeAsync().ConfigureAwait(false);

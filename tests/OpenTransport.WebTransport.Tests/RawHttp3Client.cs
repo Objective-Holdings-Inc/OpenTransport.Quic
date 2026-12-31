@@ -32,17 +32,25 @@ internal sealed class RawHttp3Client : IAsyncDisposable
         byte[] pinnedSha256,
         CancellationToken cancellationToken,
         int maxInboundUnidirectionalStreams = 16,
-        int requestStreamReceiveWindow = 64 * 1024
+        int requestStreamReceiveWindow = 64 * 1024,
+        int? remotelyInitiatedStreamReceiveWindow = null
     )
     {
+        // What the server may send on a request stream that this client has not read (a test can keep it small), and on a stream the
+        // server opens (when a test asks for it)
+        QuicReceiveWindowSizes receiveWindows = new()
+        {
+            LocallyInitiatedBidirectionalStream = requestStreamReceiveWindow,
+        };
+        if (remotelyInitiatedStreamReceiveWindow is { } remote)
+        {
+            receiveWindows.RemotelyInitiatedBidirectionalStream = remote;
+        }
+
         QuicConnection connection = await QuicConnection.ConnectAsync(
             new QuicClientConnectionOptions
             {
-                // What the server may send on a request stream that this client has not read (a test can keep it small)
-                InitialReceiveWindowSizes = new QuicReceiveWindowSizes
-                {
-                    LocallyInitiatedBidirectionalStream = requestStreamReceiveWindow,
-                },
+                InitialReceiveWindowSizes = receiveWindows,
                 RemoteEndPoint = endpoint,
                 DefaultStreamErrorCode = Http3ErrorCode.NoError,
                 DefaultCloseErrorCode = Http3ErrorCode.NoError,

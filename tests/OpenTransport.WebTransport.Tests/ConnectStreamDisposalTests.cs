@@ -74,7 +74,7 @@ public sealed class ConnectStreamDisposalTests
         // The peer allows 16 KiB on the CONNECT stream and reads none of it, and 60,000 DRAIN capsules (each in its own DATA
         // frame: 420,000 bytes, more than the send buffer of msquic plus that window) are queued for it: one write cannot finish
         // and the others wait for the lock of the stream behind it. The close capsule of DisposeAsync waits behind them and ends
-        // after CloseTimeout. The disposal then must end, and every writer that still queued must end with it, failing with
+        // after CloseCapsuleTimeout. The disposal then must end, and every writer that still queued must end with it, failing with
         // ObjectDisposedException (the session is disposed): the lock was disposed, which does not complete the waiters of a
         // SemaphoreSlim, and they waited for ever (found by this test). The disposal of the stream ends without the clock being
         // advanced again, so not through the bound
@@ -102,7 +102,7 @@ public sealed class ConnectStreamDisposalTests
             Task allDrains = Task.WhenAll(drains).Observed();
             Task disposing = session.DisposeAsync().AsTask().Observed();
             await time.WaitForPendingTimersAsync(
-                    WebTransportSession.CloseTimeout,
+                    WebTransportSession.CloseCapsuleTimeout,
                     1,
                     cancellationToken
                 )
@@ -111,7 +111,7 @@ public sealed class ConnectStreamDisposalTests
             // The close is stuck in the write behind the drains: the last of them has not been written
             await Assert.That(drains[^1].IsCompleted).IsFalse();
 
-            time.Advance(WebTransportSession.CloseTimeout);
+            time.Advance(WebTransportSession.CloseCapsuleTimeout);
             await disposing.WaitAsync(s_bound, cancellationToken);
 
             // No writer is left waiting, and what failed failed because the session is disposed
@@ -225,21 +225,19 @@ public sealed class ConnectStreamDisposalTests
 
     [Test]
     [Timeout(TimeoutMs)]
-    public async Task ASessionWhosePeerWentSilentFinishesDisposingWhenCloseTimeoutHasPassedTwice(
+    public async Task ASessionWhosePeerWentSilentIsDisposedAtItsCloseBound(
         CancellationToken cancellationToken
     )
     {
         // A peer whose transport goes silent: nothing it sends reaches the server any more, so nothing it holds is acknowledged
-        // and no reset arrives, however the stream is ended. Disposing the stream then waits until the connection ends. The
-        // session waits for CloseTimeout for the close (CloseAsync), and for CloseTimeout again for the disposal of the stream
-        // (the disposal goes on in the background, observed, and is counted); a peer cannot hold the caller longer
+        // and no reset arrives. The close of the session ends at CloseCapsuleTimeout (OT-SES-240), and the disposal of its CONNECT
+        // stream adds no wait: it goes on in the background, and the caller is released at that bound
         ManualTimeProvider time = new();
         await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
             new WebTransportListenerOptions { TimeProvider = time }
         );
         await using UdpRelay relay = new(server.Listener.LocalEndPoint);
         using StreamGauge streams = new();
-        using BoundReached bound = new();
         long before = streams.Read();
 
         RawHttp3Client raw = await RawHttp3Client.ConnectAsync(
@@ -267,23 +265,15 @@ public sealed class ConnectStreamDisposalTests
 
             Task disposing = session.DisposeAsync().AsTask().Observed();
             await time.WaitForPendingTimersAsync(
-                    WebTransportSession.CloseTimeout,
+                    WebTransportSession.CloseCapsuleTimeout,
                     1,
                     cancellationToken
                 )
                 .WaitAsync(s_bound, cancellationToken);
-            time.Advance(WebTransportSession.CloseTimeout);
+            time.Advance(WebTransportSession.CloseCapsuleTimeout);
 
-            // The close ended; the disposal of the stream is what waits now
-            await time.WaitForPendingTimersAsync(
-                    WebTransportSession.CloseTimeout,
-                    1,
-                    cancellationToken
-                )
-                .WaitAsync(s_bound, cancellationToken);
-            time.Advance(WebTransportSession.CloseTimeout);
+            // The disposal returns at the bound: no second wait is armed for the stream
             await disposing.WaitAsync(s_bound, cancellationToken);
-            await Assert.That(bound.Count).IsEqualTo(1);
         }
         finally
         {
@@ -297,6 +287,106 @@ public sealed class ConnectStreamDisposalTests
 
         // The connection of the peer is closed through the relay: the disposal that went on in the background ends with it
         await streams.WaitForAtMostAsync(before, s_bound, cancellationToken);
+    }
+
+    // A stream of a session that is closed in the meantime still holds what the application wrote to a stream: a stream whose
+    // disposal waits for the peer stays registered with the session, so the close resets its bytes (OT-SES-241). The peer's window is
+    // 128 bytes and it reads only after the close: the reset comes before the rest of the data, and the stream ends with the reset
+    [Test]
+    [Timeout(TimeoutMs)]
+    public async Task AStreamDisposedWhileItsPeerGivesNoCreditIsResetWhenItsSessionCloses(
+        CancellationToken cancellationToken
+    )
+    {
+        ManualTimeProvider time = new();
+        await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
+            new WebTransportListenerOptions { TimeProvider = time }
+        );
+        RawHttp3Client raw = await RawHttp3Client.ConnectAsync(
+            server.Listener.LocalEndPoint,
+            SHA256.HashData(server.Certificate.RawData),
+            cancellationToken,
+            requestStreamReceiveWindow: 128,
+            remotelyInitiatedStreamReceiveWindow: 128
+        );
+        WebTransportSession? session = null;
+        List<QuicStream> acceptedStreams = [];
+        try
+        {
+            await raw.SendSettingsAsync(ListenerHardeningTests.s_settings, cancellationToken);
+            QuicStream request = await raw.SendRequestAsync(
+                ListenerHardeningTests.ConnectFields(),
+                cancellationToken
+            );
+            WebTransportSessionRequest sessionRequest = await server
+                .Listener.AcceptAsync(cancellationToken)
+                .AsTask()
+                .WaitAsync(LoopbackWebTransport.Timeout, cancellationToken);
+            session = await sessionRequest.AcceptAsync(cancellationToken: cancellationToken);
+            _ = await RawHttp3Client.ReadResponseAsync(request, cancellationToken);
+
+            // Buffering is on (the default): the 8 MiB are accepted into the send buffer, and the peer gives 128 bytes of credit. The
+            // payload is far larger than the credit, so the peer never has all of it: the stream is still open when the session closes
+            WebTransportStream stream = await session.OpenBidirectionalStreamAsync(
+                cancellationToken
+            );
+            await stream.WriteAsync(new byte[8 * 1024 * 1024], cancellationToken);
+
+            // The disposal waits for the peer, which never acknowledges the rest: it is not awaited here (the clock is not advanced)
+            _ = stream.DisposeAsync().AsTask().Observed();
+
+            // Skip server-initiated unidirectional streams (such as the HTTP/3 control stream) until the bidirectional WebTransport stream arrives
+            QuicStream peerStream;
+            while (true)
+            {
+                QuicStream accepted = await raw
+                    .Connection.AcceptInboundStreamAsync(cancellationToken)
+                    .AsTask()
+                    .WaitAsync(s_bound, cancellationToken);
+                acceptedStreams.Add(accepted);
+                if (accepted.CanWrite && (accepted.Id & 0x3) == 1)
+                {
+                    peerStream = accepted;
+                    break;
+                }
+            }
+
+            _ = session.CloseAsync(7, "closed", cancellationToken).AsTask().Observed();
+
+            // The close reset the stream when it started: the peer's read ends with the reset, never with the rest of the bytes and the end
+            byte[] buffer = new byte[4096];
+            QuicException? reset = null;
+            try
+            {
+                while (
+                    await peerStream
+                        .ReadAsync(buffer, cancellationToken)
+                        .AsTask()
+                        .WaitAsync(s_bound, cancellationToken) > 0
+                ) { }
+            }
+            catch (QuicException ex) when (ex.QuicError == QuicError.StreamAborted)
+            {
+                reset = ex;
+            }
+
+            await Assert.That(reset).IsNotNull();
+            await Assert
+                .That(reset!.ApplicationErrorCode)
+                .IsEqualTo(Http3ErrorCode.WebTransportSessionGone);
+        }
+        finally
+        {
+            await raw.DisposeAsync();
+            foreach (QuicStream accepted in acceptedStreams)
+            {
+                await accepted.DisposeAsync();
+            }
+            if (session is not null)
+            {
+                await session.DisposeAsync();
+            }
+        }
     }
 
     [Test]

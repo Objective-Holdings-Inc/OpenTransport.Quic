@@ -32,6 +32,7 @@ internal sealed class UdpRelay : IAsyncDisposable
     private readonly Task _fromServer;
     private EndPoint? _client;
     private int _dropClientPackets;
+    private int _dropServerPackets;
 
     public UdpRelay(IPEndPoint server)
     {
@@ -61,6 +62,15 @@ internal sealed class UdpRelay : IAsyncDisposable
         set => Volatile.Write(ref _dropClientPackets, value ? 1 : 0);
     }
 
+    /// <summary>
+    /// When true, what the server sends is dropped: the client receives nothing the server sends (data, acknowledgements, resets)
+    /// until this is cleared, and what the server retransmits while the datagrams are dropped reaches the client once it is cleared.
+    /// </summary>
+    public bool DropServerPackets
+    {
+        set => Volatile.Write(ref _dropServerPackets, value ? 1 : 0);
+    }
+
     private async Task ForwardAsync(Socket from, Socket to, bool toServer)
     {
         byte[] buffer = new byte[65536];
@@ -82,6 +92,10 @@ internal sealed class UdpRelay : IAsyncDisposable
                     {
                         continue;
                     }
+                }
+                else if (Volatile.Read(ref _dropServerPackets) == 1)
+                {
+                    continue;
                 }
 
                 EndPoint? destination = toServer ? _server : Volatile.Read(ref _client);

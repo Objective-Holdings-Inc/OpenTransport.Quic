@@ -182,8 +182,9 @@ public sealed class WebTransportSessionRequest
         );
         try
         {
-            await Http3Connection
-                .WriteHeadersAsync(_connectStream, fields, completeWrites: true, cancellationToken)
+            // Bounded by CloseTimeout: a peer that gives no credit on the stream does not hold the listener's accept loop
+            await _session
+                .Connection.WriteRefusalAsync(_connectStream, fields, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is QuicException or AuthenticationException)

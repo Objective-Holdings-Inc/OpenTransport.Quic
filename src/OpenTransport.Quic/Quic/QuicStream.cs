@@ -64,6 +64,9 @@ public sealed partial class QuicStream
     /// </summary>
     private bool _disposed;
 
+    // Set by the SHUTDOWN_COMPLETE event: both sides are done and the handle can be released (see AbortEvenIfDisposing)
+    private volatile bool _shutdownComplete;
+
     private readonly ValueTaskSource _startedTcs = new ValueTaskSource();
     private readonly ValueTaskSource _shutdownTcs = new ValueTaskSource();
 
@@ -499,6 +502,40 @@ public sealed partial class QuicStream
         }
         ThrowHelper.ValidateErrorCode(nameof(errorCode), errorCode, $"{nameof(Abort)}.{nameof(errorCode)}");
 
+        AbortCore(abortDirection, errorCode);
+    }
+
+    /// <summary>
+    /// Aborts the given sides of the stream even when <see cref="DisposeAsync"/> has started. <see cref="Abort"/> does nothing once the
+    /// stream is disposed, but the handle is released only when the disposal has seen the shutdown of both sides, so a disposal that
+    /// waits for the peer still has a stream to reset (OT-SES-241). Does nothing once the shutdown has completed.
+    /// </summary>
+    internal void AbortEvenIfDisposing(QuicAbortDirection abortDirection, long errorCode)
+    {
+        if (_shutdownComplete)
+        {
+            return;
+        }
+        ThrowHelper.ValidateErrorCode(nameof(errorCode), errorCode, $"{nameof(AbortEvenIfDisposing)}.{nameof(errorCode)}");
+
+        // Only a failure after the shutdown completed is the race above. Any other failure of msquic is an error of the caller's abort
+        // and is thrown, not taken for "nothing to abort"
+        try
+        {
+            AbortCore(abortDirection, errorCode);
+        }
+        catch (ObjectDisposedException) when (_shutdownComplete)
+        {
+            // The disposal released the handle after the check above: the shutdown had completed by then
+        }
+        catch (QuicException) when (_shutdownComplete)
+        {
+            // The shutdown completed between the check and msquic: its state no longer takes the abort
+        }
+    }
+
+    private void AbortCore(QuicAbortDirection abortDirection, long errorCode)
+    {
         QUIC_STREAM_SHUTDOWN_FLAGS flags = QUIC_STREAM_SHUTDOWN_FLAGS.NONE;
         if (abortDirection.HasFlag(QuicAbortDirection.Read) && !_receiveTcs.IsCompleted)
         {
@@ -644,6 +681,7 @@ public sealed partial class QuicStream
         _receiveTcs.TrySetResult();
         return QUIC_STATUS_SUCCESS;
     }
+
     private int HandleEventPeerSendAborted(ref PEER_SEND_ABORTED_DATA data)
     {
         _receiveTcs.TrySetException(ThrowHelper.GetStreamAbortedException((long)data.ErrorCode));
@@ -688,6 +726,7 @@ public sealed partial class QuicStream
         {
             _startedTcs.TrySetException(ThrowHelper.GetOperationAbortedException());
         }
+        _shutdownComplete = true;
         _shutdownTcs.TrySetResult();
         return QUIC_STATUS_SUCCESS;
     }

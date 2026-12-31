@@ -747,17 +747,12 @@ public sealed class WebTransportListener : IAsyncDisposable
                 connection.CloseSessionId(stream.Id);
                 connection.ReleasePendingRequest(heldBytes);
                 var status = isWebTransportConnect ? "400" : "501";
-                await Http3Connection
-                    .WriteHeadersAsync(
-                        stream,
-                        [new(":status", status)],
-                        completeWrites: true,
-                        _disposeCancellation.Token
-                    )
+                await connection
+                    .WriteRefusalAsync(stream, [new(":status", status)], _disposeCancellation.Token)
                     .ConfigureAwait(false);
                 stream.Abort(QuicAbortDirection.Read, Http3ErrorCode.NoError);
                 reader.Release();
-                await stream.DisposeAsync().ConfigureAwait(false);
+                connection.DisposeInObserve(stream);
                 return;
             }
         }

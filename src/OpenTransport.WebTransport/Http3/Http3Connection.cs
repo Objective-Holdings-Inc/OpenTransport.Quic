@@ -647,14 +647,28 @@ internal sealed class Http3Connection : IAsyncDisposable
     // Disposes a stream without letting the peer hold the caller (issue #59). Disposing a QUIC stream that is not finished completes
     // its write side gracefully (the data it still holds, then the end of the stream) and waits for the end of everything, and the
     // peer decides whether that ever comes: a peer whose transport goes silent (nothing acknowledged), or one that keeps a stream
-    // open (a browser that closed its session and keeps the CONNECT stream). The disposal is waited for for CloseTimeout at most, as
-    // the wait of CloseAsync is; after that it goes on in the background, observed, and the caller is released. What ends the
+    // open (a browser that closed its session and keeps the CONNECT stream). The disposal is waited for for CloseTimeout at most;
+    // after that it goes on in the background, observed, and the caller is released. The CONNECT stream of a session is not
+    // disposed this way: its close is bounded by CloseCapsuleTimeout, and its disposal is always in the background. What ends the
     // background disposal is the acknowledgement of the peer or the end of the connection. Not measured: an abort of the stream
     // before the disposal might release it sooner for a peer whose transport answers, but no test shows a case where the disposal
     // needs it, so it is not done
-    internal async ValueTask DisposeStreamAsync(QuicStream stream)
+    internal async ValueTask DisposeStreamAsync(QuicStream stream, Action? whenDisposed = null)
     {
         var disposing = stream.DisposeAsync().AsTask();
+
+        // Also when the wait below ends first: the stream is held by the caller's registration until its disposal has completed
+        if (whenDisposed is not null)
+        {
+            _ = disposing.ContinueWith(
+                static (_, state) => ((Action)state!)(),
+                whenDisposed,
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default
+            );
+        }
+
         try
         {
             await disposing
@@ -669,7 +683,36 @@ internal sealed class Http3Connection : IAsyncDisposable
     }
 
     // A stream nobody uses anymore: it is disposed in the background and what the disposal throws is observed (finding F14)
-    private void DisposeInObserve(QuicStream stream) => Observe(stream.DisposeAsync().AsTask());
+    internal void DisposeInObserve(QuicStream stream) => Observe(stream.DisposeAsync().AsTask());
+
+    // The answer to a request that is refused (a 503 or a reject of the application). The write is bounded by CloseTimeout on the
+    // clock of the connection: a peer that gives no credit on the stream must not hold the caller. When the bound ends, the QUIC
+    // layer resets the stream, as it does for a caller's cancel.
+    internal async Task WriteRefusalAsync(
+        QuicStream stream,
+        IEnumerable<QPackField> fields,
+        CancellationToken cancellationToken
+    )
+    {
+        using CancellationTokenSource timeout = new(
+            WebTransportSession.CloseTimeout,
+            _limits.TimeProvider
+        );
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            timeout.Token
+        );
+        try
+        {
+            await WriteHeadersAsync(stream, fields, completeWrites: true, linked.Token)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+            when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            WebTransportDiagnostics.Dropped("refusal-write-timeout");
+        }
+    }
 
     private async Task AcceptStreamsAsync()
     {
@@ -889,12 +932,7 @@ internal sealed class Http3Connection : IAsyncDisposable
             var heldBytes = HeldSize(fields);
             if (!TryReservePendingRequest(heldBytes))
             {
-                await WriteHeadersAsync(
-                        stream,
-                        [new(":status", "503")],
-                        completeWrites: true,
-                        cancellationToken
-                    )
+                await WriteRefusalAsync(stream, [new(":status", "503")], cancellationToken)
                     .ConfigureAwait(false);
                 stream.Abort(QuicAbortDirection.Read, Http3ErrorCode.NoError);
                 CloseSessionId(stream.Id);

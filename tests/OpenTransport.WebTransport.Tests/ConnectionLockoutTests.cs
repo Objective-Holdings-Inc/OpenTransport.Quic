@@ -126,8 +126,19 @@ public sealed class ConnectionLockoutTests
 
         // The session is there: no timer is armed. When the server ends it the connection has none, and its timer is armed again.
         await Assert.That(time.PendingTimers(s_noSession)).IsEqualTo(0);
-        await session.CloseAsync(0, "done", cancellationToken);
+
+        // The close is bounded by CloseCapsuleTimeout on the manual clock (OT-SES-240): the peer never acknowledges the capsule nor
+        // ends CONNECT, so the bound ends the close. The clock is advanced by that bound once its timer is pending.
+        Task closing = session.CloseAsync(0, "done", cancellationToken).AsTask();
+        await time.WaitForPendingTimersAsync(
+            WebTransportSession.CloseCapsuleTimeout,
+            1,
+            cancellationToken
+        );
+        time.Advance(WebTransportSession.CloseCapsuleTimeout);
+        await closing;
         await session.DisposeAsync();
+
         await time.WaitForPendingTimersAsync(s_noSession, 1, cancellationToken);
         time.Advance(s_noSession);
 

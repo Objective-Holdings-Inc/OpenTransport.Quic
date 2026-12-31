@@ -619,13 +619,13 @@ public sealed class DeadlineTests
 
     [Test]
     [Timeout(TimeoutMs)]
-    public async Task ACloseThePeerCannotReceiveEndsAfterTheCloseTimeout(
+    public async Task ACloseThePeerCannotReceiveEndsAfterTheCloseCapsuleTimeout(
         CancellationToken cancellationToken
     )
     {
         // Issue OpenTransport.Quic-archive#6: the wait of CloseAsync for the end of the CONNECT stream had no test. A client that reads nothing more on its
         // request stream and allows 128 bytes there cannot receive a CLOSE capsule with a reason of 1,024 bytes, so the end of
-        // the stream is never acknowledged; the close ends when CloseTimeout (5 s, on the clock of the options) has passed.
+        // the stream is never acknowledged; the close ends when CloseCapsuleTimeout (2 s, on the clock of the options) has passed.
         ManualTimeProvider time = new(DateTimeOffset.UtcNow);
         await using LoopbackWebTransport server = await LoopbackWebTransport.StartAsync(
             new WebTransportListenerOptions { TimeProvider = time }
@@ -642,13 +642,13 @@ public sealed class DeadlineTests
         // The request stream of the raw client stays open (nothing more is read from it) until the raw client is disposed
         Task closing = session.CloseAsync(7, new string('r', 1024), cancellationToken).AsTask();
         await time.WaitForPendingTimersAsync(
-            WebTransportSession.CloseTimeout,
+            WebTransportSession.CloseCapsuleTimeout,
             1,
             cancellationToken
         );
         await Assert.That(closing.IsCompleted).IsFalse();
 
-        time.Advance(WebTransportSession.CloseTimeout);
+        time.Advance(WebTransportSession.CloseCapsuleTimeout);
         await closing.WaitAsync(s_refusal, cancellationToken);
         WebTransportCloseInfo closed = await session.Closed.WaitAsync(s_refusal, cancellationToken);
         await Assert.That(closed.ErrorCode).IsEqualTo(7u);

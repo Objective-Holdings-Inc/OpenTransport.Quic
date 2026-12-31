@@ -39,14 +39,23 @@ public sealed class SessionHardeningTests
     )> OpenSessionAsync(
         LoopbackWebTransport server,
         CancellationToken cancellationToken,
-        int requestStreamReceiveWindow = 64 * 1024
+        int requestStreamReceiveWindow = 64 * 1024,
+        UdpRelay? relay = null
     )
     {
-        RawHttp3Client raw = await ListenerHardeningTests.ConnectAsync(
-            server,
-            cancellationToken,
-            requestStreamReceiveWindow: requestStreamReceiveWindow
-        );
+        // Through the relay when one is given, so the test can hold what the server sends (the peer receives nothing from it)
+        RawHttp3Client raw = relay is null
+            ? await ListenerHardeningTests.ConnectAsync(
+                server,
+                cancellationToken,
+                requestStreamReceiveWindow: requestStreamReceiveWindow
+            )
+            : await RawHttp3Client.ConnectAsync(
+                relay.EndPoint,
+                System.Security.Cryptography.SHA256.HashData(server.Certificate.RawData),
+                cancellationToken,
+                requestStreamReceiveWindow: requestStreamReceiveWindow
+            );
         await raw.SendSettingsAsync(ListenerHardeningTests.s_settings, cancellationToken);
         QuicStream request = await raw.SendRequestAsync(
             ListenerHardeningTests.ConnectFields(),
